@@ -3,7 +3,6 @@ import { DataTypes } from "sequelize";
 import attendancePolicyModel from "./attendancePolicyModel.js";
 import role from "./roleModel.js";
 import department from "./departmentModel.js";
-import employee from "./employeeModel.js";
 import users from "./userModel.js";
 
 /**
@@ -50,8 +49,8 @@ const attendancePolicyMappingModel = sequelize.define(
       allowNull: true,
       field: "employee_id",
       references: {
-        model: employee,
-        key: "employee_id",
+        model: users,
+        key: "user_id",
       },
     },
     isActive: {

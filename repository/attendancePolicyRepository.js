@@ -7,8 +7,8 @@ import attendancePolicyPenaltySlabModel from "../models/attendancePolicyPenaltyS
 import attendancePolicyMappingModel from "../models/attendancePolicyMappingModel.js";
 import role from "../models/roleModel.js";
 import department from "../models/departmentModel.js";
-import employee from "../models/employeeModel.js";
 import userModel from "../models/userModel.js";
+import sequelize from "../database/sequelizeConfig.js";
 
 /**
  * Standard includes for fetching complete policy details
@@ -48,18 +48,16 @@ export function getFullPolicyIncludes() {
           required: false,
         },
         {
-          model: employee,
-          as: "employee",
-          attributes: ["employeeId", "userId"],
+          model: userModel,
+          as: "user",
+          attributes: ["userId", "userName", "email"],
           required: false,
-          include: [
-            {
-              model: userModel,
-              as: "user",
-              attributes: ["userId", "userName", "email"],
-              required: false,
-            },
-          ],
+        },
+        {
+          model: userModel,
+          as: "employee",
+          attributes: ["userId", "userName", "email"],
+          required: false,
         },
       ],
     },
@@ -103,6 +101,18 @@ export async function findPolicies({ where = {}, limit = 10, offset = 0, order =
             model: role,
             as: "role",
             attributes: ["roleId", "role", "code"],
+            required: false,
+          },
+          {
+            model: department,
+            as: "department",
+            attributes: ["departmentId", "departmentName", "departmentCode"],
+            required: false,
+          },
+          {
+            model: userModel,
+            as: "user",
+            attributes: ["userId", "userName", "email"],
             required: false,
           },
         ],
@@ -224,22 +234,36 @@ export async function getPolicyMetrics(filter = {}) {
   }
 
   if (roleIds.size > 0 || directEmployeeIds.size > 0) {
-    const whereEmp = {
+    const directIds = Array.from(directEmployeeIds).map(Number).filter(Boolean);
+    const rIds = Array.from(roleIds).map(Number).filter(Boolean);
+
+    const userWhere = {
       [Op.or]: [],
     };
-    if (roleIds.size > 0) {
-      whereEmp[Op.or].push({ roleId: Array.from(roleIds) });
+
+    if (directIds.length > 0) {
+      userWhere[Op.or].push({ userId: directIds });
     }
-    if (directEmployeeIds.size > 0) {
-      whereEmp[Op.or].push({ employeeId: Array.from(directEmployeeIds) });
+
+    if (rIds.length > 0) {
+      userWhere[Op.or].push({ defaultRoleId: rIds });
+      userWhere[Op.or].push({
+        userId: {
+          [Op.in]: sequelize.literal(
+            `(SELECT user_id FROM user_role_permission WHERE role_id IN (${rIds.join(",")}) AND deleted_at IS NULL)`
+          ),
+        },
+      });
     }
+
     if (filter.instituteId) {
-      whereEmp.instituteId = filter.instituteId;
+      userWhere.defaultInstituteId = filter.instituteId;
     }
-    uniqueEmployees = await employee.count({
-      where: whereEmp,
+
+    uniqueEmployees = await userModel.count({
+      where: userWhere,
       distinct: true,
-      col: "employee_id",
+      col: "user_id",
     });
   }
 
