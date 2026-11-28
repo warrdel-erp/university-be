@@ -441,8 +441,7 @@ async function assertStudentEmailAvailable(email) {
 
 async function resolveStudentRoleId() {
   const roleId = await roleRepository.findStudentRoleId();
-  if (!roleId) throw new Error("STUDENT role not found in role table");
-  return roleId;
+  return roleId || null;
 }
 
 export async function addStudentWithFeePlanProfile({ info, files, createdBy }) {
