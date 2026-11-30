@@ -14,18 +14,74 @@ export async function findAcademicRegulationByCode(regulationCode, universityId,
   return await scoped(model.academicRegulationModel).findOne({ where, transaction: options.transaction });
 }
 
+export async function findActiveBatchRegulationMappings(batchIds, excludeAcademicRegulationId = null, options = {}) {
+  const ids = (Array.isArray(batchIds) ? batchIds : [batchIds])
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+
+  if (ids.length === 0) return [];
+
+  const where = {
+    batchId: { [Op.in]: ids },
+  };
+  if (excludeAcademicRegulationId) {
+    where.academicRegulationId = { [Op.ne]: Number(excludeAcademicRegulationId) };
+  }
+
+  return await scoped(model.academicRegulationCourseMappingModel).findAll({
+    where,
+    include: [
+      {
+        model: model.academicRegulationModel,
+        as: "academicRegulation",
+        attributes: ["academicRegulationId", "regulationCode", "regulationName"],
+        required: false,
+      },
+      {
+        model: model.batchModel,
+        as: "batch",
+        attributes: ["batchId", "batch"],
+        required: false,
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
 export async function createAcademicRegulation(data, options = {}) {
-  const { courseMappings, batchMappings, ...regulationData } = data;
+  const { courseMappings, batchMappings, assessmentSchemes, evaluationPatterns, ...regulationData } = data;
   const mappings = batchMappings || courseMappings;
+  const schemes = assessmentSchemes || evaluationPatterns || [];
+
+  const submittedBatchIds = Array.isArray(mappings)
+    ? [...new Set(mappings.map((item) => Number(item?.batchId ?? item)).filter((id) => Number.isInteger(id) && id > 0))]
+    : [];
+
+  if (submittedBatchIds.length > 0) {
+    const conflictingMappings = await findActiveBatchRegulationMappings(submittedBatchIds, null, options);
+    if (conflictingMappings.length > 0) {
+      const details = conflictingMappings.map((c) => {
+        const batchLabel = c.batch?.batch ? `Batch '${c.batch.batch}' (ID: ${c.batchId})` : `Batch ID ${c.batchId}`;
+        const regLabel = c.academicRegulation?.regulationName
+          ? `'${c.academicRegulation.regulationName}' (${c.academicRegulation.regulationCode || c.academicRegulationId})`
+          : `Regulation ID ${c.academicRegulationId}`;
+        return `${batchLabel} is already mapped to ${regLabel}`;
+      }).join("; ");
+      const error = new Error(`Cannot map batch: ${details}. A batch can only be mapped to one academic regulation.`);
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
   const record = await scoped(model.academicRegulationModel).create({
     ...regulationData,
     version: 1.0,
   }, options);
 
-  if (Array.isArray(mappings) && mappings.length > 0) {
-    const mappingsToCreate = mappings.map((item) => ({
+  if (submittedBatchIds.length > 0) {
+    const mappingsToCreate = submittedBatchIds.map((bId) => ({
       academicRegulationId: record.academicRegulationId,
-      batchId: Number(item.batchId ?? item),
+      batchId: bId,
       instituteId: record.instituteId,
       universityId: record.universityId,
       createdBy: data.createdBy,
@@ -39,10 +95,27 @@ export async function createAcademicRegulation(data, options = {}) {
     );
   }
 
+  if (Array.isArray(schemes) && schemes.length > 0) {
+    const schemesToCreate = schemes.map((s) => ({
+      ...s,
+      academicRegulationId: record.academicRegulationId,
+      instituteId: record.instituteId,
+      universityId: record.universityId,
+      createdBy: data.createdBy,
+      updatedBy: data.updatedBy,
+    }));
+
+    await Promise.all(
+      schemesToCreate.map((item) =>
+        scoped(model.academicRegulationAssesmentSchemeModel).create(item, { transaction: options.transaction })
+      )
+    );
+  }
+
   return await getAcademicRegulationById(record.academicRegulationId, options);
 }
 
-export async function getAcademicRegulations({ search, status, batchId, courseId, academicYearRange, page = 1, limit = 10 }) {
+export async function getAcademicRegulations({ search, status, batchId, courseId, academicYearRange, page = 1, limit = 10 } = {}) {
   const pageNum = Math.max(1, Number(page) || 1);
   const limitNum = Math.max(1, Number(limit) || 10);
   const offset = (pageNum - 1) * limitNum;
@@ -110,6 +183,20 @@ export async function getAcademicRegulations({ search, status, batchId, courseId
         required: false,
       },
       {
+        model: model.academicRegulationAssesmentSchemeModel,
+        as: "assessmentSchemes",
+        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+        include: [
+          {
+            model: model.gradingModel,
+            as: "gradingScheme",
+            attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+            required: false,
+          },
+        ],
+        required: false,
+      },
+      {
         model: model.academicRegulationCourseMappingModel,
         as: "courseMappings",
         include: [
@@ -164,6 +251,20 @@ export async function getAcademicRegulationById(academicRegulationId, options = 
         required: false,
       },
       {
+        model: model.academicRegulationAssesmentSchemeModel,
+        as: "assessmentSchemes",
+        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+        include: [
+          {
+            model: model.gradingModel,
+            as: "gradingScheme",
+            attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+            required: false,
+          },
+        ],
+        required: false,
+      },
+      {
         model: model.academicRegulationCourseMappingModel,
         as: "courseMappings",
         include: [
@@ -191,8 +292,9 @@ export async function getAcademicRegulationById(academicRegulationId, options = 
 }
 
 export async function updateAcademicRegulation(academicRegulationId, data, options = {}) {
-  const { classifications, courseMappings, batchMappings, ...updatePayload } = data;
+  const { classifications, courseMappings, batchMappings, assessmentSchemes, evaluationPatterns, ...updatePayload } = data;
   const mappings = batchMappings || courseMappings;
+  const schemes = assessmentSchemes || evaluationPatterns;
 
   const existing = await scoped(model.academicRegulationModel).findOne({
     where: { academicRegulationId: Number(academicRegulationId) },
@@ -215,6 +317,7 @@ export async function updateAcademicRegulation(academicRegulationId, data, optio
       {
         where: { academicRegulationId: Number(academicRegulationId) },
         transaction: options.transaction,
+        individualHooks: true,
       }
     );
   }
@@ -223,6 +326,7 @@ export async function updateAcademicRegulation(academicRegulationId, data, optio
     await scoped(model.academicRegulationClassificationModel).destroy({
       where: { academicRegulationId: Number(academicRegulationId) },
       transaction: options.transaction,
+      individualHooks: true,
     });
 
     if (classifications.length > 0) {
@@ -240,34 +344,108 @@ export async function updateAcademicRegulation(academicRegulationId, data, optio
     }
   }
 
+  if (Array.isArray(schemes)) {
+    const existingSchemes = await scoped(model.academicRegulationAssesmentSchemeModel).findAll({
+      where: { academicRegulationId: Number(academicRegulationId) },
+      transaction: options.transaction,
+    });
+
+    const incomingIds = schemes
+      .map((s) => Number(s.id))
+      .filter((id) => Number.isInteger(id) && id > 0);
+
+    const schemesToDelete = existingSchemes.filter(
+      (es) => !incomingIds.includes(Number(es.id))
+    );
+
+    if (schemesToDelete.length > 0) {
+      await scoped(model.academicRegulationAssesmentSchemeModel).destroy({
+        where: { id: schemesToDelete.map((s) => s.id) },
+        transaction: options.transaction,
+      });
+    }
+
+    for (const s of schemes) {
+      const sId = Number(s.id);
+      if (sId && existingSchemes.some((es) => Number(es.id) === sId)) {
+        await scoped(model.academicRegulationAssesmentSchemeModel).update(
+          {
+            ...s,
+            updatedBy: data.updatedBy,
+          },
+          {
+            where: { id: sId },
+            transaction: options.transaction,
+          }
+        );
+      } else {
+        const { id: _, ...newSchemeData } = s;
+        await scoped(model.academicRegulationAssesmentSchemeModel).create(
+          {
+            ...newSchemeData,
+            academicRegulationId: Number(academicRegulationId),
+            instituteId: existing.instituteId,
+            universityId: existing.universityId,
+            createdBy: data.updatedBy || data.createdBy,
+            updatedBy: data.updatedBy,
+          },
+          { transaction: options.transaction }
+        );
+      }
+    }
+  }
+
   if (Array.isArray(mappings)) {
+    const submittedBatchIds = [
+      ...new Set(mappings.map((m) => Number(m?.batchId ?? m)).filter((id) => Number.isInteger(id) && id > 0)),
+    ];
+
+    if (submittedBatchIds.length > 0) {
+      const conflictingMappings = await findActiveBatchRegulationMappings(
+        submittedBatchIds,
+        academicRegulationId,
+        options
+      );
+      if (conflictingMappings.length > 0) {
+        const details = conflictingMappings.map((c) => {
+          const batchLabel = c.batch?.batch ? `Batch '${c.batch.batch}' (ID: ${c.batchId})` : `Batch ID ${c.batchId}`;
+          const regLabel = c.academicRegulation?.regulationName
+            ? `'${c.academicRegulation.regulationName}' (${c.academicRegulation.regulationCode || c.academicRegulationId})`
+            : `Regulation ID ${c.academicRegulationId}`;
+          return `${batchLabel} is already mapped to ${regLabel}`;
+        }).join("; ");
+        const error = new Error(`Cannot map batch: ${details}. A batch can only be mapped to one academic regulation.`);
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
     const existingMappings = await scoped(model.academicRegulationCourseMappingModel).findAll({
       where: { academicRegulationId: Number(academicRegulationId) },
       paranoid: false,
       transaction: options.transaction,
     });
 
-    const submittedBatchIds = new Set(mappings.map(m => Number(m.batchId ?? m)));
     const activeExistingBatchIds = new Set(
-      existingMappings.filter(m => !m.deletedAt).map(m => Number(m.batchId))
+      existingMappings.filter((m) => !m.deletedAt).map((m) => Number(m.batchId))
     );
 
     const toDeleteIds = existingMappings
-      .filter(m => !m.deletedAt && !submittedBatchIds.has(Number(m.batchId)))
-      .map(m => m.academicRegulationCourseMappingId);
+      .filter((m) => !m.deletedAt && !submittedBatchIds.includes(Number(m.batchId)))
+      .map((m) => m.academicRegulationCourseMappingId);
 
     if (toDeleteIds.length > 0) {
       await scoped(model.academicRegulationCourseMappingModel).destroy({
         where: { academicRegulationCourseMappingId: toDeleteIds },
         force: true,
         transaction: options.transaction,
+        individualHooks: true,
       });
     }
 
-    for (const item of mappings) {
-      const bId = Number(item.batchId ?? item);
+    for (const bId of submittedBatchIds) {
       if (!activeExistingBatchIds.has(bId)) {
-        const softDeleted = existingMappings.find(m => Number(m.batchId) === bId && m.deletedAt);
+        const softDeleted = existingMappings.find((m) => Number(m.batchId) === bId && m.deletedAt);
         if (softDeleted) {
           await softDeleted.restore({ transaction: options.transaction });
           await softDeleted.update(
@@ -276,7 +454,7 @@ export async function updateAcademicRegulation(academicRegulationId, data, optio
               universityId: existing.universityId,
               updatedBy: data.updatedBy,
             },
-            { transaction: options.transaction }
+            { transaction: options.transaction, individualHooks: true }
           );
         } else {
           await scoped(model.academicRegulationCourseMappingModel).create(
@@ -315,6 +493,7 @@ export async function deleteAcademicRegulation(academicRegulationId, options = {
     {
       where: { academicRegulationId: Number(academicRegulationId) },
       transaction: options.transaction,
+      individualHooks: true,
     }
   );
 
@@ -337,33 +516,73 @@ export async function findCourseMapping(academicRegulationId, batchId, options =
 }
 
 export async function createCourseMapping(data, options = {}) {
-  const existing = await scoped(model.academicRegulationCourseMappingModel).findOne({
+  const targetBatchId = Number(data.batchId);
+  const targetRegulationId = Number(data.academicRegulationId);
+
+  // 1. Check if the batch is already actively mapped to ANY academic regulation
+  const activeExisting = await scoped(model.academicRegulationCourseMappingModel).findOne({
     where: {
-      academicRegulationId: Number(data.academicRegulationId),
-      batchId: Number(data.batchId),
+      batchId: targetBatchId,
+    },
+    include: [
+      {
+        model: model.academicRegulationModel,
+        as: "academicRegulation",
+        attributes: ["academicRegulationId", "regulationCode", "regulationName"],
+        required: false,
+      },
+      {
+        model: model.batchModel,
+        as: "batch",
+        attributes: ["batchId", "batch"],
+        required: false,
+      },
+    ],
+    transaction: options.transaction,
+  });
+
+  if (activeExisting) {
+    if (Number(activeExisting.academicRegulationId) === targetRegulationId) {
+      const error = new Error("This batch is already mapped to this academic regulation");
+      error.statusCode = 400;
+      throw error;
+    } else {
+      const batchLabel = activeExisting.batch?.batch
+        ? `Batch '${activeExisting.batch.batch}' (ID: ${targetBatchId})`
+        : `Batch ID ${targetBatchId}`;
+      const regLabel = activeExisting.academicRegulation?.regulationName
+        ? `'${activeExisting.academicRegulation.regulationName}' (${activeExisting.academicRegulation.regulationCode || activeExisting.academicRegulationId})`
+        : `Regulation ID ${activeExisting.academicRegulationId}`;
+      const error = new Error(
+        `${batchLabel} is already mapped to ${regLabel}. A batch can only be mapped to one academic regulation.`
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+  }
+
+  // 2. If not actively mapped anywhere, check if there is a soft-deleted mapping for THIS regulation to restore
+  const softDeleted = await scoped(model.academicRegulationCourseMappingModel).findOne({
+    where: {
+      academicRegulationId: targetRegulationId,
+      batchId: targetBatchId,
     },
     paranoid: false,
     transaction: options.transaction,
   });
 
   let mappingId;
-  if (existing) {
-    if (existing.deletedAt) {
-      await existing.restore({ transaction: options.transaction });
-      await existing.update(
-        {
-          universityId: data.universityId,
-          instituteId: data.instituteId,
-          updatedBy: data.updatedBy,
-        },
-        { transaction: options.transaction }
-      );
-      mappingId = existing.academicRegulationCourseMappingId;
-    } else {
-      const error = new Error("This batch is already mapped to the academic regulation");
-      error.statusCode = 400;
-      throw error;
-    }
+  if (softDeleted && softDeleted.deletedAt) {
+    await softDeleted.restore({ transaction: options.transaction });
+    await softDeleted.update(
+      {
+        universityId: data.universityId,
+        instituteId: data.instituteId,
+        updatedBy: data.updatedBy,
+      },
+      { transaction: options.transaction, individualHooks: true }
+    );
+    mappingId = softDeleted.academicRegulationCourseMappingId;
   } else {
     const record = await scoped(model.academicRegulationCourseMappingModel).create(data, options);
     mappingId = record.academicRegulationCourseMappingId;
@@ -434,6 +653,118 @@ export async function deleteCourseMapping(academicRegulationCourseMappingId, opt
   return await scoped(model.academicRegulationCourseMappingModel).destroy({
     where: { academicRegulationCourseMappingId: Number(academicRegulationCourseMappingId) },
     force: true,
+    transaction: options.transaction,
+    individualHooks: true,
+  });
+}
+
+// ==========================================
+// ASSESSMENT SCHEME (EVALUATION PATTERN) CRUD
+// ==========================================
+
+export async function createAssessmentScheme(data, options = {}) {
+  const scheme = await scoped(model.academicRegulationAssesmentSchemeModel).create(data, options);
+  return await getAssessmentSchemeById(scheme.id, options);
+}
+
+export async function getAssessmentSchemes(filters = {}, options = {}) {
+  const where = {};
+  if (filters.academicRegulationId) {
+    where.academicRegulationId = Number(filters.academicRegulationId);
+  }
+  if (filters.evaluationPattern) {
+    where.evaluationPattern = filters.evaluationPattern;
+  }
+  if (filters.isActive !== undefined) {
+    where.isActive = filters.isActive;
+  }
+  if (filters.search) {
+    where[Op.or] = [
+      { name: { [Op.like]: `%${filters.search}%` } },
+      { code: { [Op.like]: `%${filters.search}%` } },
+    ];
+  }
+
+  const queryOptions = {
+    where,
+    include: [
+      {
+        model: model.gradingModel,
+        as: "gradingScheme",
+        attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+        required: false,
+      },
+      {
+        model: model.academicRegulationModel,
+        as: "academicRegulation",
+        attributes: ["academicRegulationId", "regulationCode", "regulationName", "status"],
+        required: false,
+      },
+    ],
+    order: [["id", "ASC"]],
+    transaction: options.transaction,
+  };
+
+  if (filters.page && filters.limit) {
+    const pageNum = Math.max(1, Number(filters.page) || 1);
+    const limitNum = Math.max(1, Number(filters.limit) || 10);
+    queryOptions.limit = limitNum;
+    queryOptions.offset = (pageNum - 1) * limitNum;
+    queryOptions.distinct = true;
+
+    const { count, rows } = await scoped(model.academicRegulationAssesmentSchemeModel).findAndCountAll(queryOptions);
+    return {
+      totalRecords: count,
+      totalPages: Math.ceil(count / limitNum),
+      currentPage: pageNum,
+      pageSize: limitNum,
+      data: rows,
+    };
+  }
+
+  return await scoped(model.academicRegulationAssesmentSchemeModel).findAll(queryOptions);
+}
+
+export async function getAssessmentSchemeById(id, options = {}) {
+  return await scoped(model.academicRegulationAssesmentSchemeModel).findOne({
+    where: { id: Number(id) },
+    include: [
+      {
+        model: model.gradingModel,
+        as: "gradingScheme",
+        attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+        required: false,
+      },
+      {
+        model: model.academicRegulationModel,
+        as: "academicRegulation",
+        attributes: ["academicRegulationId", "regulationCode", "regulationName", "status"],
+        required: false,
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function updateAssessmentScheme(id, data, options = {}) {
+  await scoped(model.academicRegulationAssesmentSchemeModel).update(data, {
+    where: { id: Number(id) },
+    transaction: options.transaction,
+  });
+  return await getAssessmentSchemeById(id, options);
+}
+
+export async function isAssessmentSchemeMappedToPlan(id, options = {}) {
+  const count = await scoped(model.assessmentPlanModel).count({
+    where: { academicRegulationAssesmentSchemeId: Number(id) },
+    transaction: options.transaction,
+  });
+  return count > 0;
+}
+
+export async function deleteAssessmentScheme(id, options = {}) {
+  return await scoped(model.academicRegulationAssesmentSchemeModel).destroy({
+    where: { id: Number(id) },
     transaction: options.transaction,
   });
 }

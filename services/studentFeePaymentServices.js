@@ -7,6 +7,8 @@ import {
   decimalSum,
   toMoneyNumber,
 } from "../utility/decimalMoney.js";
+import { withAuditEvent } from "../utility/audit/withAuditEvent.js";
+import { AUDIT_EVENTS } from "../const/auditEvents.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -100,6 +102,11 @@ export function formatStudentFeePaymentRecord(row, payee = null) {
   const p = toPlain(row);
   if (!p) return null;
 
+  const rawPaymentDate = p.paymentDate ?? p.payment_date;
+  const paymentDate = rawPaymentDate
+    ? (typeof rawPaymentDate === "string" ? rawPaymentDate.slice(0, 10) : new Date(rawPaymentDate).toISOString().slice(0, 10))
+    : (p.createdAt ?? p.created_at ? new Date(p.createdAt ?? p.created_at).toISOString().slice(0, 10) : null);
+
   return {
     studentFeePaymentId: p.studentFeePaymentId,
     paymentType: p.paymentType,
@@ -108,6 +115,7 @@ export function formatStudentFeePaymentRecord(row, payee = null) {
     payee,
     amount: toMoneyNumber(p.amount),
     paymentMethod: p.paymentMethod,
+    paymentDate,
     referenceNumber: p.referenceNumber ?? null,
     transactionId: p.transactionId ?? null,
     receivedBy: p.receivedBy ?? null,
@@ -163,7 +171,7 @@ export async function recordStudentFeePaymentFromDetails(body, createdBy) {
   }
 
   const { studentFeePaymentId, resolvedLines } = await executeWithDeadlockRetry(async () => {
-    return sequelize.transaction(async (transaction) => {
+    return withAuditEvent(AUDIT_EVENTS.STUDENT_FEE_PAYMENT_RECORD, async ({ transaction }) => {
       if (body.transactionId) {
         const existingPayment = await paymentRepo.findPaymentByTransactionId(body.transactionId, {
           transaction,
@@ -278,6 +286,9 @@ export async function recordStudentFeePaymentFromDetails(body, createdBy) {
         lines.push({ referenceId, referenceType, amount });
       }
 
+      const paymentDate =
+        body.paymentDate || new Date().toISOString().slice(0, 10);
+
       const payment = await paymentRepo.createStudentFeePayment(
         {
           paymentType,
@@ -285,6 +296,7 @@ export async function recordStudentFeePaymentFromDetails(body, createdBy) {
           payeeType: body.payeeType,
           amount: paymentTotal,
           paymentMethod: body.paymentMethod,
+          paymentDate,
           referenceNumber: body.referenceNumber,
           transactionId: body.transactionId,
           receivedBy: body.receivedBy ?? null,
@@ -396,13 +408,13 @@ export async function getStudentFeePaymentById(studentFeePaymentId) {
   return formatPaymentWithPayee(payment, studentById);
 }
 
-export async function getStudentFeePaymentsByInvoiceId(studentFeeInvoiceId) {
+export async function getStudentFeePaymentsByInvoiceId(studentFeeInvoiceId, { paymentDate } = {}) {
   const invoice = await paymentRepo.findStudentFeeInvoiceForPayment(studentFeeInvoiceId);
   if (!invoice) {
     throw httpError("Student fee invoice not found", 404);
   }
 
-  const payments = await paymentRepo.findStudentFeePaymentsByInvoiceId(studentFeeInvoiceId);
+  const payments = await paymentRepo.findStudentFeePaymentsByInvoiceId(studentFeeInvoiceId, { paymentDate });
   if (!payments.length) {
     throw httpError("No payment found for this invoice", 404);
   }
@@ -417,7 +429,7 @@ export async function getStudentFeePaymentsByInvoiceId(studentFeeInvoiceId) {
 
 export async function listStudentFeePayments(query) {
   const { rows, total, page, limit } = await paymentRepo.findAllPaymentsPaginated(
-    { payeeId: query.payeeId, search: query.search },
+    { payeeId: query.payeeId, search: query.search, paymentDate: query.paymentDate },
     { page: query.page, limit: query.limit }
   );
 
@@ -527,7 +539,12 @@ export async function getPaymentDetails(studentId, { billingScheduleItemId } = {
           studentFeePaymentId: lastPayment.studentFeePaymentId,
           amount: toMoneyNumber(lastPayment.amount),
           paymentMethod: lastPayment.paymentMethod ?? null,
-          paymentDate: lastPayment.createdAt ?? lastPayment.created_at ?? null,
+          paymentDate:
+            lastPayment.paymentDate ??
+            lastPayment.payment_date ??
+            (lastPayment.createdAt ?? lastPayment.created_at
+              ? new Date(lastPayment.createdAt ?? lastPayment.created_at).toISOString().slice(0, 10)
+              : null),
         }
       : null,
     outstandingAmount: decimalSum(balanceDueAmounts),

@@ -1,4 +1,5 @@
 
+import sequelize from "../database/sequelizeConfig.js";
 import curriculumModel from "./curriculumModel.js";
 import curriculumCategoryModel from "./curriculumCategoryModel.js";
 import subjectComponentModel from "./subjectComponentModel.js";
@@ -115,6 +116,7 @@ import academicGroupStudentModel from "./academicGroupStudentModel.js";
 import academicRegulationModel from "./academicRegulationModel.js";
 import academicRegulationClassificationModel from "./academicRegulationClassificationModel.js";
 import academicRegulationCourseMappingModel from "./academicRegulationCourseMappingModel.js";
+import academicRegulationAssesmentSchemeModel from "./academicRegulationAssesmentSchemeModel.js";
 import syllabusDetailsModel from "./syllabusDetailsModel.js";
 import syllabusModel from "./syllabusModel.js";
 import sessionModel from "./sessionModel.js";
@@ -145,8 +147,20 @@ import scheduleModel from "./scheduleModel.js";
 import scheduleAssignModel from "./ScheduleAssignModel.js";
 import teacherAttendeceModel from "./teacherAttendenceModel.js";
 import leavePolicyModel from "./leavePolicyModel.js";
+import leavePolicyEntitlementModel from "./leavePolicyEntitlementModel.js";
+import leavePolicyRoleModel from "./leavePolicyRoleModel.js";
+import leavePolicyEmployeeModel from "./leavePolicyEmployeeModel.js";
 import leaveBalanceModel from "./leaveBalanceModel.js";
 import leaveRequestModel from "./leaveRequestModel.js";
+import leaveTypeModel from "./leaveTypeModel.js";
+import leaveTypeEligibilityModel from "./leaveTypeEligibilityModel.js";
+import leaveTypeHolidaysCarryForwardModel from "./leaveTypeHolidaysCarryForwardModel.js";
+import leaveTypeEncashmentModel from "./leaveTypeEncashmentModel.js";
+import attendancePolicyModel from "./attendancePolicyModel.js";
+import attendancePolicyMappingModel from "./attendancePolicyMappingModel.js";
+import attendancePolicyWorkingHoursModel from "./attendancePolicyWorkingHoursModel.js";
+import attendancePolicyLateEarlyRuleModel from "./attendancePolicyLateEarlyRuleModel.js";
+import attendancePolicyPenaltySlabModel from "./attendancePolicyPenaltySlabModel.js";
 import approvalRequestModel from "./approvalRequestModel.js";
 import examScheduleModel from "./examScheduleModel.js";
 import libraryFloorModel from "./libraryFloorModel.js";
@@ -202,6 +216,7 @@ import studentResultItemModel from "./studentResultItemModel.js";
 import previousAcademicUploadLogModel from "./previousAcademicUploadLogModel.js";
 import eventModel from "./eventModel.js";
 import eventLogModel from "./eventLogModel.js";
+import subjectZScoreCalculationModel from "./subjectZScoreCalculationModel.js";
 
 // Student Result Item associations
 studentResultItemModel.belongsTo(studentModel, { foreignKey: "studentId", as: "student" });
@@ -215,6 +230,22 @@ assessmentPlanComponentModel.hasMany(studentResultItemModel, { foreignKey: "asse
 
 studentResultItemModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
 studentResultItemModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
+
+// Subject Z-Score Calculation associations
+subjectZScoreCalculationModel.belongsTo(examinationSessionModel, { foreignKey: "examinationSessionId", as: "examinationSession" });
+examinationSessionModel.hasMany(subjectZScoreCalculationModel, { foreignKey: "examinationSessionId", as: "zScoreCalculations" });
+
+subjectZScoreCalculationModel.belongsTo(subjectModel, { foreignKey: "subjectId", as: "subject" });
+subjectModel.hasMany(subjectZScoreCalculationModel, { foreignKey: "subjectId", as: "zScoreCalculations" });
+
+subjectZScoreCalculationModel.belongsTo(examScheduleModel, { foreignKey: "examScheduleId", as: "examSchedule" });
+examScheduleModel.hasMany(subjectZScoreCalculationModel, { foreignKey: "examScheduleId", as: "zScoreCalculations" });
+
+subjectZScoreCalculationModel.belongsTo(userModel, { foreignKey: "teacherId", as: "teacher" });
+subjectZScoreCalculationModel.belongsTo(userModel, { foreignKey: "createdBy", as: "creator" });
+
+subjectZScoreCalculationModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
+subjectZScoreCalculationModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
 
 previousAcademicUploadLogModel.belongsTo(curriculumBatchTermMappingModel, {
   foreignKey: "curriculumBatchTermMappingId",
@@ -235,6 +266,14 @@ previousAcademicUploadLogModel.belongsTo(sessionModel, {
 // Event / EventLog associations
 eventModel.hasMany(eventLogModel, { foreignKey: "eventId", as: "eventLogs" });
 eventLogModel.belongsTo(eventModel, { foreignKey: "eventId", as: "event" });
+eventModel.belongsTo(userModel, { foreignKey: "userId", as: "user" });
+userModel.hasMany(eventModel, { foreignKey: "userId", as: "events" });
+eventModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
+eventModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
+eventModel.belongsTo(acedmicYearModel, { foreignKey: "academicYearId", as: "academicYear" });
+eventLogModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
+eventLogModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
+eventLogModel.belongsTo(acedmicYearModel, { foreignKey: "academicYearId", as: "academicYear" });
 
 // Examination Session associations
 examinationSessionSlotModel.belongsTo(examinationSessionModel, {
@@ -2226,6 +2265,15 @@ questionPaperBlueprintModel.hasMany(questionPaperModel, {
   as: "questionPapers",
 });
 
+questionPaperModel.belongsTo(questionPaperModel, {
+  foreignKey: "parentId",
+  as: "parentQuestionPaper",
+});
+questionPaperModel.hasMany(questionPaperModel, {
+  foreignKey: "parentId",
+  as: "clonedQuestionPapers",
+});
+
 questionBankModel.belongsTo(universityModel, {
   foreignKey: "universityId",
   as: "university",
@@ -3130,6 +3178,81 @@ leavePolicyModel.hasMany(leaveBalanceModel, {
   as: "leaveBalance",
 });
 
+// Leave Policy Entitlements Associations
+leavePolicyModel.hasMany(leavePolicyEntitlementModel, {
+  foreignKey: "policy_id",
+  as: "entitlements",
+});
+leavePolicyEntitlementModel.belongsTo(leavePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+leavePolicyEntitlementModel.belongsTo(leaveTypeModel, {
+  foreignKey: "leave_type_id",
+  as: "leaveTypeMaster",
+});
+leaveTypeModel.hasMany(leavePolicyEntitlementModel, {
+  foreignKey: "leave_type_id",
+  as: "policyEntitlements",
+});
+
+// Leave Policy Roles Associations
+leavePolicyModel.hasMany(leavePolicyRoleModel, {
+  foreignKey: "policy_id",
+  as: "roleAssignments",
+});
+leavePolicyRoleModel.belongsTo(leavePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+leavePolicyRoleModel.belongsTo(roleModel, {
+  foreignKey: "role_id",
+  as: "role",
+});
+roleModel.hasMany(leavePolicyRoleModel, {
+  foreignKey: "role_id",
+  as: "leavePolicyRoles",
+});
+
+// Leave Policy Selected Employees Associations
+leavePolicyRoleModel.hasMany(leavePolicyEmployeeModel, {
+  foreignKey: "policy_role_id",
+  as: "selectedEmployees",
+});
+leavePolicyEmployeeModel.belongsTo(leavePolicyRoleModel, {
+  foreignKey: "policy_role_id",
+  as: "policyRole",
+});
+leavePolicyEmployeeModel.belongsTo(userModel, {
+  foreignKey: "user_id",
+  as: "user",
+});
+leavePolicyEmployeeModel.belongsTo(employeeModel, {
+  foreignKey: "user_id",
+  targetKey: "userId",
+  as: "employee",
+});
+
+// Leave Type Associations
+leaveTypeModel.belongsTo(universityModel, { foreignKey: "university_id", as: "university" });
+universityModel.hasMany(leaveTypeModel, { foreignKey: "university_id", as: "leaveTypes" });
+
+leaveTypeModel.belongsTo(instituteModel, { foreignKey: "institute_id", as: "institute" });
+instituteModel.hasMany(leaveTypeModel, { foreignKey: "institute_id", as: "leaveTypes" });
+
+leaveTypeModel.belongsTo(userModel, { foreignKey: "created_by", as: "creator" });
+leaveTypeModel.belongsTo(userModel, { foreignKey: "updated_by", as: "updater" });
+
+// Leave Type 1:1 Detail Associations
+leaveTypeModel.hasOne(leaveTypeEligibilityModel, { foreignKey: "leave_type_id", as: "eligibility" });
+leaveTypeEligibilityModel.belongsTo(leaveTypeModel, { foreignKey: "leave_type_id", as: "leaveType" });
+
+leaveTypeModel.hasOne(leaveTypeHolidaysCarryForwardModel, { foreignKey: "leave_type_id", as: "holidaysCarryForward" });
+leaveTypeHolidaysCarryForwardModel.belongsTo(leaveTypeModel, { foreignKey: "leave_type_id", as: "leaveType" });
+
+leaveTypeModel.hasOne(leaveTypeEncashmentModel, { foreignKey: "leave_type_id", as: "encashment" });
+leaveTypeEncashmentModel.belongsTo(leaveTypeModel, { foreignKey: "leave_type_id", as: "leaveType" });
+
 // Approval Request Associations
 approvalRequestModel.belongsTo(userModel, { foreignKey: "requested_by", as: "requester" });
 approvalRequestModel.belongsTo(userModel, { foreignKey: "approved_by_id", as: "approvedBy" });
@@ -3139,6 +3262,8 @@ approvalRequestModel.belongsTo(universityModel, { foreignKey: "university_id", a
 approvalRequestModel.belongsTo(instituteModel, { foreignKey: "institute_id", as: "institute" });
 approvalRequestModel.belongsTo(leaveRequestModel, { foreignKey: "resource_id", constraints: false, as: "leaveRequest" });
 leaveRequestModel.hasMany(approvalRequestModel, { foreignKey: "resource_id", constraints: false, as: "approvalRequests" });
+approvalRequestModel.belongsTo(departmentModel, { foreignKey: "department_id", as: "department" });
+leaveRequestModel.belongsTo(departmentModel, { foreignKey: "department_id", as: "department" });
 
 examScheduleModel.belongsTo(subjectModel, {
   foreignKey: "subjectId",
@@ -4057,6 +4182,23 @@ academicRegulationClassificationModel.belongsTo(academicRegulationModel, {
   as: "academicRegulation",
 });
 
+academicRegulationModel.hasMany(academicRegulationAssesmentSchemeModel, {
+  foreignKey: "academicRegulationId",
+  as: "assessmentSchemes",
+});
+academicRegulationAssesmentSchemeModel.belongsTo(academicRegulationModel, {
+  foreignKey: "academicRegulationId",
+  as: "academicRegulation",
+});
+academicRegulationAssesmentSchemeModel.belongsTo(gradingModel, {
+  foreignKey: "gradingSchemeId",
+  as: "gradingScheme",
+});
+gradingModel.hasMany(academicRegulationAssesmentSchemeModel, {
+  foreignKey: "gradingSchemeId",
+  as: "regulationAssessmentSchemes",
+});
+
 academicRegulationModel.hasMany(academicRegulationCourseMappingModel, {
   foreignKey: "academicRegulationId",
   as: "courseMappings",
@@ -4107,6 +4249,15 @@ assessmentPlanModel.belongsTo(academicRegulationModel, {
 });
 academicRegulationModel.hasMany(assessmentPlanModel, {
   foreignKey: "regulationId",
+  as: "assessmentPlans",
+});
+
+assessmentPlanModel.belongsTo(academicRegulationAssesmentSchemeModel, {
+  foreignKey: "academicRegulationAssesmentSchemeId",
+  as: "assessmentScheme",
+});
+academicRegulationAssesmentSchemeModel.hasMany(assessmentPlanModel, {
+  foreignKey: "academicRegulationAssesmentSchemeId",
   as: "assessmentPlans",
 });
 
@@ -4212,6 +4363,7 @@ export {
   academicRegulationModel,
   academicRegulationClassificationModel,
   academicRegulationCourseMappingModel,
+  academicRegulationAssesmentSchemeModel,
   settingModel,
   universityModel,
   campusModel,
@@ -4336,7 +4488,14 @@ export {
   teacherAttendeceModel,
   leaveBalanceModel,
   leavePolicyModel,
+  leavePolicyEntitlementModel,
+  leavePolicyRoleModel,
+  leavePolicyEmployeeModel,
   leaveRequestModel,
+  leaveTypeModel,
+  leaveTypeEligibilityModel,
+  leaveTypeHolidaysCarryForwardModel,
+  leaveTypeEncashmentModel,
   approvalRequestModel,
   examScheduleModel,
   libraryFloorModel,
@@ -4385,6 +4544,7 @@ export {
   examRoomMaterialItemModel,
   studentResultModel,
   studentResultItemModel,
+  subjectZScoreCalculationModel,
   previousAcademicUploadLogModel,
   eventModel,
   eventLogModel,
@@ -4412,9 +4572,8 @@ export {
   billingScheduleSubItemsModel,
   billingSchedulePaymentTermsModel,
   refreshTokenModel,
+  sequelize,
 };
-
-import sequelize from "../database/sequelizeConfig.js";
 
 // Session Batch Mapping Associations
 sessionModel.hasMany(batchModel, { foreignKey: 'session_id', as: 'batches' });
@@ -4524,6 +4683,76 @@ curriculumElectiveAssignmentModel.belongsTo(acedmicYearModel, { foreignKey: 'aca
 // Refresh Token Associations
 userModel.hasMany(refreshTokenModel, { foreignKey: 'user_id', as: 'refreshTokens' });
 refreshTokenModel.belongsTo(userModel, { foreignKey: 'user_id', as: 'user' });
+
+// Attendance Policy Associations
+attendancePolicyModel.hasOne(attendancePolicyWorkingHoursModel, {
+  foreignKey: "policy_id",
+  as: "workingHours",
+});
+attendancePolicyWorkingHoursModel.belongsTo(attendancePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+
+attendancePolicyModel.hasOne(attendancePolicyLateEarlyRuleModel, {
+  foreignKey: "policy_id",
+  as: "lateEarlyRules",
+});
+attendancePolicyLateEarlyRuleModel.belongsTo(attendancePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+
+attendancePolicyModel.hasMany(attendancePolicyPenaltySlabModel, {
+  foreignKey: "policy_id",
+  as: "penaltySlabs",
+});
+attendancePolicyPenaltySlabModel.belongsTo(attendancePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+
+attendancePolicyModel.hasMany(attendancePolicyMappingModel, {
+  foreignKey: "policy_id",
+  as: "mappings",
+});
+attendancePolicyMappingModel.belongsTo(attendancePolicyModel, {
+  foreignKey: "policy_id",
+  as: "policy",
+});
+attendancePolicyMappingModel.belongsTo(roleModel, {
+  foreignKey: "role_id",
+  as: "role",
+});
+attendancePolicyMappingModel.belongsTo(departmentModel, {
+  foreignKey: "department_id",
+  as: "department",
+});
+attendancePolicyMappingModel.belongsTo(userModel, {
+  foreignKey: "employee_id",
+  as: "user",
+});
+attendancePolicyMappingModel.belongsTo(userModel, {
+  foreignKey: "employee_id",
+  as: "employee",
+});
+
+attendancePolicyModel.belongsTo(universityModel, {
+  foreignKey: "university_id",
+  as: "university",
+});
+attendancePolicyModel.belongsTo(instituteModel, {
+  foreignKey: "institute_id",
+  as: "institute",
+});
+attendancePolicyModel.belongsTo(userModel, {
+  foreignKey: "created_by",
+  as: "creator",
+});
+attendancePolicyModel.belongsTo(userModel, {
+  foreignKey: "updated_by",
+  as: "updater",
+});
 
 import { registerAuditedModels } from "../utility/audit/registerAuditHooks.js";
 

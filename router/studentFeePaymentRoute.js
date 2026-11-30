@@ -31,6 +31,19 @@ const referenceTypeEnum = z.enum([
   "ASSET_SECURITY",
 ]);
 
+const paymentDateSchema = z
+  .string()
+  .trim()
+  .refine((val) => val === "" || !isNaN(Date.parse(val)), {
+    message: "paymentDate must be a valid date string (e.g. YYYY-MM-DD)",
+  })
+  .transform((val) => {
+    if (!val) return undefined;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(val)) return val;
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? val : d.toISOString().split("T")[0];
+  });
+
 const paymentDetailsPaymentItemSchema = z
   .object({
     referenceId: positiveIntegerId.optional(),
@@ -59,6 +72,7 @@ const recordPaymentDetailsBodySchema = z.object({
     .array(paymentDetailsPaymentItemSchema)
     .min(1, "At least one payment item is required"),
   paymentMethod: paymentMethodEnum.optional().default("cash"),
+  paymentDate: paymentDateSchema.optional().nullable(),
   paymentType: paymentTypeEnum.optional().default("INCOMING"),
   payeeType: payeeTypeEnum,
   referenceNumber: z.string().trim().default(() => uuidv4()),
@@ -95,6 +109,7 @@ const paginationQueryFields = {
 const listPaymentsQuerySchema = z.object({
   studentFeeInvoiceId: positiveIntegerId.optional(),
   payeeId: positiveIntegerId.optional(),
+  paymentDate: paymentDateSchema.optional().nullable(),
   search: z
     .string()
     .trim()

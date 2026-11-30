@@ -169,6 +169,7 @@ export async function updateInvoicePaymentStatus(
     {
       where: { studentFeeInvoiceId },
       transaction: options.transaction,
+      individualHooks: true,
     }
   );
 }
@@ -224,8 +225,13 @@ export async function findStudentFeePaymentsByInvoiceId(studentFeeInvoiceId, opt
     return [];
   }
 
+  const paymentWhere = { studentFeePaymentId: { [Op.in]: paymentIds } };
+  if (options.paymentDate) {
+    paymentWhere.paymentDate = options.paymentDate;
+  }
+
   return scoped(model.studentFeePaymentModel).findAll({
-    where: { studentFeePaymentId: { [Op.in]: paymentIds } },
+    where: paymentWhere,
     include: [{ model: model.paymentItemModel, as: "paymentItems" }],
     order: [["studentFeePaymentId", "DESC"]],
     transaction: options.transaction,
@@ -273,6 +279,10 @@ function buildPaymentListWhere(filters, matchingStudentIds = []) {
 
   if (filters.payeeId != null) {
     andParts.push({ payeeId: filters.payeeId });
+  }
+
+  if (filters.paymentDate != null) {
+    andParts.push({ paymentDate: filters.paymentDate });
   }
 
   const search = filters.search?.trim();

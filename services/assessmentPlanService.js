@@ -1,6 +1,9 @@
 import sequelize from "../database/sequelizeConfig.js";
 import { Op } from "sequelize";
+import * as model from "../models/index.js";
 import * as assessmentPlanRepo from "../repository/assessmentPlanRepository.js";
+import { withAuditEvent } from "../utility/audit/withAuditEvent.js";
+import { AUDIT_EVENTS } from "../const/auditEvents.js";
 import {
   decimalAdd,
   decimalCompare,
@@ -95,6 +98,156 @@ function buildAssignmentStatus(totalSubjects, assignedSubjects) {
   return "Partially Assigned";
 }
 
+export function formatAcademicRegulationDetails(reg) {
+  if (!reg) return null;
+  const raw = reg.get ? reg.get({ plain: true }) : reg;
+  return {
+    academicRegulationId: raw.academicRegulationId,
+    regulationCode: raw.regulationCode,
+    regulationName: raw.regulationName,
+    description: raw.description ?? null,
+    academicYearRange: raw.academicYearRange ?? null,
+    applicableBatch: raw.applicableBatch ?? null,
+    effectiveFrom: raw.effectiveFrom ?? null,
+    effectiveUntil: raw.effectiveUntil ?? null,
+    version: raw.version ?? null,
+    status: raw.status ?? null,
+    isActive: raw.isActive ?? null,
+
+    // Linked Grading Scheme
+    gradingSchemeId: raw.gradingSchemeId ?? null,
+    gradingScheme: raw.gradingScheme
+      ? {
+          gradingId: raw.gradingScheme.gradingId,
+          gradingName: raw.gradingScheme.gradingName,
+          gradingCode: raw.gradingScheme.gradingCode,
+          gradingMethod: raw.gradingScheme.gradingMethod,
+        }
+      : null,
+
+    // Step 2: Assessment Schemes (Evaluation Patterns)
+    assessmentSchemes: Array.isArray(raw.assessmentSchemes)
+      ? raw.assessmentSchemes.map((s) => ({
+          id: s.id,
+          name: s.name,
+          code: s.code,
+          evaluationPattern: s.evaluationPattern,
+          gradingSchemeId: s.gradingSchemeId,
+          internalWeightage: s.internalWeightage,
+          externalWeightage: s.externalWeightage,
+          maximumInternalMarks: s.maximumInternalMarks,
+          maximumExternalMarks: s.maximumExternalMarks,
+          minimumInternalMarks: s.minimumInternalMarks,
+          minimumExternalMarks: s.minimumExternalMarks,
+          minimumOverallMarks: s.minimumOverallMarks,
+          minimumOverallPercentage: s.minimumOverallPercentage,
+          gradingScheme: s.gradingScheme
+            ? {
+                gradingId: s.gradingScheme.gradingId,
+                gradingName: s.gradingScheme.gradingName,
+                gradingCode: s.gradingScheme.gradingCode,
+                gradingMethod: s.gradingScheme.gradingMethod,
+              }
+            : null,
+        }))
+      : [],
+
+    // Legacy Evaluation Pattern & Weightage
+    evaluationPattern: raw.evaluationPattern ?? null,
+    internalWeightage: raw.internalWeightage ?? null,
+    externalWeightage: raw.externalWeightage ?? null,
+    maximumInternalMarks: raw.maximumInternalMarks ?? null,
+    maximumExternalMarks: raw.maximumExternalMarks ?? null,
+    isInternalAssessmentMandatory: raw.isInternalAssessmentMandatory ?? null,
+    isExternalAssessmentMandatory: raw.isExternalAssessmentMandatory ?? null,
+
+    // Step 3: Passing Rules & Eligibility Criteria
+    minimumAttendance: raw.minimumAttendance ?? null,
+    isAssessmentCompletionRequired: raw.isAssessmentCompletionRequired ?? null,
+    isPracticalCompletionRequired: raw.isPracticalCompletionRequired ?? null,
+    isProjectSubmissionRequired: raw.isProjectSubmissionRequired ?? null,
+    isInternshipCompletionRequired: raw.isInternshipCompletionRequired ?? null,
+    minimumOverallMarks: raw.minimumOverallMarks ?? null,
+    minimumOverallPercentage: raw.minimumOverallPercentage ?? null,
+    minimumInternalMarks: raw.minimumInternalMarks ?? null,
+    minimumExternalMarks: raw.minimumExternalMarks ?? null,
+    mandatoryComponents: raw.mandatoryComponents ?? null,
+
+    // Step 4: GPA & Ranking Rules
+    calculateSGPA: raw.calculateSGPA ?? null,
+    calculateCGPA: raw.calculateCGPA ?? null,
+    calculatePercentage: raw.calculatePercentage ?? null,
+    generateClass: raw.generateClass ?? null,
+    generateRank: raw.generateRank ?? null,
+    tieBreakingMethod: raw.tieBreakingMethod ?? null,
+
+    // Step 5: Moderation, Grace Marks & Result Rules
+    isModerationEnabled: raw.isModerationEnabled ?? null,
+    isScalingEnabled: raw.isScalingEnabled ?? null,
+    isNormalizationEnabled: raw.isNormalizationEnabled ?? null,
+    isGraceMarksEnabled: raw.isGraceMarksEnabled ?? null,
+    maximumGraceMarks: raw.maximumGraceMarks ?? null,
+    graceApplicableTo: raw.graceApplicableTo ?? null,
+    allowWithheldResult: raw.allowWithheldResult ?? null,
+    resultFreeze: raw.resultFreeze ?? null,
+    allowResultRevision: raw.allowResultRevision ?? null,
+    publishAutomatically: raw.publishAutomatically ?? null,
+    approvalRequired: raw.approvalRequired ?? null,
+
+    // Step 6: Credit Requirements
+    totalCredits: raw.totalCredits ?? null,
+    coreCredits: raw.coreCredits ?? null,
+    electiveCredits: raw.electiveCredits ?? null,
+    openElectiveCredits: raw.openElectiveCredits ?? null,
+    internshipCredits: raw.internshipCredits ?? null,
+    projectCredits: raw.projectCredits ?? null,
+
+    // Step 7: Promotion & ATKT Rules
+    isAtktEnabled: raw.isAtktEnabled ?? null,
+    maximumAtktSubjects: raw.maximumAtktSubjects ?? null,
+    isCarryForwardEnabled: raw.isCarryForwardEnabled ?? null,
+    maximumCarryForwardSubjects: raw.maximumCarryForwardSubjects ?? null,
+    promotionMethod: raw.promotionMethod ?? null,
+
+    // Step 8: Improvement Rules
+    isImprovementAllowed: raw.isImprovementAllowed ?? null,
+    maximumImprovementAttempts: raw.maximumImprovementAttempts ?? null,
+    improvementMarksConsidered: raw.improvementMarksConsidered ?? null,
+
+    // Step 9: Backlog & Supplementary Rules
+    isBacklogAllowed: raw.isBacklogAllowed ?? null,
+    maximumBacklogAttempts: raw.maximumBacklogAttempts ?? null,
+    isSupplementaryAllowed: raw.isSupplementaryAllowed ?? null,
+    backlogValidityYears: raw.backlogValidityYears ?? null,
+
+    // Step 10: Graduation & Degree Completion Requirements
+    totalCreditsRequired: raw.totalCreditsRequired ?? null,
+    minimumCgpa: raw.minimumCgpa ?? null,
+    isInternshipMandatory: raw.isInternshipMandatory ?? null,
+    isProjectMandatory: raw.isProjectMandatory ?? null,
+    isCapstoneMandatory: raw.isCapstoneMandatory ?? null,
+    isExitExaminationRequired: raw.isExitExaminationRequired ?? null,
+    isNoActiveBacklogsRequired: raw.isNoActiveBacklogsRequired ?? null,
+    isNoPendingFeesRequired: raw.isNoPendingFeesRequired ?? null,
+    isNoDisciplinaryHoldRequired: raw.isNoDisciplinaryHoldRequired ?? null,
+    minimumDegreeAttendancePercentage: raw.minimumDegreeAttendancePercentage ?? null,
+
+    // Step 12: Certificates & Transcript Generation Rules
+    marksheetTemplateId: raw.marksheetTemplateId ?? null,
+    transcriptTemplateId: raw.transcriptTemplateId ?? null,
+    degreeCertificateTemplateId: raw.degreeCertificateTemplateId ?? null,
+    provisionalCertificateTemplateId: raw.provisionalCertificateTemplateId ?? null,
+    isGenerateTranscriptAutomatically: raw.isGenerateTranscriptAutomatically ?? null,
+    isGenerateMarksheetAutomatically: raw.isGenerateMarksheetAutomatically ?? null,
+    isDigitalSignatureRequired: raw.isDigitalSignatureRequired ?? null,
+    isQrVerificationEnabled: raw.isQrVerificationEnabled ?? null,
+    marksheetPrefix: raw.marksheetPrefix ?? null,
+    transcriptPrefix: raw.transcriptPrefix ?? null,
+    degreePrefix: raw.degreePrefix ?? null,
+    isAutoNumberingEnabled: raw.isAutoNumberingEnabled ?? null,
+  };
+}
+
 function mapAssessmentPlanMapping(mapping) {
   const plain = mapping.get ? mapping.get({ plain: true }) : mapping;
   const plan = plain.assessmentPlan;
@@ -105,10 +258,36 @@ function mapAssessmentPlanMapping(mapping) {
     batchId: plain.batchId,
     curriculumSubjectTermMappingId: plain.curriculumSubjectTermMappingId,
     subjectId: plain.subjectId,
+    isFrozen: Boolean(plain.isFrozen),
     assessmentPlan: plan
       ? {
           assessmentPlanId: plan.assessmentPlanId,
           planName: plan.planName,
+          status: plan.status || null,
+          regulationId: plan.regulationId || null,
+          academicRegulationAssesmentSchemeId:
+            plan.academicRegulationAssesmentSchemeId || null,
+          assessmentScheme: plan.assessmentScheme
+            ? {
+                id: plan.assessmentScheme.id,
+                name: plan.assessmentScheme.name,
+                code: plan.assessmentScheme.code,
+                evaluationPattern: plan.assessmentScheme.evaluationPattern,
+                gradingSchemeId: plan.assessmentScheme.gradingSchemeId,
+                internalWeightage: plan.assessmentScheme.internalWeightage,
+                externalWeightage: plan.assessmentScheme.externalWeightage,
+                maximumInternalMarks: plan.assessmentScheme.maximumInternalMarks,
+                maximumExternalMarks: plan.assessmentScheme.maximumExternalMarks,
+                minimumInternalMarks: plan.assessmentScheme.minimumInternalMarks,
+                minimumExternalMarks: plan.assessmentScheme.minimumExternalMarks,
+                minimumOverallMarks: plan.assessmentScheme.minimumOverallMarks,
+                minimumOverallPercentage: plan.assessmentScheme.minimumOverallPercentage,
+                gradingScheme: plan.assessmentScheme.gradingScheme || null,
+              }
+            : null,
+          academicRegulation: formatAcademicRegulationDetails(
+            plan.academicRegulation,
+          ),
         }
       : null,
   };
@@ -128,7 +307,7 @@ function resolveSubjectYearStatus(termYear, activeBatchYear) {
 }
 
 /** Flat subject list; term + course live on each subject. */
-function buildOverviewSubjects(batchMapping, rows, activeBatchYear) {
+function buildOverviewSubjects(batchMapping, rows, activeBatchYear, batchMappings = null) {
   const curriculum = batchMapping.curriculum;
   const course = curriculum.course;
   const batch = batchMapping.batch;
@@ -211,6 +390,36 @@ function buildOverviewSubjects(batchMapping, rows, activeBatchYear) {
     });
   }
 
+  const regMapping = batch?.regulationBatchMappings?.[0] || null;
+  const reg = regMapping?.academicRegulation || null;
+
+  let isFrozen = false;
+  let publishStatus = "Draft";
+
+  if (Array.isArray(batchMappings)) {
+    const hasMappings = batchMappings.length > 0;
+    isFrozen = hasMappings && batchMappings.every((m) => Boolean(m.isFrozen));
+    publishStatus = isFrozen ? "Published" : "Draft";
+  } else {
+    let allFrozen = subjects.length > 0;
+    let hasAnyMapping = false;
+    for (const s of subjects) {
+      if (!s.assessmentPlanMappings || s.assessmentPlanMappings.length === 0) {
+        allFrozen = false;
+      } else {
+        hasAnyMapping = true;
+        for (const m of s.assessmentPlanMappings) {
+          if (!m.isFrozen) {
+            allFrozen = false;
+          }
+        }
+      }
+    }
+
+    isFrozen = hasAnyMapping && allFrozen;
+    publishStatus = isFrozen ? "Published" : "Draft";
+  }
+
   return {
     curriculumBatchMappingId: batchMapping.curriculumBatchMappingId,
     curriculumId: curriculum.curriculumId,
@@ -218,6 +427,10 @@ function buildOverviewSubjects(batchMapping, rows, activeBatchYear) {
     batch: batchYear,
     batchEndYear,
     batchName: buildBatchName(batchYear, batchEndYear),
+    publishStatus,
+    isFrozen,
+    academicRegulationId: reg?.academicRegulationId || null,
+    academicRegulation: formatAcademicRegulationDetails(reg),
     sessionId: batch?.sessionId || null,
     session: session
       ? {
@@ -269,6 +482,7 @@ function collectBatchIds(sessions) {
 
 function nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear) {
   const assignedByBatch = new Map();
+  const mappingsByBatch = new Map();
   for (const row of assignedRows) {
     let subjectSet = assignedByBatch.get(row.batchId);
     if (!subjectSet) {
@@ -276,6 +490,13 @@ function nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear) {
       assignedByBatch.set(row.batchId, subjectSet);
     }
     subjectSet.add(row.subjectId);
+
+    let mappingList = mappingsByBatch.get(row.batchId);
+    if (!mappingList) {
+      mappingList = [];
+      mappingsByBatch.set(row.batchId, mappingList);
+    }
+    mappingList.push(row);
   }
 
   const result = [];
@@ -350,12 +571,23 @@ function nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear) {
         activeCalendarYear: activeBatchYear,
       });
 
+      const batchMappings = mappingsByBatch.get(batch.batchId) || [];
+      const hasAssignments =
+        subjectIds.length > 0 &&
+        decimalGreaterThanOrEqual(assignedSubjects, subjectIds.length);
+      const isBatchFrozen =
+        batchMappings.length > 0 &&
+        batchMappings.every((m) => Boolean(m.isFrozen));
+      const publishStatus = isBatchFrozen ? "Published" : "Draft";
+
       nest.batches.push({
         batchId: batch.batchId,
         batch: batchYear,
         batchEndYear,
         batchName: buildBatchName(batchYear, batchEndYear),
         status: batch.status,
+        publishStatus,
+        isFrozen: isBatchFrozen,
         intakeCapacity: batch.intakeCapacity ?? null,
         classSections: batch.classSections || [],
         curriculumBatchMappingId,
@@ -367,6 +599,7 @@ function nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear) {
               academicRegulationId: reg.academicRegulationId,
               regulationCode: reg.regulationCode,
               regulationName: reg.regulationName,
+              assessmentSchemes: reg.assessmentSchemes || [],
             }
           : null,
         totalSubjects: subjectIds.length,
@@ -397,15 +630,39 @@ function nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear) {
 }
 
 export async function createAssessmentPlan({ payload, user }) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_CREATE, async ({ transaction: t }) => {
     const academicYearId =
       getAcademicYearId() ||
       (user?.academicYearId ? Number(user.academicYearId) : null);
 
+    const schemeId =
+      payload.academicRegulationAssesmentSchemeId ||
+      payload.assesmentSchemeId ||
+      payload.assessmentSchemeId;
+
+    let scheme = null;
+    if (schemeId) {
+      scheme = await model.academicRegulationAssesmentSchemeModel.findOne({
+        where: { id: Number(schemeId) },
+        transaction: t,
+      });
+      if (!scheme) {
+        const error = new Error(`Assessment scheme with ID ${schemeId} not found`);
+        error.statusCode = 404;
+        throw error;
+      }
+    }
+
     const planData = {
       ...payload,
       batchId: payload.batchId ? Number(payload.batchId) : null,
-      regulationId: payload.regulationId ? Number(payload.regulationId) : null,
+      regulationId: payload.regulationId
+        ? Number(payload.regulationId)
+        : (scheme?.academicRegulationId ? Number(scheme.academicRegulationId) : null),
+      academicRegulationAssesmentSchemeId: scheme ? Number(scheme.id) : null,
+      gradingId: payload.gradingId
+        ? Number(payload.gradingId)
+        : (scheme?.gradingSchemeId ? Number(scheme.gradingSchemeId) : null),
       academicYearId,
       universityId: user?.universityId ? Number(user.universityId) : null,
       instituteId: user?.instituteId ? Number(user.instituteId) : null,
@@ -417,6 +674,8 @@ export async function createAssessmentPlan({ payload, user }) {
 
     delete planData.term;
     delete planData.sessionId;
+    delete planData.assesmentSchemeId;
+    delete planData.assessmentSchemeId;
 
     return await assessmentPlanRepo.createAssessmentPlan(planData, {
       transaction: t,
@@ -443,7 +702,7 @@ export async function updateAssessmentPlan({
   payload,
   user,
 }) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_UPDATE, async ({ transaction: t }) => {
     const existing = await assessmentPlanRepo.getAssessmentPlanById(
       assessmentPlanId,
       { transaction: t },
@@ -459,6 +718,36 @@ export async function updateAssessmentPlan({
       updatedBy: user?.userId || null,
     };
 
+    const schemeId =
+      payload.academicRegulationAssesmentSchemeId !== undefined
+        ? payload.academicRegulationAssesmentSchemeId
+        : (payload.assesmentSchemeId !== undefined
+            ? payload.assesmentSchemeId
+            : payload.assessmentSchemeId);
+
+    if (schemeId !== undefined) {
+      if (schemeId) {
+        const scheme = await model.academicRegulationAssesmentSchemeModel.findOne({
+          where: { id: Number(schemeId) },
+          transaction: t,
+        });
+        if (!scheme) {
+          const error = new Error(`Assessment scheme with ID ${schemeId} not found`);
+          error.statusCode = 404;
+          throw error;
+        }
+        updateData.academicRegulationAssesmentSchemeId = Number(scheme.id);
+        if (payload.regulationId === undefined && !updateData.regulationId && scheme.academicRegulationId) {
+          updateData.regulationId = Number(scheme.academicRegulationId);
+        }
+        if (payload.gradingId === undefined && scheme.gradingSchemeId) {
+          updateData.gradingId = Number(scheme.gradingSchemeId);
+        }
+      } else {
+        updateData.academicRegulationAssesmentSchemeId = null;
+      }
+    }
+
     if (payload.batchId !== undefined)
       updateData.batchId = payload.batchId ? Number(payload.batchId) : null;
     if (payload.regulationId !== undefined)
@@ -469,6 +758,8 @@ export async function updateAssessmentPlan({
     delete updateData.term;
     delete updateData.sessionId;
     delete updateData.academicYearId;
+    delete updateData.assesmentSchemeId;
+    delete updateData.assessmentSchemeId;
 
     return await assessmentPlanRepo.updateAssessmentPlan(
       assessmentPlanId,
@@ -479,7 +770,7 @@ export async function updateAssessmentPlan({
 }
 
 export async function deleteAssessmentPlan(assessmentPlanId) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_DELETE, async ({ transaction: t }) => {
     const blockingSchedule =
       await assessmentPlanRepo.findBlockingExamScheduleForAssessmentPlan(
         assessmentPlanId,
@@ -507,7 +798,7 @@ export async function deleteAssessmentPlan(assessmentPlanId) {
 }
 
 export async function createAssessmentPlanComponent({ payload, user }) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_COMPONENT_CREATE, async ({ transaction: t }) => {
     const componentData = {
       ...payload,
       assessmentPlanId: Number(payload.assessmentPlanId),
@@ -532,7 +823,7 @@ export async function updateAssessmentPlanComponent({
   payload,
   user,
 }) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_COMPONENT_UPDATE, async ({ transaction: t }) => {
     const updateData = {
       ...payload,
       updatedBy: user?.userId || null,
@@ -553,7 +844,7 @@ export async function updateAssessmentPlanComponent({
 }
 
 export async function deleteAssessmentPlanComponent(assessmentPlanComponentId) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_COMPONENT_DELETE, async ({ transaction: t }) => {
     const result = await assessmentPlanRepo.deleteAssessmentPlanComponent(
       assessmentPlanComponentId,
       { transaction: t },
@@ -662,10 +953,16 @@ export async function getCourseAssessmentPlanOverview(queryParams = {}) {
     err.statusCode = 404;
     throw err;
   }
+  const effectiveBatchId = result.batchMapping?.batchId || parsedBatchId;
+  const batchMappings = effectiveBatchId
+    ? await assessmentPlanRepo.findAssignedSubjectMappings([effectiveBatchId])
+    : [];
+
   const overview = buildOverviewSubjects(
     result.batchMapping,
     result.rows,
     activeBatchYear,
+    batchMappings,
   );
 
   return {
@@ -717,7 +1014,7 @@ export async function getAssessmentPlanStats() {
 }
 
 export async function createAssessmentPlanSubjectMapping({ payload, user }) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_SUBJECT_MAP, async ({ transaction: t }) => {
     const plan = await assessmentPlanRepo.findPlanForMapping(
       payload.assessmentPlanId,
       { transaction: t },
@@ -728,10 +1025,8 @@ export async function createAssessmentPlanSubjectMapping({ payload, user }) {
       throw error;
     }
 
-    if (plan.status !== "Published" || !plan.isActive) {
-      const error = new Error(
-        "Cannot map an assessment plan in Draft status. Plan must be Published.",
-      );
+    if (!plan.isActive) {
+      const error = new Error("Cannot map an inactive assessment plan.");
       error.statusCode = 400;
       throw error;
     }
@@ -792,7 +1087,6 @@ export async function createAssessmentPlanSubjectMapping({ payload, user }) {
         curriculumSubjectTermMappingId: Number(
           payload.curriculumSubjectTermMappingId,
         ),
-        assessmentPlanId: Number(payload.assessmentPlanId),
         universityId,
         instituteId,
       },
@@ -806,6 +1100,7 @@ export async function createAssessmentPlanSubjectMapping({ payload, user }) {
         payload.curriculumSubjectTermMappingId,
       ),
       subjectId: Number(payload.subjectId || cstmRecord.subjectId),
+      isFrozen: false,
       universityId,
       instituteId,
       createdBy: user?.userId || null,
@@ -816,13 +1111,58 @@ export async function createAssessmentPlanSubjectMapping({ payload, user }) {
       if (existingMapping.deletedAt) {
         await existingMapping.restore({ transaction: t });
         await existingMapping.update(data, { transaction: t });
-        return existingMapping;
+        return await assessmentPlanRepo.reloadSubjectMapping(
+          existingMapping.assessmentPlanSubjectMappingId,
+          { transaction: t },
+        );
       }
-      const error = new Error(
-        "Subject is already mapped to this assessment plan for this batch",
+
+      if (
+        Number(existingMapping.assessmentPlanId) ===
+        Number(payload.assessmentPlanId)
+      ) {
+        return await assessmentPlanRepo.reloadSubjectMapping(
+          existingMapping.assessmentPlanSubjectMappingId,
+          { transaction: t },
+        );
+      }
+
+      // Reassigning to a different plan:
+      // Check if existing mapping is frozen
+      if (existingMapping.isFrozen) {
+        const blockingSchedule =
+          await assessmentPlanRepo.findBlockingExamScheduleForSubjectMapping(
+            existingMapping,
+            { transaction: t },
+          );
+        if (blockingSchedule) {
+          const error = new Error(
+            "Cannot change assessment plan because an examination schedule already exists for this subject.",
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+
+        const error = new Error(
+          "Assessment plan assignment for this subject is frozen. Unfreeze to change the applied plan.",
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+
+      await existingMapping.update(
+        {
+          assessmentPlanId: Number(payload.assessmentPlanId),
+          subjectId: Number(payload.subjectId || cstmRecord.subjectId),
+          updatedBy: user?.userId || null,
+        },
+        { transaction: t },
       );
-      error.statusCode = 409;
-      throw error;
+
+      return await assessmentPlanRepo.reloadSubjectMapping(
+        existingMapping.assessmentPlanSubjectMappingId,
+        { transaction: t },
+      );
     }
 
     return await assessmentPlanRepo.createAssessmentPlanSubjectMapping(data, {
@@ -836,7 +1176,7 @@ export async function getAssessmentPlanSubjectMappings(queryParams) {
 }
 
 export async function deleteAssessmentPlanSubjectMapping(mappingId) {
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_SUBJECT_UNMAP, async ({ transaction: t }) => {
     const mapping =
       await assessmentPlanRepo.findAssessmentPlanSubjectMappingById(mappingId, {
         transaction: t,
@@ -844,6 +1184,14 @@ export async function deleteAssessmentPlanSubjectMapping(mappingId) {
     if (!mapping) {
       const error = new Error("Subject assessment plan mapping not found");
       error.statusCode = 404;
+      throw error;
+    }
+
+    if (mapping.isFrozen) {
+      const error = new Error(
+        "Cannot unmap subject because assessment plan choices for this batch are frozen. Revert to draft/unfreeze first.",
+      );
+      error.statusCode = 400;
       throw error;
     }
 
@@ -889,4 +1237,188 @@ export async function getBatchCoursesWithSessions(query = {}) {
     await assessmentPlanRepo.findAssignedSubjectMappings(batchIds);
 
   return nestBatchCoursesWithSessions(sessions, assignedRows, activeBatchYear);
+}
+
+export async function getMappedAssessmentTypes(queryParams = {}) {
+  const {
+    assessmentType,
+    batchId,
+    courseId,
+    term,
+    subjectId,
+    search,
+  } = queryParams;
+
+  return await assessmentPlanRepo.getMappedAssessmentTypes({
+    assessmentType,
+    batchId: parsePositiveId(batchId),
+    courseId: parsePositiveId(courseId),
+    term: parsePositiveId(term),
+    subjectId: parsePositiveId(subjectId),
+    search: search ? String(search).trim() : undefined,
+  });
+}
+
+export async function publishBatchAssessmentPlans({ batchId, user }) {
+  const parsedBatchId = parsePositiveId(batchId);
+  if (!parsedBatchId) {
+    const error = new Error("batchId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_BATCH_PUBLISH, async ({ transaction: t }) => {
+    const batch = await assessmentPlanRepo.findBatchForMapping(parsedBatchId, {
+      transaction: t,
+    });
+    if (!batch) {
+      const error = new Error(`Batch (ID: ${parsedBatchId}) does not exist`);
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const mappings =
+      await assessmentPlanRepo.findBatchSubjectMappingsWithPlans(
+        parsedBatchId,
+        { transaction: t },
+      );
+
+    if (!mappings || mappings.length === 0) {
+      const error = new Error(
+        "No assessment plans have been assigned to subjects for this batch yet. Assign plans before publishing.",
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const planMap = new Map();
+    for (const m of mappings) {
+      if (m.assessmentPlan) {
+        planMap.set(m.assessmentPlan.assessmentPlanId, m.assessmentPlan);
+      }
+    }
+
+    if (planMap.size === 0) {
+      const error = new Error("No valid assessment plans found for this batch.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    // Validate each plan: must have components and total weightage == 100
+    for (const [planId, plan] of planMap.entries()) {
+      const components = plan.components || [];
+      if (components.length === 0) {
+        const error = new Error(
+          `Assessment plan "${plan.planName}" (ID: ${planId}) has no components defined. Total weightage must be 100%.`,
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+
+      let totalWeightage = 0;
+      for (const comp of components) {
+        totalWeightage = decimalAdd(
+          totalWeightage,
+          comp.weightagePercentage || 0,
+        );
+      }
+
+      if (decimalCompare(totalWeightage, 100) !== 0) {
+        const error = new Error(
+          `Assessment plan "${plan.planName}" total weightage must be 100% (currently ${totalWeightage}%).`,
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
+    // 1. Freeze all subject mappings for this batch
+    await assessmentPlanRepo.freezeSubjectMappingsByBatchId(
+      parsedBatchId,
+      user?.userId || null,
+      { transaction: t },
+    );
+
+    // 2. Publish the mapped plans
+    const planIds = Array.from(planMap.keys());
+    await assessmentPlanRepo.publishAssessmentPlansByIds(
+      planIds,
+      user?.userId || null,
+      { transaction: t },
+    );
+
+    return {
+      message: "Assessment plans published and choices frozen successfully",
+      batchId: parsedBatchId,
+      publishedPlansCount: planIds.length,
+      assignedSubjectsCount: mappings.length,
+      isFrozen: true,
+      publishStatus: "Published",
+    };
+  });
+}
+
+export async function unfreezeBatchAssessmentPlans({ batchId, user }) {
+  const parsedBatchId = parsePositiveId(batchId);
+  if (!parsedBatchId) {
+    const error = new Error("batchId is required");
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return await withAuditEvent(AUDIT_EVENTS.ASSESSMENT_PLAN_BATCH_UNFREEZE, async ({ transaction: t }) => {
+    const blocking = await assessmentPlanRepo.findBlockingExamScheduleForBatch(
+      parsedBatchId,
+      { transaction: t },
+    );
+    if (blocking) {
+      const error = new Error(
+        "Cannot unfreeze assessment plans because an examination schedule already exists for this batch.",
+      );
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const mappings =
+      await assessmentPlanRepo.findBatchSubjectMappingsWithPlans(
+        parsedBatchId,
+        { transaction: t },
+      );
+    if (!mappings || mappings.length === 0) {
+      const error = new Error("No assessment plans found for this batch.");
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const planIds = Array.from(
+      new Set(
+        mappings
+          .filter((m) => m.assessmentPlanId)
+          .map((m) => m.assessmentPlanId),
+      ),
+    );
+
+    // 1. Unfreeze all subject mappings for this batch
+    await assessmentPlanRepo.unfreezeSubjectMappingsByBatchId(
+      parsedBatchId,
+      user?.userId || null,
+      { transaction: t },
+    );
+
+    // 2. Revert mapped plans to draft
+    if (planIds.length > 0) {
+      await assessmentPlanRepo.unfreezeAssessmentPlansByIds(
+        planIds,
+        user?.userId || null,
+        { transaction: t },
+      );
+    }
+
+    return {
+      message: "Assessment plans reverted to draft successfully",
+      batchId: parsedBatchId,
+      isFrozen: false,
+      publishStatus: "Draft",
+    };
+  });
 }
