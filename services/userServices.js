@@ -1,4 +1,5 @@
 import { createDefaultDepartmentsForInstitute } from "../modules/organization/repository/departmentRepository.js";
+import { createDefaultAssetCategoriesForInstitute } from "../modules/asset-management/repository/assetCategoryRepository.js";
 import * as registerRepository from "../repository/userRepository.js";
 import * as userRoleRepository from "../repository/userRoleRepository.js";
 import { Op } from "sequelize";
@@ -752,6 +753,15 @@ export async function initialSetup(info) {
         instituteId: institute.instituteId,
         universityId: university.universityId,
         createdBy: user.userId,
+      },
+      transaction,
+    );
+
+    // 5b. Create Default Asset Categories for new Institute
+    await createDefaultAssetCategoriesForInstitute(
+      {
+        instituteId: institute.instituteId,
+        universityId: university.universityId,
       },
       transaction,
     );

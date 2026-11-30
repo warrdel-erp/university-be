@@ -1,4 +1,5 @@
 import { createDefaultDepartmentsForInstitute, getSingleDepartmentDetails } from '../modules/organization/repository/departmentRepository.js';
+import { createDefaultAssetCategoriesForInstitute } from "../modules/asset-management/repository/assetCategoryRepository.js";
 import { syncSubjectComponents } from "./subjectComponentServices.js";
 import { Op } from 'sequelize';
 import { getCourseByCourseId, updateCourseById, changeCourseStatuss, assertCourseIsActive } from '../repository/courseRepository.js';
@@ -138,6 +139,10 @@ export async function addInstitute(data, createdBy) {
                 instituteId: result.instituteId,
                 universityId: result.universityId,
                 createdBy,
+            });
+            await createDefaultAssetCategoriesForInstitute({
+                instituteId: result.instituteId,
+                universityId: result.universityId,
             });
             results.push(result);
         }
