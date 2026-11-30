@@ -6,6 +6,7 @@ export async function listStudentFeePayments(req, res) {
     if (req.query.studentFeeInvoiceId) {
       const data = await studentFeePaymentService.getStudentFeePaymentsByInvoiceId(
         req.query.studentFeeInvoiceId,
+        { paymentDate: req.query.paymentDate }
       );
       return SuccessResponse(res, 200, "Payment fetched successfully", data);
     }

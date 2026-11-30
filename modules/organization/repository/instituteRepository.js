@@ -1,4 +1,5 @@
 import { createDefaultDepartmentsForInstitute } from "./departmentRepository.js";
+import { createDefaultAssetCategoriesForInstitute } from "../../asset-management/repository/assetCategoryRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as model from "../../../models/index.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
@@ -23,6 +24,14 @@ export async function createInstitute(data, affiliatedUniversities = [], academi
         instituteId: institute.instituteId,
         universityId: institute.universityId,
         createdBy: data.createdBy,
+      },
+      transaction,
+    );
+
+    await createDefaultAssetCategoriesForInstitute(
+      {
+        instituteId: institute.instituteId,
+        universityId: institute.universityId,
       },
       transaction,
     );
