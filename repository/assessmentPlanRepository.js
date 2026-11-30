@@ -74,6 +74,18 @@ function paginationMeta(totalRecords, page, limit) {
   };
 }
 
+export function resolveComponentAssessmentType(comp = {}) {
+  const explicit =
+    comp.assessmentType || comp.evaluationType || comp.assessmentScope;
+  if (explicit && typeof explicit === "string") {
+    const normalized = explicit.toUpperCase().trim();
+    if (normalized === "INTERNAL" || normalized === "EXTERNAL") {
+      return normalized;
+    }
+  }
+  return null;
+}
+
 export async function createAssessmentPlan(planData, options = {}) {
   const { components, ...mainPlanData } = planData;
   const record = await scoped(model.assessmentPlanModel).create(
@@ -85,6 +97,7 @@ export async function createAssessmentPlan(planData, options = {}) {
     const componentsToCreate = components.map((comp) => ({
       ...comp,
       assessmentPlanId: record.assessmentPlanId,
+      assessmentType: resolveComponentAssessmentType(comp),
       universityId: mainPlanData.universityId,
       instituteId: mainPlanData.instituteId,
       createdBy: mainPlanData.createdBy,
@@ -103,16 +116,20 @@ export async function createAssessmentPlan(planData, options = {}) {
   return await getAssessmentPlanById(record.assessmentPlanId, options);
 }
 
-export async function getAssessmentPlans({
-  search,
-  status,
-  courseId,
-  batchId,
-  regulationId,
-  gradingId,
-  page = 1,
-  limit = 10,
-}) {
+export async function getAssessmentPlans(params = {}) {
+  const {
+    search,
+    status,
+    courseId,
+    batchId,
+    regulationId,
+    gradingId,
+    academicRegulationAssesmentSchemeId,
+    assesmentSchemeId,
+    assessmentSchemeId,
+    page = 1,
+    limit = 10,
+  } = params;
   const pageNum = resolvePositiveInt(page, 1);
   const limitNum = resolvePositiveInt(limit, 10);
   const offset = decimalMultiply(decimalSubtract(pageNum, 1), limitNum);
@@ -126,6 +143,13 @@ export async function getAssessmentPlans({
   }
   if (regulationId) {
     where.regulationId = Number(regulationId);
+  }
+  const schemeFilterId =
+    academicRegulationAssesmentSchemeId ||
+    assesmentSchemeId ||
+    assessmentSchemeId;
+  if (schemeFilterId) {
+    where.academicRegulationAssesmentSchemeId = Number(schemeFilterId);
   }
   if (gradingId) {
     where.gradingId = Number(gradingId);
@@ -172,6 +196,37 @@ export async function getAssessmentPlans({
           "academicRegulationId",
           "regulationCode",
           "regulationName",
+          "evaluationPattern",
+          "internalWeightage",
+          "externalWeightage",
+        ],
+        required: false,
+      },
+      {
+        model: model.academicRegulationAssesmentSchemeModel,
+        as: "assessmentScheme",
+        attributes: [
+          "id",
+          "name",
+          "code",
+          "evaluationPattern",
+          "gradingSchemeId",
+          "internalWeightage",
+          "externalWeightage",
+          "maximumInternalMarks",
+          "maximumExternalMarks",
+          "minimumInternalMarks",
+          "minimumExternalMarks",
+          "minimumOverallMarks",
+          "minimumOverallPercentage",
+        ],
+        include: [
+          {
+            model: model.gradingModel,
+            as: "gradingScheme",
+            attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+            required: false,
+          },
         ],
         required: false,
       },
@@ -188,7 +243,13 @@ export async function getAssessmentPlans({
           {
             model: model.examSetupTypeModel,
             as: "examSetupType",
-            attributes: ["examSetupTypeId", "examName"],
+            attributes: [
+              "examSetupTypeId",
+              "examName",
+              "examCode",
+              "examCategory",
+              "managedBy",
+            ],
             required: false,
           },
         ],
@@ -248,6 +309,37 @@ export async function getAssessmentPlanById(assessmentPlanId, options = {}) {
           "academicRegulationId",
           "regulationCode",
           "regulationName",
+          "evaluationPattern",
+          "internalWeightage",
+          "externalWeightage",
+        ],
+        required: false,
+      },
+      {
+        model: model.academicRegulationAssesmentSchemeModel,
+        as: "assessmentScheme",
+        attributes: [
+          "id",
+          "name",
+          "code",
+          "evaluationPattern",
+          "gradingSchemeId",
+          "internalWeightage",
+          "externalWeightage",
+          "maximumInternalMarks",
+          "maximumExternalMarks",
+          "minimumInternalMarks",
+          "minimumExternalMarks",
+          "minimumOverallMarks",
+          "minimumOverallPercentage",
+        ],
+        include: [
+          {
+            model: model.gradingModel,
+            as: "gradingScheme",
+            attributes: ["gradingId", "gradingName", "gradingCode", "gradingMethod"],
+            required: false,
+          },
         ],
         required: false,
       },
@@ -258,7 +350,13 @@ export async function getAssessmentPlanById(assessmentPlanId, options = {}) {
           {
             model: model.examSetupTypeModel,
             as: "examSetupType",
-            attributes: ["examSetupTypeId", "examName"],
+            attributes: [
+              "examSetupTypeId",
+              "examName",
+              "examCode",
+              "examCategory",
+              "managedBy",
+            ],
             required: false,
           },
         ],
@@ -292,6 +390,7 @@ export async function updateAssessmentPlan(
     await scoped(model.assessmentPlanModel).update(mainUpdateData, {
       where: { assessmentPlanId: planId },
       transaction: opts.transaction,
+      individualHooks: true,
     });
   }
 
@@ -299,6 +398,7 @@ export async function updateAssessmentPlan(
     await scoped(model.assessmentPlanComponentModel).destroy({
       where: { assessmentPlanId: planId },
       transaction: opts.transaction,
+      individualHooks: true,
     });
 
     if (components.length > 0) {
@@ -306,6 +406,7 @@ export async function updateAssessmentPlan(
       const componentsToCreate = components.map((comp) => ({
         ...comp,
         assessmentPlanId: planId,
+        assessmentType: resolveComponentAssessmentType(comp),
         universityId: existingPlan?.universityId,
         instituteId: existingPlan?.instituteId,
         createdBy: mainUpdateData.updatedBy || null,
@@ -316,6 +417,7 @@ export async function updateAssessmentPlan(
         componentsToCreate,
         {
           transaction: opts.transaction,
+          individualHooks: true,
         },
       );
     }
@@ -341,6 +443,7 @@ export async function deleteAssessmentPlan(assessmentPlanId, options = {}) {
     {
       where: { assessmentPlanId: Number(assessmentPlanId) },
       transaction: options.transaction,
+      individualHooks: true,
     },
   );
 
@@ -504,8 +607,9 @@ export async function createAssessmentPlanComponent(
   componentData,
   options = {},
 ) {
+  const assessmentType = resolveComponentAssessmentType(componentData);
   const record = await scoped(model.assessmentPlanComponentModel).create(
-    componentData,
+    { ...componentData, assessmentType },
     options,
   );
   return await scoped(model.assessmentPlanComponentModel).findOne({
@@ -530,9 +634,21 @@ export async function updateAssessmentPlanComponent(
   const opts =
     typeof assessmentPlanComponentId === "object" ? updateData || {} : options;
 
-  await scoped(model.assessmentPlanComponentModel).update(dataPayload, {
+  const payloadToUpdate = { ...dataPayload };
+  if (
+    payloadToUpdate.assessmentType === undefined &&
+    payloadToUpdate.examSetupTypeId
+  ) {
+    payloadToUpdate.assessmentType = await resolveComponentAssessmentType(
+      payloadToUpdate,
+      opts,
+    );
+  }
+
+  await scoped(model.assessmentPlanComponentModel).update(payloadToUpdate, {
     where: { assessmentPlanComponentId: compId },
     transaction: opts.transaction,
+    individualHooks: true,
   });
 
   return await scoped(model.assessmentPlanComponentModel).findOne({
@@ -557,6 +673,7 @@ export async function deleteAssessmentPlanComponent(
   await scoped(model.assessmentPlanComponentModel).destroy({
     where: { assessmentPlanComponentId: Number(assessmentPlanComponentId) },
     transaction: options.transaction,
+    individualHooks: true,
   });
 
   return { message: "Assessment plan component deleted successfully" };
@@ -597,6 +714,7 @@ export async function findOverviewByCurriculumBatchMappingId({
 
   const batchMapping = await model.curriculumBatchMappingModel.findOne({
     where: whereMapping,
+    subQuery: false,
     attributes: ["curriculumBatchMappingId", "curriculumId", "batchId"],
     include: [
       {
@@ -611,6 +729,66 @@ export async function findOverviewByCurriculumBatchMappingId({
             as: "session",
             attributes: ["sessionId", "sessionName", "courseId"],
             required: false,
+          },
+          {
+            model: model.academicRegulationCourseMappingModel,
+            as: "regulationBatchMappings",
+            attributes: [
+              "academicRegulationCourseMappingId",
+              "academicRegulationId",
+              "batchId",
+            ],
+            required: false,
+            separate: true,
+            order: [["academicRegulationCourseMappingId", "DESC"]],
+            include: [
+              {
+                model: model.academicRegulationModel,
+                as: "academicRegulation",
+                attributes: {
+                  exclude: [
+                    "createdAt",
+                    "updatedAt",
+                    "deletedAt",
+                    "createdBy",
+                    "updatedBy",
+                  ],
+                },
+                required: false,
+                include: [
+                  {
+                    model: model.gradingModel,
+                    as: "gradingScheme",
+                    attributes: [
+                      "gradingId",
+                      "gradingName",
+                      "gradingCode",
+                      "gradingMethod",
+                    ],
+                    required: false,
+                  },
+                  {
+                    model: model.academicRegulationAssesmentSchemeModel,
+                    as: "assessmentSchemes",
+                    attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+                    include: [
+                      {
+                        model: model.gradingModel,
+                        as: "gradingScheme",
+                        attributes: [
+                          "gradingId",
+                          "gradingName",
+                          "gradingCode",
+                          "gradingMethod",
+                        ],
+                        required: false,
+                      },
+                    ],
+                    required: false,
+                  },
+                ],
+              },
+            ],
           },
         ],
       },
@@ -736,6 +914,7 @@ export async function findOverviewByCurriculumBatchMappingId({
               "batchId",
               "curriculumSubjectTermMappingId",
               "subjectId",
+              "isFrozen",
               "universityId",
               "instituteId",
               "createdAt",
@@ -754,10 +933,59 @@ export async function findOverviewByCurriculumBatchMappingId({
                   "assessmentPlanId",
                   "planName",
                   "regulationId",
+                  "academicRegulationAssesmentSchemeId",
+                  "status",
                 ],
                 where:
                   Object.keys(planWhere).length > 0 ? planWhere : undefined,
                 required: Object.keys(planWhere).length > 0,
+                include: [
+                  {
+                    model: model.academicRegulationAssesmentSchemeModel,
+                    as: "assessmentScheme",
+                    required: false,
+                    include: [
+                      {
+                        model: model.gradingModel,
+                        as: "gradingScheme",
+                        attributes: [
+                          "gradingId",
+                          "gradingName",
+                          "gradingCode",
+                          "gradingMethod",
+                        ],
+                        required: false,
+                      },
+                    ],
+                  },
+                  {
+                    model: model.academicRegulationModel,
+                    as: "academicRegulation",
+                    attributes: {
+                      exclude: [
+                        "createdAt",
+                        "updatedAt",
+                        "deletedAt",
+                        "createdBy",
+                        "updatedBy",
+                      ],
+                    },
+                    required: false,
+                    include: [
+                      {
+                        model: model.gradingModel,
+                        as: "gradingScheme",
+                        attributes: [
+                          "gradingId",
+                          "gradingName",
+                          "gradingCode",
+                          "gradingMethod",
+                        ],
+                        required: false,
+                      },
+                    ],
+                  },
+                ],
               },
             ],
           },
@@ -1148,6 +1376,7 @@ export async function deleteAssessmentPlanSubjectMapping(
   await scoped(model.assessmentPlanSubjectMappingModel).destroy({
     where: { assessmentPlanSubjectMappingId: Number(mappingId) },
     transaction: options.transaction,
+    individualHooks: true,
   });
 
   return { message: "Subject assessment plan mapping deleted successfully" };
@@ -1265,6 +1494,27 @@ export async function findCurriculumBatchCoursesWithSessions({
                   "regulationName",
                 ],
                 required: false,
+                include: [
+                  {
+                    model: model.academicRegulationAssesmentSchemeModel,
+                    as: "assessmentSchemes",
+                    attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+                    include: [
+                      {
+                        model: model.gradingModel,
+                        as: "gradingScheme",
+                        attributes: [
+                          "gradingId",
+                          "gradingName",
+                          "gradingCode",
+                          "gradingMethod",
+                        ],
+                        required: false,
+                      },
+                    ],
+                    required: false,
+                  },
+                ],
               },
             ],
           },
@@ -1288,6 +1538,308 @@ export async function findAssignedSubjectMappings(batchIds = []) {
     where: {
       batchId: { [Op.in]: batchIds },
     },
-    attributes: ["batchId", "subjectId"],
+    attributes: ["batchId", "subjectId", "assessmentPlanId", "isFrozen"],
+    include: [
+      {
+        model: model.assessmentPlanModel,
+        as: "assessmentPlan",
+        attributes: ["assessmentPlanId", "status"],
+        required: false,
+      },
+    ],
   });
+}
+
+export async function getMappedAssessmentTypes({
+  assessmentType,
+  batchId,
+  courseId,
+  term,
+  subjectId,
+  search,
+  options = {},
+} = {}) {
+  const whereExamSetup = {};
+  if (search) {
+    whereExamSetup[Op.or] = [
+      { examName: { [Op.like]: `%${search}%` } },
+      { examCode: { [Op.like]: `%${search}%` } },
+    ];
+  }
+
+  const whereComponent = {};
+  if (assessmentType) {
+    const normalizedType = String(assessmentType).toUpperCase().trim();
+    if (normalizedType === "INTERNAL" || normalizedType === "EXTERNAL") {
+      whereComponent.assessmentType = normalizedType;
+    }
+  }
+
+  const whereMapping = {};
+  if (batchId) {
+    whereMapping.batchId = Number(batchId);
+  }
+  if (subjectId) {
+    whereMapping.subjectId = Number(subjectId);
+  }
+
+  const mappingInclude = [];
+  if (courseId || term) {
+    const cstmInclude = [];
+    if (courseId) {
+      cstmInclude.push({
+        model: model.curriculumModel,
+        as: "curriculum",
+        where: { courseId: Number(courseId) },
+        required: true,
+        attributes: ["curriculumId", "courseId"],
+      });
+    }
+    mappingInclude.push({
+      model: model.curriculumSubjectTermMappingModel,
+      as: "curriculumSubjectTermMapping",
+      where: term ? { term: Number(term) } : undefined,
+      required: true,
+      attributes: ["curriculumSubjectTermMappingId", "term", "curriculumId"],
+      include: cstmInclude,
+    });
+  }
+
+  const rows = await scoped(model.examSetupTypeModel).findAll({
+    attributes: [
+      "examSetupTypeId",
+      "examName",
+      "examCode",
+      "examCategory",
+      "managedBy",
+      "examDescription",
+    ],
+    where: whereExamSetup,
+    include: [
+      {
+        model: model.assessmentPlanComponentModel,
+        as: "assessmentPlanComponents",
+        attributes: [
+          "assessmentPlanComponentId",
+          "assessmentPlanId",
+          "assessmentType",
+          "weightagePercentage",
+        ],
+        where: whereComponent,
+        required: true,
+        include: [
+          {
+            model: model.assessmentPlanModel,
+            as: "assessmentPlan",
+            attributes: [
+              "assessmentPlanId",
+              "planName",
+              "planCode",
+              "batchId",
+              "isActive",
+            ],
+            where: { isActive: true },
+            required: true,
+            include: [
+              {
+                model: model.assessmentPlanSubjectMappingModel,
+                as: "subjectMappings",
+                attributes: [
+                  "assessmentPlanSubjectMappingId",
+                  "subjectId",
+                  "batchId",
+                  "curriculumSubjectTermMappingId",
+                ],
+                where: whereMapping,
+                required: true,
+                include: mappingInclude,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    order: [["examName", "ASC"]],
+    transaction: options.transaction,
+  });
+
+  return rows.map((type) => {
+    const plain = type.get ? type.get({ plain: true }) : type;
+    const comps = plain.assessmentPlanComponents || [];
+    const mappedTypes = [
+      ...new Set(comps.map((c) => c.assessmentType).filter(Boolean)),
+    ];
+    const resolvedAssessmentType =
+      mappedTypes.length === 1
+        ? mappedTypes[0]
+        : mappedTypes.length > 1
+          ? "BOTH"
+          : null;
+
+    return {
+      examSetupTypeId: plain.examSetupTypeId,
+      examName: plain.examName,
+      examCode: plain.examCode,
+      examCategory: plain.examCategory,
+      managedBy: plain.managedBy,
+      examDescription: plain.examDescription,
+      assessmentType: resolvedAssessmentType,
+      mappedPlansCount: new Set(comps.map((c) => c.assessmentPlanId)).size,
+    };
+  });
+}
+
+export async function reloadSubjectMapping(mappingId, options = {}) {
+  return await scoped(model.assessmentPlanSubjectMappingModel).findByPk(
+    Number(mappingId),
+    {
+      include: [
+        {
+          model: model.assessmentPlanModel,
+          as: "assessmentPlan",
+          attributes: [
+            "assessmentPlanId",
+            "planName",
+            "planCode",
+            "batchId",
+            "status",
+            "isActive",
+          ],
+          required: false,
+        },
+        {
+          model: model.subjectModel,
+          as: "subject",
+          attributes: ["subjectId", "subjectName", "subjectCode"],
+          required: false,
+        },
+        {
+          model: model.batchModel,
+          as: "batch",
+          attributes: ["batchId", "batch", "status", "sessionId"],
+          required: false,
+          include: [
+            {
+              model: model.sessionModel,
+              as: "session",
+              attributes: ["sessionId", "sessionName", "courseId"],
+              required: false,
+              include: [
+                {
+                  model: model.courseModel,
+                  as: "course",
+                  attributes: ["courseId", "courseName", "courseCode"],
+                  required: false,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          model: model.curriculumSubjectTermMappingModel,
+          as: "curriculumSubjectTermMapping",
+          attributes: [
+            "curriculumSubjectTermMappingId",
+            "curriculumId",
+            "subjectId",
+            "term",
+            "credit",
+          ],
+          required: false,
+        },
+      ],
+      transaction: options.transaction,
+    },
+  );
+}
+
+export async function findBatchSubjectMappingsWithPlans(batchId, options = {}) {
+  return await scoped(model.assessmentPlanSubjectMappingModel).findAll({
+    where: { batchId: Number(batchId) },
+    include: [
+      {
+        model: model.assessmentPlanModel,
+        as: "assessmentPlan",
+        required: false,
+        include: [
+          {
+            model: model.assessmentPlanComponentModel,
+            as: "components",
+            required: false,
+          },
+        ],
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function publishAssessmentPlansByIds(planIds, userId, options = {}) {
+  if (!planIds || !planIds.length) return [0];
+  return await scoped(model.assessmentPlanModel).update(
+    {
+      status: "Published",
+      updatedBy: userId || null,
+    },
+    {
+      where: {
+        assessmentPlanId: { [Op.in]: planIds },
+      },
+      transaction: options.transaction,
+      individualHooks: true,
+    },
+  );
+}
+
+export async function unfreezeAssessmentPlansByIds(planIds, userId, options = {}) {
+  if (!planIds || !planIds.length) return [0];
+  return await scoped(model.assessmentPlanModel).update(
+    {
+      status: "Draft",
+      updatedBy: userId || null,
+    },
+    {
+      where: {
+        assessmentPlanId: { [Op.in]: planIds },
+      },
+      transaction: options.transaction,
+      individualHooks: true,
+    },
+  );
+}
+
+export async function findBlockingExamScheduleForBatch(batchId, options = {}) {
+  return await scoped(model.examScheduleModel).findOne({
+    where: { batchId: Number(batchId) },
+    attributes: ["examScheduleId", "subjectId", "batchId", "examinationSessionId"],
+    transaction: options.transaction,
+  });
+}
+
+export async function freezeSubjectMappingsByBatchId(batchId, userId, options = {}) {
+  return await scoped(model.assessmentPlanSubjectMappingModel).update(
+    {
+      isFrozen: true,
+      updatedBy: userId || null,
+    },
+    {
+      where: { batchId: Number(batchId) },
+      transaction: options.transaction,
+      individualHooks: true,
+    },
+  );
+}
+
+export async function unfreezeSubjectMappingsByBatchId(batchId, userId, options = {}) {
+  return await scoped(model.assessmentPlanSubjectMappingModel).update(
+    {
+      isFrozen: false,
+      updatedBy: userId || null,
+    },
+    {
+      where: { batchId: Number(batchId) },
+      transaction: options.transaction,
+      individualHooks: true,
+    },
+  );
 }

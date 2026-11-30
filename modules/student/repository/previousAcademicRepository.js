@@ -511,7 +511,7 @@ export async function ensureCurriculumBatchTermMappings(
     });
   }
 
-  await scoped(models.curriculumBatchTermMappingModel).bulkCreate(rows, { transaction });
+  await scoped(models.curriculumBatchTermMappingModel).bulkCreate(rows, { transaction, individualHooks: true });
 
   return scoped(models.curriculumBatchTermMappingModel).findAll({
     where: { curriculumBatchMappingId: Number(curriculumBatchMappingId) },
@@ -894,6 +894,27 @@ export async function findAssessmentPlanSubjectsForTerm(
           gradingSchemeInclude(),
           academicRegulationInclude(false),
           {
+            model: models.academicRegulationAssesmentSchemeModel,
+            as: 'assessmentScheme',
+            required: false,
+            attributes: [
+              'id',
+              'name',
+              'code',
+              'evaluationPattern',
+              'gradingSchemeId',
+              'internalWeightage',
+              'externalWeightage',
+              'maximumInternalMarks',
+              'maximumExternalMarks',
+              'minimumInternalMarks',
+              'minimumExternalMarks',
+              'minimumOverallMarks',
+              'minimumOverallPercentage',
+            ],
+            include: [gradingSchemeInclude()],
+          },
+          {
             model: models.assessmentPlanComponentModel,
             as: 'components',
             required: true,
@@ -943,13 +964,14 @@ export async function findSubjectTermMappingsByCurriculumTerm(curriculumId, term
 }
 
 export async function createStudentResultItems(rows, transaction) {
-  return scoped(models.studentResultItemModel).bulkCreate(rows, { transaction });
+  return scoped(models.studentResultItemModel).bulkCreate(rows, { transaction, individualHooks: true });
 }
 
 export async function upsertStudentResultItems(rows, transaction) {
   return scoped(models.studentResultItemModel).bulkCreate(rows, {
     transaction,
     updateOnDuplicate: ['maximumMarks', 'obtainedMarks', 'creditEarned', 'attempt', 'updatedAt'],
+    individualHooks: true,
   });
 }
 
@@ -1022,7 +1044,15 @@ function academicRegulationInclude(required, batchYear = null) {
       'minimumExternalMarks',
     ],
     where: regulationWhere,
-    include: [gradingSchemeInclude()],
+    include: [
+      gradingSchemeInclude(),
+      {
+        model: models.academicRegulationAssesmentSchemeModel,
+        as: 'assessmentSchemes',
+        required: false,
+        include: [gradingSchemeInclude()],
+      },
+    ],
   };
 }
 
@@ -1152,5 +1182,6 @@ export async function updateStudentResultItem(studentResultItemId, payload, tran
   return scoped(models.studentResultItemModel).update(payload, {
     where: { studentResultItemId },
     transaction,
+    individualHooks: true,
   });
 }

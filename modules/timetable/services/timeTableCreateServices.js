@@ -1,33 +1,34 @@
-import * as model from "../../../models/index.js";
+import { randomUUID } from "crypto";
 import { Op } from "sequelize";
-import * as timeTableCreateRepository from "../repository/timeTablecreateRepository.js";
-import * as academicGroupRepository from "../../student/repository/academicGroupRepository.js";
-import {
-  getTimeTableStructureById,
-  getStructureCourseMappingById,
-  getMappedStructuresForCourseSession,
-  findVariantById,
-  findDefaultVariantByStructureId,
-} from "../repository/timeTableRepository.js";
-import { getTeacherDetailsByTeacherSubjectId } from "../../hrms/repository/teacherSubjectMappingRepository.js";
-import { recomputeFaculityCurrentLoadHours } from "../../hrms/services/faculityService.js";
 import sequelize from "../../../database/sequelizeConfig.js";
-import { getHolidayStartEndDate } from "../repository/holidayRepository.js";
-import {
-  resolveProgramTerm,
-  resolveTimeTableRoutineSection,
-  stripRoutinePersistPayload,
-} from "../../../utility/classSectionIncludes.js";
-import { findClassSectionTermById } from "../../student/repository/classSectionTermRepository.js";
+import * as model from "../../../models/index.js";
 import {
   getCourseByCourseId,
   getSessionSummaryById,
 } from "../../../repository/courseRepository.js";
+import {
+  resolveProgramTerm,
+  resolveTimeTableRoutineSection
+} from "../../../utility/classSectionIncludes.js";
 import { buildTermName, termsForYear } from "../../../utility/courseTerms.js";
 import { formatQueryDate } from "../../../utility/helper.js";
-import { randomUUID } from "crypto";
 import { getTenantStore } from "../../../utility/requestContext.js";
 import { scoped } from "../../../utility/scoped.js";
+import { getTeacherDetailsByTeacherSubjectId } from "../../hrms/repository/teacherSubjectMappingRepository.js";
+import { recomputeFaculityCurrentLoadHours } from "../../hrms/services/faculityService.js";
+import * as academicGroupRepository from "../../student/repository/academicGroupRepository.js";
+import { findClassSectionTermById } from "../../student/repository/classSectionTermRepository.js";
+import { getHolidayStartEndDate } from "../repository/holidayRepository.js";
+import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
+import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import {
+  findDefaultVariantByStructureId,
+  findVariantById,
+  getMappedStructuresForCourseSession,
+  getStructureCourseMappingById,
+  getTimeTableStructureById,
+} from "../repository/timeTableRepository.js";
+import * as timeTableCreateRepository from "../repository/timeTablecreateRepository.js";
 
 const DAYS = [
   "Monday",
@@ -1332,9 +1333,11 @@ async function resolveCombinedRoutineTargets(
 }
 
 export async function addtimeTableCreate(data, createdBy, updatedBy) {
-  const transaction = await sequelize.transaction();
+  const eventType = (data && data.academicGroupId)
+    ? AUDIT_EVENTS.TIMETABLE_ACADEMIC_GROUP_ROUTINE_CREATE
+    : AUDIT_EVENTS.TIMETABLE_ROUTINE_CREATE;
 
-  try {
+  return await withAuditEvent(eventType, async ({ transaction }) => {
     data.createdBy = createdBy;
     data.updatedBy = updatedBy;
 
@@ -1482,6 +1485,20 @@ export async function addtimeTableCreate(data, createdBy, updatedBy) {
     let result;
 
     if (placement.timeTableRoutineId && placement.previousDate) {
+      const prevRoutine =
+        await timeTableCreateRepository.getRoutineByIdRepository(
+          placement.timeTableRoutineId,
+          { transaction },
+        );
+      const prevPlain = prevRoutine?.get
+        ? prevRoutine.get({ plain: true })
+        : prevRoutine;
+      const oldStart = prevPlain
+        ? toDateOnlyString(prevPlain.startingDate)
+        : null;
+      const oldEnd = prevPlain ? toDateOnlyString(prevPlain.endingDate) : null;
+      const newEnd = toDateOnlyString(placement.previousDate);
+
       await timeTableCreateRepository.changeTimeTableCreate(
         placement.timeTableRoutineId,
         {
@@ -1490,6 +1507,24 @@ export async function addtimeTableCreate(data, createdBy, updatedBy) {
         },
         transaction,
       );
+
+      if (
+        prevPlain?.isPublish &&
+        oldStart &&
+        oldEnd &&
+        newEnd &&
+        newEnd < oldEnd
+      ) {
+        await adjustPublishedRoutineDates(
+          placement.timeTableRoutineId,
+          oldStart,
+          oldEnd,
+          oldStart,
+          newEnd,
+          updatedBy,
+          transaction,
+        );
+      }
 
       const { timeTableRoutineId, previousDate, ...newCreateData } = placement;
 
@@ -1506,12 +1541,8 @@ export async function addtimeTableCreate(data, createdBy, updatedBy) {
 
     // Cell generation is deferred. It will be generated when a class is mapped via addtimeTableMapping
 
-    await transaction.commit();
     return result;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function gettimeTableCreateDetails(query = {}) {
@@ -1657,8 +1688,7 @@ export async function deleteTimeTableRoutine(timeTableRoutineId) {
   // Allow delete (draft or published) only before startingDate.
   assertRoutineEditable(routine.startingDate);
 
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_ROUTINE_DELETE, async ({ transaction }) => {
     const deletedScheduleCount =
       await timeTableCreateRepository.deleteSchedulesByRoutineIdRepository(
         timeTableRoutineId,
@@ -1673,22 +1703,16 @@ export async function deleteTimeTableRoutine(timeTableRoutineId) {
       throw new Error("Routine not found");
     }
 
-    await transaction.commit();
     return {
       message: "Routine deleted successfully",
       timeTableRoutineId: Number(timeTableRoutineId),
       deletedScheduleCount,
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function deletetimeTableMapping(timeTableCellId, options = {}) {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_CELL_DELETE, async ({ transaction }) => {
     const schedule = await timeTableCreateRepository.getMappingByIdRepository(
       timeTableCellId,
       { transaction },
@@ -1749,16 +1773,12 @@ export async function deletetimeTableMapping(timeTableCellId, options = {}) {
     }
     await recomputeFacultyLoadForUsers(teacherUserIds, transaction);
 
-    await transaction.commit();
     return {
       ...result,
       isPublish: Boolean(routine.isPublish),
       deletedTimeTableCellTeacherIds: result.deletedTimeTableCellTeacherIds,
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 async function executeMappingEntry(data, createdBy, updatedBy, transaction) {
@@ -2073,9 +2093,7 @@ export async function addtimeTableMapping(data, createdBy, updatedBy) {
     }
   }
 
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_CELL_CREATE, async ({ transaction }) => {
     const allCreatedMappings = [];
     const allLoadUserIds = [];
 
@@ -2098,8 +2116,6 @@ export async function addtimeTableMapping(data, createdBy, updatedBy) {
     if (uniqueLoadUserIds.length > 0) {
       await recomputeFacultyLoadForUsers(uniqueLoadUserIds, transaction);
     }
-
-    await transaction.commit();
 
     if (isBulk) {
       return {
@@ -2134,10 +2150,7 @@ export async function addtimeTableMapping(data, createdBy, updatedBy) {
     }
 
     return singleResult;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function cloneTimeTableRoutine(
@@ -2148,8 +2161,6 @@ export async function cloneTimeTableRoutine(
   updatedBy,
   previousDate,
 ) {
-  const transaction = await sequelize.transaction();
-
   const routineCloneFields = [
     "timetableStructureCourseMapperId",
     "courseId",
@@ -2176,7 +2187,7 @@ export async function cloneTimeTableRoutine(
     "combinedGroupId",
   ];
 
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_ROUTINE_CLONE, async ({ transaction }) => {
     const previousRoutine =
       await timeTableCreateRepository.getFullRoutineDetailsRepository(
         previousRoutineId,
@@ -2224,6 +2235,9 @@ export async function cloneTimeTableRoutine(
         throw error;
       }
 
+      const oldStart = toDateOnlyString(previousPlain.startingDate);
+      const oldEnd = toDateOnlyString(previousPlain.endingDate);
+
       await timeTableCreateRepository.changeTimeTableCreate(
         previousRoutineId,
         {
@@ -2232,6 +2246,23 @@ export async function cloneTimeTableRoutine(
         },
         transaction,
       );
+
+      if (
+        previousPlain.isPublish &&
+        oldStart &&
+        oldEnd &&
+        previousEnd < oldEnd
+      ) {
+        await adjustPublishedRoutineDates(
+          previousRoutineId,
+          oldStart,
+          oldEnd,
+          oldStart,
+          previousEnd,
+          updatedBy,
+          transaction,
+        );
+      }
     }
 
     const overlap =
@@ -2362,12 +2393,8 @@ export async function cloneTimeTableRoutine(
 
     await recomputeFacultyLoadForUsers(cloneLoadUserIds, transaction);
 
-    await transaction.commit();
     return newRoutine;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function changeTimeTableCreate(body, updatedBy) {
@@ -2483,7 +2510,7 @@ export async function changeTimeTableCreate(body, updatedBy) {
       placementFields.endingDate !== toDateOnlyString(current.endingDate)),
   );
 
-  return await sequelize.transaction(async (transaction) => {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_ROUTINE_UPDATE, async ({ transaction }) => {
     const result = await timeTableCreateRepository.changeTimeTableCreate(
       timeTableRoutineId,
       data,
@@ -2534,11 +2561,13 @@ export async function updatetimeTableCreate(
   assertWeekMappingChangeAllowed(routine, "update");
 
   const data = { timeTableType, updatedBy };
-  const result = await timeTableCreateRepository.updatetimeTableCreate(
-    Number(timeTableCellId),
-    data,
-  );
-  return result;
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_CELL_UPDATE, async ({ transaction }) => {
+    return await timeTableCreateRepository.updatetimeTableCreate(
+      Number(timeTableCellId),
+      data,
+      { transaction },
+    );
+  });
 }
 
 async function findTeacherSlotForUpdate(baseMappingId, item, transaction) {
@@ -2669,9 +2698,7 @@ export async function updateSimpleTeacherMapping(
   createdBy,
   updatedBy,
 ) {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_CELL_UPDATE, async ({ transaction }) => {
     const base = mappingArray[0];
     let baseRow = await timeTableCreateRepository.findMappingById(
       base.timeTableCellId,
@@ -2929,12 +2956,8 @@ export async function updateSimpleTeacherMapping(
       }
     }
 
-    await transaction.commit();
     return { success: true, message: "Teacher mapping updated successfully" };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function getTimeTableMappingDetail(timeTableRoutineId) {
@@ -3738,7 +3761,7 @@ export async function adjustPublishedRoutineDates(
 ) {
   const routine = await timeTableCreateRepository.getRoutineForPublishRepository(
     timeTableRoutineId,
-    { transaction },
+    { transaction, ignoreScope: true },
   );
   if (!routine) {
     throw new Error("Time table create ID not found");
@@ -3748,7 +3771,7 @@ export async function adjustPublishedRoutineDates(
 
   const cells = await timeTableCreateRepository.getRoutineCellsForPublishRepository(
     timeTableRoutineId,
-    { transaction },
+    { transaction, ignoreScope: true },
   );
   if (!cells.length) {
     return;
@@ -3778,14 +3801,24 @@ export async function adjustPublishedRoutineDates(
     mappingIds.push(Number(cells[i].timeTableCellId));
   }
 
-  // 1. Delete rows for datesToDelete
-  if (mappingIds.length > 0 && datesToDelete.length > 0) {
-    const dateWiseToDelete =
-      await timeTableCreateRepository.getDateWiseCellsByMappingsAndDates(
-        mappingIds,
-        datesToDelete,
-        transaction,
-      );
+  // 1. Delete rows outside new range (datesToDelete as well as any existing out-of-range cells)
+  if (mappingIds.length > 0) {
+    const outOfRangeConditions = [
+      { date: { [Op.lt]: newStart } },
+      { date: { [Op.gt]: newEnd } },
+    ];
+    if (datesToDelete.length > 0) {
+      outOfRangeConditions.push({ date: { [Op.in]: datesToDelete } });
+    }
+
+    const dateWiseToDelete = await model.timeTableCellDateWiseModel.findAll({
+      where: {
+        timeTableCellId: { [Op.in]: mappingIds },
+        [Op.or]: outOfRangeConditions,
+      },
+      attributes: ["timeTableCellDateWiseId"],
+      transaction,
+    });
 
     const dateWiseIdsToDelete = [];
     for (let i = 0; i < dateWiseToDelete.length; i++) {
@@ -3793,17 +3826,15 @@ export async function adjustPublishedRoutineDates(
     }
 
     if (dateWiseIdsToDelete.length > 0) {
-      await timeTableCreateRepository.deleteTeachersDateWiseByIds(
+      await timeTableCreateRepository.deleteDateWiseDependentsByIds(
         dateWiseIdsToDelete,
         transaction,
       );
+      await model.timeTableCellDateWiseModel.destroy({
+        where: { timeTableCellDateWiseId: { [Op.in]: dateWiseIdsToDelete } },
+        transaction,
+      });
     }
-
-    await timeTableCreateRepository.deleteDateWiseCellsByMappingsAndDates(
-      mappingIds,
-      datesToDelete,
-      transaction,
-    );
   }
 
   // 2. Create rows for datesToCreate
@@ -3889,14 +3920,13 @@ export async function adjustPublishedRoutineDates(
 }
 
 export async function publishTimeTableService(timeTableRoutineId) {
-  const transaction = await sequelize.transaction();
-
   try {
-    const routine =
-      await timeTableCreateRepository.getRoutineForPublishRepository(
-        timeTableRoutineId,
-        { transaction },
-      );
+    return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_ROUTINE_PUBLISH, async ({ transaction }) => {
+      const routine =
+        await timeTableCreateRepository.getRoutineForPublishRepository(
+          timeTableRoutineId,
+          { transaction },
+        );
     if (!routine) {
       throw new Error("Time table create ID not found");
     }
@@ -4028,8 +4058,6 @@ export async function publishTimeTableService(timeTableRoutineId) {
       },
     );
 
-    await transaction.commit();
-
     const dateWiseByCellId = {};
     for (const item of planned) {
       const cellId = Number(item.cell.timeTableCellId);
@@ -4054,8 +4082,8 @@ export async function publishTimeTableService(timeTableRoutineId) {
       teacherDateWiseCount: teacherPayload.length,
       cells: cellSummary,
     };
+    });
   } catch (error) {
-    await transaction.rollback();
     if (error.name === "SequelizeUniqueConstraintError") {
       throw new Error(
         "Date-wise timetable row already exists for this cell and date",
@@ -5897,6 +5925,69 @@ function pickSectionRoutineForWeek(routines, week, anchorDate) {
   return publishedMatches[0];
 }
 
+function resolveRoutineDirection(options = {}) {
+  if (!options || typeof options !== "object") return null;
+
+  const val = options["type"];
+    if (typeof val === "string") {
+      const lower = val.trim().toLowerCase();
+      if (lower === "upcoming") return "upcoming";
+      if (lower === "previous")  return "previous";
+    }
+  return null;
+}
+
+function findNearestUpcomingRoutine(routines, anchorDate) {
+  const upcoming = [];
+  for (const routine of routines) {
+    const plain = routine.get ? routine.get({ plain: true }) : routine;
+    if (!plain.isPublish) continue;
+    const start = toDateOnlyString(plain.startingDate);
+    const end = toDateOnlyString(plain.endingDate);
+    if (!start) continue;
+
+    if (start > anchorDate || (start >= anchorDate && (!end || end >= anchorDate))) {
+      upcoming.push({ routine, start, end: end || start });
+    }
+  }
+
+  if (!upcoming.length) return null;
+
+  upcoming.sort((a, b) => {
+    const cmp = a.start.localeCompare(b.start);
+    if (cmp !== 0) return cmp;
+    return a.end.localeCompare(b.end);
+  });
+
+  return upcoming[0].routine;
+}
+
+function findNearestPreviousRoutine(routines, anchorDate) {
+  const previous = [];
+  for (const routine of routines) {
+    const plain = routine.get ? routine.get({ plain: true }) : routine;
+    if (!plain.isPublish) continue;
+    const start = toDateOnlyString(plain.startingDate);
+    const end = toDateOnlyString(plain.endingDate);
+    const compareDate = end || start;
+    if (!compareDate) continue;
+
+    if (compareDate < anchorDate) {
+      previous.push({ routine, start: start || compareDate, end: compareDate });
+    }
+  }
+
+  if (!previous.length) return null;
+
+  previous.sort((a, b) => {
+    const cmp = b.end.localeCompare(a.end);
+    if (cmp !== 0) return cmp;
+    return b.start.localeCompare(a.start);
+  });
+
+  return previous[0].routine;
+}
+
 async function buildRoutinePeriodGrid(
   routine,
   electiveCells,
@@ -6194,8 +6285,49 @@ export async function getDateWiseCellsBySection(
   // console.log("sessionRow:", sessionRow?.sessionName);
   // console.log("routines length:", routines ? routines.length : 0);
   const { navStart, navEnd } = getSectionRoutineNavigationBounds(routines);
-  const week = getSectionWeekRange(anchorDate, navStart, navEnd);
-  const selectedRoutine = pickSectionRoutineForWeek(routines, week, anchorDate);
+  let week = getSectionWeekRange(anchorDate, navStart, navEnd);
+  let selectedRoutine = pickSectionRoutineForWeek(routines, week, anchorDate);
+
+  let effectiveDate = anchorDate;
+  const hasCurrentRoutine = Boolean(selectedRoutine && routineContainsDate(selectedRoutine, anchorDate));
+  let routineKind = hasCurrentRoutine ? "current" : null;
+
+  const direction = resolveRoutineDirection(options);
+
+  if (direction && (!hasCurrentRoutine)) {
+    let fallbackRoutine = null;
+    let fallbackAnchorDate = null;
+
+    if (direction === "upcoming") {
+      fallbackRoutine = findNearestUpcomingRoutine(routines, anchorDate);
+      if (fallbackRoutine) {
+        const plain = fallbackRoutine.get
+          ? fallbackRoutine.get({ plain: true })
+          : fallbackRoutine;
+        fallbackAnchorDate = toDateOnlyString(plain.startingDate);
+        routineKind = "upcoming";
+      }
+    } else if (direction === "previous") {
+      fallbackRoutine = findNearestPreviousRoutine(routines, anchorDate);
+      if (fallbackRoutine) {
+        const plain = fallbackRoutine.get
+          ? fallbackRoutine.get({ plain: true })
+          : fallbackRoutine;
+        fallbackAnchorDate =
+          toDateOnlyString(plain.endingDate) ||
+          toDateOnlyString(plain.startingDate);
+        routineKind = "previous";
+      }
+    }
+
+    if (fallbackRoutine) {
+      selectedRoutine = fallbackRoutine;
+      effectiveDate = fallbackAnchorDate || anchorDate;
+      week = getSectionWeekRange(effectiveDate, navStart, navEnd);
+    } else {
+      selectedRoutine = null;
+    }
+  }
 
   const common = {
     courseId: Number(courseId),
@@ -6214,6 +6346,7 @@ export async function getDateWiseCellsBySection(
       routine: null,
       routines,
       week,
+      routineType: null,
     };
   }
 
@@ -6258,7 +6391,7 @@ export async function getDateWiseCellsBySection(
     electiveCells,
     classSection,
     employeeByUserId,
-    { date: anchorDate, targetDate: anchorDate },
+    { date: effectiveDate, targetDate: effectiveDate },
   );
 
   const variantSchedules = await buildRoutineVariantSchedules(
@@ -6305,11 +6438,16 @@ export async function getDateWiseCellsBySection(
     );
   }
 
+  if (routine) {
+    routine.routineType = routineKind;
+  }
+
   return {
     ...common,
     routine,
     routines,
     week,
+    routineType: routineKind,
   };
 }
 
@@ -6340,8 +6478,7 @@ export async function updateDateWiseCell(
   payload,
   updatedBy,
 ) {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_DATEWISE_CELL_UPDATE, async ({ transaction }) => {
     await assertPublishedDateWiseCell(timeTableCellDateWiseId, transaction);
     await timeTableCreateRepository.updateDateWiseCellRepository(
       timeTableCellDateWiseId,
@@ -6349,7 +6486,6 @@ export async function updateDateWiseCell(
       updatedBy,
       { transaction },
     );
-    await transaction.commit();
 
     const result = { timeTableCellDateWiseId: Number(timeTableCellDateWiseId) };
     if (payload.timeTableCellTeachersDateWiseId != null) {
@@ -6370,15 +6506,11 @@ export async function updateDateWiseCell(
       result.classRoomSectionId = Number(payload.classRoomSectionId);
     }
     return result;
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 export async function deleteTimeTableTeacher(timeTableCellTeacherId) {
-  const transaction = await sequelize.transaction();
-  try {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_TEACHER_DELETE, async ({ transaction }) => {
     const teacherRecord =
       await timeTableCreateRepository.findCellTeacherByIdRepository(
         timeTableCellTeacherId,
@@ -6429,15 +6561,11 @@ export async function deleteTimeTableTeacher(timeTableCellTeacherId) {
 
     await recomputeFacultyLoadForUser(userId, transaction);
 
-    await transaction.commit();
     return {
       message: "Time table teacher deleted successfully",
       deletedTimeTableCellTeacherId: Number(timeTableCellTeacherId),
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 import { getCascadingGroupRoutinesService } from "../../student/services/academicGroupScopeService.js";
@@ -6451,7 +6579,7 @@ export const fillMissingSubjectsService = async (data, updatedBy) => {
   }
 
   // Use transaction to ensure data integrity
-  return await sequelize.transaction(async (t) => {
+  return await withAuditEvent(AUDIT_EVENTS.TIMETABLE_FILL_MISSING_SUBJECTS, async ({ transaction: t }) => {
     // 1. Validate subject codes and fetch their subjectIds
     const subjects = await model.subjectModel.findAll({
       where: { subjectCode: subjectCodes },
@@ -6512,14 +6640,14 @@ export const fillMissingSubjectsService = async (data, updatedBy) => {
       // Update time_table_cell
       await model.timeTableCellModel.update(
         { subjectId: subjectId, updatedBy: updatedBy },
-        { where: { timeTableCellId: cellIds }, transaction: t }
+        { where: { timeTableCellId: cellIds }, transaction: t, individualHooks: true }
       );
       updatedCellsCount += cellIds.length;
 
       // Update time_table_cell_date_wise
       const [affectedRows] = await model.timeTableCellDateWiseModel.update(
         { subjectId: subjectId, updatedBy: updatedBy },
-        { where: { timeTableCellId: cellIds }, transaction: t }
+        { where: { timeTableCellId: cellIds }, transaction: t, individualHooks: true }
       );
       updatedDateWiseCount += affectedRows;
 

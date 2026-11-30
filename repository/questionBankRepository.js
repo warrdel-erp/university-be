@@ -17,9 +17,11 @@ function questionFiltersWhere(filters, subjectIds) {
     };
 }
 
-export async function addQuestion(questionData) {
+export async function addQuestion(questionData, options = {}) {
     try {
-        const result = await scoped(model.questionBankModel).create(questionData);
+        const result = await scoped(model.questionBankModel).create(questionData, {
+            transaction: options.transaction,
+        });
         return result;
     } catch (error) {
         console.error("Error adding question to bank:", error);
@@ -56,7 +58,7 @@ export async function getQuestions(filters = {}, pagination = {}) {
                 {
                     model: model.subjectModel,
                     as: "subject",
-                    attributes: ["subjectId", "subjectName"],
+                    attributes: ["subjectId", "subjectName", "courseId"],
                     where: buildScope(model.subjectModel),
                     required: false,
                 },
@@ -84,15 +86,28 @@ export async function countQuestions(filters = {}) {
             raw: true,
         })).map((row) => row.subjectId);
 
-        if (!subjectIds.length) return { total: 0, approved: 0 };
+        if (!subjectIds.length) return { total: 0, approved: 0, pending: 0, rejected: 0 };
 
         const where = questionFiltersWhere(filters, subjectIds);
 
-        return {
-            total: await scoped(model.questionBankModel).count({ where }),
-            approved: await scoped(model.questionBankModel).count({
+        const [total, approved, pending, rejected] = await Promise.all([
+            scoped(model.questionBankModel).count({ where }),
+            scoped(model.questionBankModel).count({
                 where: { ...where, status: questionStatus[1] },
             }),
+            scoped(model.questionBankModel).count({
+                where: { ...where, status: questionStatus[0] },
+            }),
+            scoped(model.questionBankModel).count({
+                where: { ...where, status: questionStatus[2] },
+            }),
+        ]);
+
+        return {
+            total,
+            approved,
+            pending,
+            rejected,
         };
     } catch (error) {
         console.error("Error counting questions in bank:", error.message);
@@ -100,12 +115,13 @@ export async function countQuestions(filters = {}) {
     }
 }
 
-export async function bulkUpdateStatus(ids, status, updatedBy) {
+export async function bulkUpdateStatus(ids, status, updatedBy, options = {}) {
     try {
         const validCount = await scoped(model.questionBankModel).count({
             where: {
                 id: ids,
             },
+            transaction: options.transaction,
         });
 
         if (validCount !== ids.length) {
@@ -114,7 +130,11 @@ export async function bulkUpdateStatus(ids, status, updatedBy) {
 
         const result = await scoped(model.questionBankModel).update(
             { status, updatedBy },
-            { where: { id: ids } },
+            {
+                where: { id: ids },
+                transaction: options.transaction,
+                individualHooks: true,
+            },
         );
         return result;
     } catch (error) {
@@ -142,6 +162,13 @@ export async function getSingleQuestion(id, ownerId = null) {
                     as: "university",
                     attributes: ["university_id", "universityName"],
                 },
+                {
+                    model: model.subjectModel,
+                    as: "subject",
+                    attributes: ["subjectId", "subjectName", "courseId"],
+                    where: buildScope(model.subjectModel),
+                    required: false,
+                },
             ],
         });
         return result;
@@ -151,7 +178,7 @@ export async function getSingleQuestion(id, ownerId = null) {
     }
 }
 
-export async function updateQuestion(id, questionData, ownerId = null) {
+export async function updateQuestion(id, questionData, ownerId = null, options = {}) {
     try {
         const whereClause = { id };
         if (ownerId !== null) {
@@ -160,12 +187,15 @@ export async function updateQuestion(id, questionData, ownerId = null) {
         const existing = await scoped(model.questionBankModel).findOne({
             where: whereClause,
             attributes: ['id'],
+            transaction: options.transaction,
         });
         if (!existing) {
             return [0];
         }
         const result = await scoped(model.questionBankModel).update(questionData, {
             where: whereClause,
+            transaction: options.transaction,
+            individualHooks: true,
         });
         return result;
     } catch (error) {
@@ -174,7 +204,7 @@ export async function updateQuestion(id, questionData, ownerId = null) {
     }
 }
 
-export async function deleteQuestion(id, ownerId = null) {
+export async function deleteQuestion(id, ownerId = null, options = {}) {
     try {
         const whereClause = { id };
         if (ownerId !== null) {
@@ -183,11 +213,16 @@ export async function deleteQuestion(id, ownerId = null) {
         const existing = await scoped(model.questionBankModel).findOne({
             where: whereClause,
             attributes: ['id'],
+            transaction: options.transaction,
         });
         if (!existing) {
             return false;
         }
-        const deleted = await scoped(model.questionBankModel).destroy({ where: whereClause });
+        const deleted = await scoped(model.questionBankModel).destroy({
+            where: whereClause,
+            transaction: options.transaction,
+            individualHooks: true,
+        });
         return deleted > 0;
     } catch (error) {
         console.error("Error deleting question from bank:", error);

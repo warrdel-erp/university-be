@@ -19,6 +19,9 @@ import {
   getAssessmentPlanSubjectMappings,
   deleteAssessmentPlanSubjectMapping,
   getBatchCoursesWithSessions,
+  getMappedAssessmentTypes,
+  publishBatchAssessmentPlans,
+  unfreezeBatchAssessmentPlans,
 } from "../controllers/assessmentPlanController.js";
 
 const router = express.Router();
@@ -34,6 +37,10 @@ export const createSubjectMappingBody = z.object({
     .int()
     .positive("curriculumSubjectTermMappingId is required"),
   subjectId: z.coerce.number().int().positive().optional(),
+});
+
+export const batchIdParamSchema = z.object({
+  batchId: z.coerce.number().int().positive("batchId is required"),
 });
 
 export const listSubjectMappingQuery = z.object({
@@ -71,11 +78,35 @@ export const overviewQuerySchema = z.object({
   search: z.string().optional(),
 });
 
+export const mappedAssessmentTypesQuerySchema = z.object({
+  assessmentType: z
+    .preprocess(
+      (val) => (typeof val === "string" && val.trim() !== "" ? val.toUpperCase().trim() : val),
+      z.enum(["INTERNAL", "EXTERNAL"]).optional().nullable(),
+    )
+    .optional()
+    .nullable(),
+  batchId: z.coerce.number().int().positive().optional(),
+  courseId: z.coerce.number().int().positive().optional(),
+  term: z.coerce.number().int().positive().optional(),
+  subjectId: z.coerce.number().int().positive().optional(),
+  search: z.string().optional(),
+});
+
 export const componentSchema = z.object({
   examSetupTypeId: z.coerce.number().int().positive().optional().nullable(),
   weightagePercentage: z.coerce.number().nonnegative(),
   maxAssessments: z.coerce.number().int().positive().optional().default(1),
   duration: z.coerce.number().int().positive().optional().nullable(),
+  assessmentType: z
+    .preprocess(
+      (val) => (typeof val === "string" && val.trim() !== "" ? val.toUpperCase().trim() : val),
+      z.enum(["INTERNAL", "EXTERNAL"]).optional().nullable(),
+    )
+    .optional()
+    .nullable(),
+  evaluationType: z.string().optional().nullable(),
+  assessmentScope: z.string().optional().nullable(),
 });
 
 export const createAssessmentPlanBody = z.object({
@@ -85,6 +116,9 @@ export const createAssessmentPlanBody = z.object({
   batchId: z.coerce.number().int().positive().optional().nullable(),
   courseId: z.coerce.number().int().positive().optional().nullable(),
   regulationId: z.coerce.number().int().positive().optional().nullable(),
+  academicRegulationAssesmentSchemeId: z.coerce.number().int().positive().optional().nullable(),
+  assesmentSchemeId: z.coerce.number().int().positive().optional().nullable(),
+  assessmentSchemeId: z.coerce.number().int().positive().optional().nullable(),
   gradingId: z.coerce.number().int().positive().optional().nullable(),
   status: z.preprocess(
     (val) => (val === "" || val === null ? undefined : val),
@@ -105,6 +139,9 @@ export const listAssessmentPlanQuery = z.object({
   batchId: z.union([z.string(), z.number()]).optional(),
   courseId: z.union([z.string(), z.number()]).optional(),
   regulationId: z.union([z.string(), z.number()]).optional(),
+  academicRegulationAssesmentSchemeId: z.union([z.string(), z.number()]).optional(),
+  assesmentSchemeId: z.union([z.string(), z.number()]).optional(),
+  assessmentSchemeId: z.union([z.string(), z.number()]).optional(),
   gradingId: z.union([z.string(), z.number()]).optional(),
   page: z.union([z.string(), z.number()]).optional(),
   limit: z.union([z.string(), z.number()]).optional(),
@@ -162,6 +199,14 @@ router.get(
   getAssessmentPlanStats,
 );
 
+router.get(
+  "/mappedAssessmentTypes",
+  useAuth,
+  checkAccess(PERMISSIONS.GRADING_SETUP.value, null),
+  validate({ query: mappedAssessmentTypesQuerySchema }),
+  getMappedAssessmentTypes,
+);
+
 // ==========================================
 // ASSESSMENT PLAN COMPONENT ENDPOINTS
 // ==========================================
@@ -214,6 +259,26 @@ router.delete(
   useAuth,
   checkAccess(PERMISSIONS.GRADING_SETUP.value, null),
   deleteAssessmentPlanSubjectMapping,
+);
+
+// ==========================================
+// BATCH PUBLISH / FREEZE ENDPOINTS
+// ==========================================
+
+router.post(
+  "/batch/:batchId/publish",
+  useAuth,
+  checkAccess(PERMISSIONS.GRADING_SETUP_EDIT.value, null),
+  validate({ params: batchIdParamSchema }),
+  publishBatchAssessmentPlans,
+);
+
+router.post(
+  "/batch/:batchId/unfreeze",
+  useAuth,
+  checkAccess(PERMISSIONS.GRADING_SETUP_EDIT.value, null),
+  validate({ params: batchIdParamSchema }),
+  unfreezeBatchAssessmentPlans,
 );
 
 // ==========================================
