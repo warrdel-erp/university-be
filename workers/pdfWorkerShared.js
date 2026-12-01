@@ -13,7 +13,7 @@ import os from "os";
 import { pipeline } from "stream/promises";
 import { AWS_BUCKET_NAME, AWS_BUCKET_PREFIX, s3Client as s3 } from "../utility/awsConfig.js";
 
-import * as pdfSplitJobRepository from "../repository/pdfSplitJobRepository.js";
+import * as pdfSplitJobRepository from "../modules/examination/repository/pdfSplitJobRepository.js";
 
 // ─── Config ───────────────────────────────────────────────────────────────────
 

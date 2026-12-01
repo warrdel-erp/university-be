@@ -31,8 +31,8 @@ import { getRedisConnection } from "../queue/redisConnection.js";
 import { PDF_SPLIT_BATCH_QUEUE_NAME } from "../queue/pdfSplitQueue.js";
 import { extractPageRangeViaQpdf } from "../utility/pdfSplitter.js";
 import AnswerSheetQrModel from "../models/answerSheetQrModel.js";
-import * as s3FileRepository from "../repository/s3FileRepository.js";
-import * as pdfSplitJobRepository from "../repository/pdfSplitJobRepository.js";
+import * as s3FileRepository from "../modules/shared/repository/s3FileRepository.js";
+import * as pdfSplitJobRepository from "../modules/examination/repository/pdfSplitJobRepository.js";
 import sequelize from "../database/sequelizeConfig.js";
 
 import {

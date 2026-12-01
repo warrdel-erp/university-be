@@ -5,7 +5,7 @@ import * as model from "../../../models/index.js";
 import {
   getCourseByCourseId,
   getSessionSummaryById,
-} from "../../../repository/courseRepository.js";
+} from "../../academics/repository/courseRepository.js";
 import {
   resolveProgramTerm,
   resolveTimeTableRoutineSection

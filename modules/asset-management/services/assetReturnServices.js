@@ -2,7 +2,7 @@ import { v4 as uuidv4 } from "uuid";
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as issueRepo from "../repository/assetIssueRepository.js";
 import * as returnRepo from "../repository/assetReturnRepository.js";
-import * as paymentRepo from "../../../repository/studentFeePaymentRepository.js";
+import * as paymentRepo from "../../finance/repository/studentFeePaymentRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import {
