@@ -8,6 +8,7 @@ import leaveTypeRouter from "./routes/leaveTypeRouter.js";
 import leaveRequestRouter from "./routes/leaveRequestRouter.js";
 import approvalRequestRouter from "./routes/approvalRequestRouter.js";
 import leaveBalanceRouter from "./routes/leaveBalanceRouter.js";
+import attendancePolicyRoute from "./routes/attendancePolicyRoute.js";
 
 const hrmsRouter = Router();
 
@@ -20,6 +21,7 @@ hrmsRouter.use("/leave-types", leaveTypeRouter);
 hrmsRouter.use("/leave-requests", leaveRequestRouter);
 hrmsRouter.use("/approval-requests", approvalRequestRouter);
 hrmsRouter.use("/leave-balance", leaveBalanceRouter);
+hrmsRouter.use("/attendancePolicy", attendancePolicyRoute);
 
 export default hrmsRouter;
 

@@ -1,7 +1,7 @@
 import {
   getCourseCode,
   getInstituteCode,
-} from "../../../repository/collegeRepository.js";
+} from "../../shared/repository/collegeRepository.js";
 import * as studentRepository from "../repository/studentRepository.js";
 import * as historyRepository from "../repository/studentClassSectionsHistoryRepository.js";
 import * as fileHandler from "../../../utility/fileHandler.js";
@@ -10,20 +10,20 @@ import { uploadFile } from "../../../utility/awsServices.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
-import { getSettingValue } from "../../../repository/settingRepository.js";
-import { getEmployeeCodesTypesForStudentImport } from "../../../repository/codeMasterRepository.js";
+import { getSettingValue } from "../../shared/repository/settingRepository.js";
+import { getEmployeeCodesTypesForStudentImport } from "../../shared/repository/codeMasterRepository.js";
 import {
   getCourseByName,
   getClassByName,
   getCourseByCourseId,
-} from "../../../repository/courseRepository.js";
+} from "../../academics/repository/courseRepository.js";
 import { findClassSectionTermById } from "../repository/classSectionTermRepository.js";
 import { buildTermName } from "../../../utility/courseTerms.js";
-import { studentRegister } from "../../../services/userServices.js";
-import * as acedmicYearCreationService from "../../../repository/acedmicYearRepository.js";
-import * as sessionRepository from "../../../repository/sessionRepository.js";
-import * as roleRepository from "../../../repository/roleRepository.js";
-import * as studentFeeInvoiceRepo from "../../../repository/studentFeeInvoiceRepository.js";
+import { studentRegister } from "../../iam/services/userServices.js";
+import * as acedmicYearCreationService from "../../academics/repository/acedmicYearRepository.js";
+import * as sessionRepository from "../../academics/repository/sessionRepository.js";
+import * as roleRepository from "../../iam/repository/roleRepository.js";
+import * as studentFeeInvoiceRepo from "../../finance/repository/studentFeeInvoiceRepository.js";
 import * as libraryRepository from "../../library/repository/libraryCreationRepository.js";
 import * as timeTableCreateRepository from "../../timetable/repository/timeTablecreateRepository.js";
 import * as model from "../../../models/index.js";

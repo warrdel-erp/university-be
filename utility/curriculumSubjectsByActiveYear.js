@@ -1,6 +1,6 @@
 import { Op } from "sequelize";
 import * as model from "../models/index.js";
-import * as acedmicYearRepository from "../repository/acedmicYearRepository.js";
+import * as acedmicYearRepository from "../modules/academics/repository/acedmicYearRepository.js";
 import { getAcademicYearId, getTenantStore } from "./requestContext.js";
 import { buildScope, scoped } from "./scoped.js";
 import {

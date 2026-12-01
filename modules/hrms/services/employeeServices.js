@@ -17,20 +17,20 @@ import * as employeeLongLeaveRepository from "../repository/employeeLongLeaveRep
 import * as employeeMetaDataRepository from "../repository/employeeMetaDataRepository.js";
 import * as employeeFilesRepository from "../repository/employeeFilesRepository.js";
 import { uploadFile } from "../../../utility/awsServices.js";
-import { employeeRegister } from "../../../services/userServices.js";
-import * as registerRepository from "../../../repository/userRepository.js";
-import * as userRoleService from "../../../services/userRoleService.js";
+import { employeeRegister } from "../../iam/services/userServices.js";
+import * as registerRepository from "../../iam/repository/userRepository.js";
+import * as userRoleService from "../../iam/services/userRoleService.js";
 import {
   getCampusCode,
   getInstituteCode,
-} from "../../../repository/collegeRepository.js";
+} from "../../shared/repository/collegeRepository.js";
 import * as libraryRepository from "../../../modules/library/repository/libraryCreationRepository.js";
 import * as timeTableCreateRepository from "../../timetable/repository/timeTablecreateRepository.js";
 import * as employeeScheduleRepository from "../repository/employeeScheduleRepository.js";
 import * as attendanceRepository from "../../timetable/repository/attendanceRepository.js";
 import * as classSectionTermRepository from "../../student/repository/classSectionTermRepository.js";
-import * as evaluationRepository from "../../../repository/evalutionRepository.js";
-import { getSingleRoleDetails } from "../../../repository/roleRepository.js";
+import * as evaluationRepository from "../../examination/repository/evalutionRepository.js";
+import { getSingleRoleDetails } from "../../iam/repository/roleRepository.js";
 import { addHead } from "../../../modules/organization/repository/headRepository.js";
 import {
   countWeekdayInRange,

@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
-import { addLog } from "../services/requestLoggerService.js";
+import { addLog } from "../modules/shared/services/requestLoggerService.js";
 
 /**
  * Recursively sanitizes sensitive keys and circular structures from objects and arrays

@@ -1,7 +1,7 @@
 import { Op } from "sequelize";
 import * as model from "../models/index.js";
 import { buildScope, scoped } from "./scoped.js";
-import * as examinationSessionRepository from "../repository/examinationSessionRepository.js";
+import * as examinationSessionRepository from "../modules/examination/repository/examinationSessionRepository.js";
 
 /**
  * Resolve selections (batchId, courseId, sessionId, terms) → { batchId, courseId, sessionId, terms }[].
