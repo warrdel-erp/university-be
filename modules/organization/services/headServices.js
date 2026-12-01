@@ -1,6 +1,6 @@
 import * as headCreationService from "../repository/headRepository.js";
 import * as instituteRepository from "../repository/instituteRepository.js";
-import * as registerRepository from "../../../repository/userRepository.js";
+import * as registerRepository from "../../iam/repository/userRepository.js";
 import bcrypt from "bcryptjs";
 import { v4 as uuidv4 } from "uuid";
 import { getTenantStore } from "../../../utility/requestContext.js";

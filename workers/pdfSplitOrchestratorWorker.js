@@ -25,7 +25,7 @@ import { PDF_SPLIT_QUEUE_NAME, getPdfSplitBatchQueue } from "../queue/pdfSplitQu
 import { convertPageToImageFromFile, scanQrFromImage } from "../utility/pdfSplitter.js";
 import { pdfinfoGetPageCount } from "../utility/cliToolWrapper.js";
 import AnswerSheetQrModel from "../models/answerSheetQrModel.js";
-import * as pdfSplitJobRepository from "../repository/pdfSplitJobRepository.js";
+import * as pdfSplitJobRepository from "../modules/examination/repository/pdfSplitJobRepository.js";
 
 import {
   DEFAULT_PAGES_PER_STUDENT,

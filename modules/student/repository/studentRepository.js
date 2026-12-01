@@ -8,7 +8,7 @@ import {
     resolveProgramYear,
     studentClassSectionTermWithSectionInclude,
 } from '../../../utility/classSectionIncludes.js';
-import * as batchRepository from '../../../repository/batchRepository.js';
+import * as batchRepository from '../../academics/repository/batchRepository.js';
 import { resolveActiveAcademicYearContext } from '../../../utility/curriculumSubjectsByActiveYear.js';
 import { buildCourseTermOptions, buildTermName, termsForYear } from '../../../utility/courseTerms.js';
 import { toMoneyNumber } from '../../../utility/decimalMoney.js';

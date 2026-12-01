@@ -9,7 +9,7 @@ import {
   sanitizeAuditData,
   buildAuditUpdateDiff,
 } from "./auditSanitizer.js";
-import { createEventLog } from "../../repository/eventLogRepository.js";
+import { createEventLog } from "../../modules/shared/repository/eventLogRepository.js";
 
 function getPrimaryKeyValue(instance, model) {
   const pk = model.primaryKeyAttribute;

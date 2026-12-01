@@ -6,7 +6,7 @@ import {
   createEvent,
   markEventSuccess,
   markEventFailed,
-} from "../../repository/eventRepository.js";
+} from "../../modules/shared/repository/eventRepository.js";
 
 const VALID_EVENT_TYPES = new Set(Object.values(AUDIT_EVENTS));
 const MAX_ERROR_MESSAGE_LENGTH = 5_000;
