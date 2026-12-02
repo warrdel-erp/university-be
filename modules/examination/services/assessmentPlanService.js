@@ -974,7 +974,53 @@ export async function getCourseAssessmentPlanOverview(queryParams = {}) {
   };
 }
 
-export async function getAssessmentPlanStats() {
+export async function getAssessmentPlanStats(queryParams = {}) {
+  const parsedBatchId = parsePositiveId(queryParams?.batchId);
+  const rawStatus = queryParams?.status ? String(queryParams.status).toLowerCase().trim() : undefined;
+  const normalizedStatus = rawStatus && rawStatus !== "all" ? rawStatus : undefined;
+
+  if (parsedBatchId !== undefined) {
+    const { activeBatchYear } = await resolveActiveAcademicYearContext();
+    const result =
+      await assessmentPlanRepo.findOverviewByCurriculumBatchMappingId({
+        batchId: parsedBatchId,
+        yearStatus: normalizedStatus,
+        activeBatchYear,
+        page: 1,
+        limit: 10000,
+      });
+
+    const rows = result?.rows || [];
+    let assignedSubjects = 0;
+    let unassignedSubjects = 0;
+
+    for (const row of rows) {
+      const plain = row.get ? row.get({ plain: true }) : row;
+      const mappingsForRow =
+        plain.assessmentPlanMappings ||
+        plain.subject?.assessmentPlanMappings ||
+        [];
+      if (Array.isArray(mappingsForRow) && mappingsForRow.length > 0) {
+        assignedSubjects = decimalAdd(assignedSubjects, 1);
+      } else {
+        unassignedSubjects = decimalAdd(unassignedSubjects, 1);
+      }
+    }
+
+    const totalSubjects = rows.length;
+    const coveragePercentage = decimalGreaterThan(totalSubjects, 0)
+      ? Math.round(decimalMultiply(decimalDivide(assignedSubjects, totalSubjects), 100))
+      : 0;
+
+    return {
+      totalSubjects,
+      assignedSubjects,
+      unassignedSubjects,
+      overriddenSubjects: 0,
+      coveragePercentage,
+    };
+  }
+
   const { subjects, mappings, plans } =
     await assessmentPlanRepo.getAssessmentPlanStatsData();
 
@@ -1008,7 +1054,7 @@ export async function getAssessmentPlanStats() {
     unassignedSubjects,
     overriddenSubjects,
     coveragePercentage: decimalGreaterThan(totalSubjects, 0)
-      ? decimalMultiply(decimalDivide(assignedSubjects, totalSubjects), 100)
+      ? Math.round(decimalMultiply(decimalDivide(assignedSubjects, totalSubjects), 100))
       : 0,
   };
 }
