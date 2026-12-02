@@ -263,12 +263,38 @@ export async function getAssessmentPlans(params = {}) {
     offset,
   });
 
+  const planIds = rows.map((row) => row.assessmentPlanId).filter(Boolean);
+  const usageCountMap = new Map();
+
+  if (planIds.length > 0) {
+    const mappingWhere = {
+      assessmentPlanId: { [Op.in]: planIds },
+      ...(batchId ? { batchId: Number(batchId) } : {}),
+    };
+    const mappings = await scoped(model.assessmentPlanSubjectMappingModel).findAll({
+      where: mappingWhere,
+      attributes: ["assessmentPlanId"],
+    });
+    for (const m of mappings) {
+      const pid = m.assessmentPlanId;
+      usageCountMap.set(pid, decimalAdd(usageCountMap.get(pid) || 0, 1));
+    }
+  }
+
+  const enrichedRows = rows.map((row) => {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    return {
+      ...plain,
+      usageCount: usageCountMap.get(plain.assessmentPlanId) || 0,
+    };
+  });
+
   return {
     totalRecords: count,
     totalPages: Math.ceil(count / limitNum),
     currentPage: pageNum,
     pageSize: limitNum,
-    data: rows,
+    data: enrichedRows,
   };
 }
 
