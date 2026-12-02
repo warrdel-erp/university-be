@@ -44,6 +44,94 @@ import {
   resolveSourcePeriodsByDateWiseIds,
 } from "../../../utility/attendancePlacement.js";
 import { parseCustomDate } from "../../../utility/dateFormat.js";
+import { STUDENT_STATUS_OPTIONS, studentStatus } from "../../../constant.js";
+
+const DEFAULT_IMPORT_STUDENT_STATUS = "active";
+
+const normalizeStatusHeaderKey = (key) =>
+  String(key).trim().toLowerCase().replace(/[\s_-]+/g, "");
+
+const normalizeStatusToken = (value) =>
+  String(value).trim().toLowerCase().replace(/[\s_-]+/g, " ");
+
+const STUDENT_STATUS_LOOKUP = (() => {
+  const map = new Map();
+  for (const option of STUDENT_STATUS_OPTIONS) {
+    map.set(normalizeStatusToken(option.value), option.value);
+    map.set(normalizeStatusToken(option.label), option.value);
+  }
+  map.set("inactive", "deactive");
+  map.set("in active", "deactive");
+  map.set("deactivated", "deactive");
+  return map;
+})();
+
+/**
+ * Normalizes a studentStatus cell value from an Excel import row to the DB ENUM value.
+ * Blank/missing values default to "active"; "inactive" aliases map to "deactive".
+ */
+export function normalizeImportedStudentStatus(rawValue, rowNumber = 1) {
+  if (rawValue === undefined || rawValue === null) {
+    return DEFAULT_IMPORT_STUDENT_STATUS;
+  }
+  const trimmed = String(rawValue).trim();
+  if (trimmed === "") {
+    return DEFAULT_IMPORT_STUDENT_STATUS;
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const index = Number(trimmed);
+    if (index >= 1 && index <= studentStatus.length) {
+      return studentStatus[index - 1];
+    }
+  }
+
+  const normalized = STUDENT_STATUS_LOOKUP.get(normalizeStatusToken(trimmed));
+  if (normalized) {
+    return normalized;
+  }
+
+  const error = new Error(
+    `Row ${rowNumber}: Invalid studentStatus "${trimmed}". Allowed values: ${studentStatus.join(", ")}, inactive`,
+  );
+  error.statusCode = 400;
+  throw error;
+}
+
+/**
+ * Extracts student status from Excel row header variants (`studentStatus`, `status`, etc.),
+ * removes raw alias keys, and sets the normalized `studentStatus` field on `row`.
+ */
+export function applyImportedStudentStatus(row, rowNumber = 1) {
+  const statusKeys = [];
+  const genericStatusKeys = [];
+
+  for (const key of Object.keys(row)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (normalizedKey === "studentstatus") {
+      statusKeys.push(key);
+    } else if (normalizedKey === "status") {
+      genericStatusKeys.push(key);
+    }
+  }
+
+  const candidateKeys = [...statusKeys, ...genericStatusKeys];
+  let selectedValue;
+  for (const key of candidateKeys) {
+    const val = row[key];
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      selectedValue = val;
+      break;
+    }
+  }
+
+  for (const key of candidateKeys) {
+    delete row[key];
+  }
+
+  row.studentStatus = normalizeImportedStudentStatus(selectedValue, rowNumber);
+  return row.studentStatus;
+}
 
 function normalizeAffiliatedUniversityId(value) {
   if (value == null || value === "") return null;
@@ -661,13 +749,15 @@ export async function importStudentData(excelData, data) {
       return acc;
     }, {});
 
-    for (const student of excelData) {
+    for (const [index, student] of excelData.entries()) {
       // Step 3: Merge excel student row with additional payload
       const convertedData = { ...student, ...data };
+      applyImportedStudentStatus(convertedData, index + 1);
       const matchedPairs = [];
 
       // Step 4: Match student data to code master entries
       for (const key in convertedData) {
+        if (key === "studentStatus") continue;
         const matchedCodeMaster = codeMasterLookup[key.toLowerCase()];
         if (matchedCodeMaster) {
           const matchingCodes = matchedCodeMaster.codes.filter(
@@ -837,6 +927,7 @@ export async function importStudentData(excelData, data) {
         scholarNumber: student.dataValues.scholarNumber,
         name: student.dataValues.firstName,
         courseId: student.dataValues.courseId,
+        studentStatus: student.dataValues.studentStatus,
       })),
     };
   });
