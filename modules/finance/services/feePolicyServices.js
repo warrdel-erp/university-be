@@ -32,11 +32,27 @@ export function groupPolicyBatchesToCourses(policyBatches = []) {
         courseId,
         courseName: pb.course?.courseName || null,
         courseCode: pb.course?.courseCode || null,
+        sessionNames: new Set(),
+        batchNames: new Set(),
+        batchIds: new Set(),
         yearsMap: new Map(),
       });
     }
 
     const cEntry = courseMap.get(courseId);
+    const sessionName = pb.batch?.session?.sessionName || pb.sessionName || pb.session?.sessionName;
+    if (sessionName) {
+      cEntry.sessionNames.add(sessionName);
+    }
+    const batchVal = pb.batch?.batch || pb.batchName;
+    if (batchVal) {
+      cEntry.batchNames.add(String(batchVal));
+    }
+    const bId = pb.batchId || pb.batch?.batchId;
+    if (bId != null) {
+      cEntry.batchIds.add(Number(bId));
+    }
+
     if (pb.year != null) {
       if (!cEntry.yearsMap.has(pb.year)) {
         cEntry.yearsMap.set(pb.year, new Set());
@@ -61,6 +77,9 @@ export function groupPolicyBatchesToCourses(policyBatches = []) {
       courseId: c.courseId,
       courseName: c.courseName,
       courseCode: c.courseCode,
+      batchIds: Array.from(c.batchIds),
+      sessionName: Array.from(c.sessionNames).join(", ") || null,
+      batchName: Array.from(c.sessionNames).join(", ") || Array.from(c.batchNames).join(", ") || null,
       years,
     });
   }
