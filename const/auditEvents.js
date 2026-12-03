@@ -135,6 +135,7 @@ export const AUDIT_EVENTS = Object.freeze({
     // ─── Schedule ───────────────────────────────────────────────────────
     SCHEDULE_CREATE                              : "Schedule Create",
     SCHEDULE_UPDATE                              : "Schedule Update",
+    SCHEDULE_PUBLISH                             : "Schedule Publish",
     SCHEDULE_DELETE                              : "Schedule Delete",
     SCHEDULE_TEACHER_ASSIGN                      : "Schedule Teacher Assign",
     SCHEDULE_ATTENDANCE_MARK                     : "Schedule Attendance Mark",
