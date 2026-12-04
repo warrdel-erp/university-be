@@ -11,6 +11,7 @@ const mockGetUpcomingMilestonesData = jest.fn();
 const mockGetAcademicPerformanceData = jest.fn();
 const mockGetExaminationAnalyticsData = jest.fn();
 const mockGetFinancePerformanceData = jest.fn();
+const mockGetLeadershipAttentionData = jest.fn();
 
 let activeMockUser = {
   userId: 1,
@@ -64,6 +65,13 @@ await jest.unstable_mockModule(
   "../modules/leadership-dashboard/repository/leadershipFinanceRepository.js",
   () => ({
     getFinancePerformanceData: mockGetFinancePerformanceData,
+  }),
+);
+
+await jest.unstable_mockModule(
+  "../modules/leadership-dashboard/repository/leadershipAttentionRepository.js",
+  () => ({
+    getLeadershipAttentionData: mockGetLeadershipAttentionData,
   }),
 );
 
@@ -153,6 +161,14 @@ function seedDefaultRepositoryMocks() {
     deadlinesCount: 1,
     items: [],
     unavailableCategories: ["Academic Council Meetings"],
+  });
+  mockGetLeadershipAttentionData.mockResolvedValue({
+    date: "2026-12-04",
+    filter: "all",
+    counters: { criticalExceptions: 3, overdueObligations: 1, pendingDecisions: 4 },
+    totalGroups: 5,
+    items: [],
+    summaryByDomain: [],
   });
 }
 
@@ -304,5 +320,23 @@ describe("Leadership Dashboard Routes & Permissions", () => {
     expect(badDays.status).toBe(400);
     expect(badYears.status).toBe(400);
     expect(badObe.status).toBe(400);
+  });
+
+  it("serves /attention with permission gating and validates query params", async () => {
+    const adminRes = await request(app).get("/dashboard/leadership/attention?category=critical&limit=5");
+    expect(adminRes.status).toBe(200);
+    expect(mockGetLeadershipAttentionData).toHaveBeenCalledWith(
+      expect.objectContaining({ category: "critical", limit: 5, canViewFinance: true }),
+    );
+
+    activeMockUser = { userId: 2, defaultRoleId: 20, defaultRole: "Dean" };
+    const deanRes = await request(app).get("/dashboard/leadership/attention");
+    expect(deanRes.status).toBe(200);
+    expect(mockGetLeadershipAttentionData).toHaveBeenCalledWith(
+      expect.objectContaining({ canViewFinance: false }),
+    );
+
+    const badCategory = await request(app).get("/dashboard/leadership/attention?category=invalid");
+    expect(badCategory.status).toBe(400);
   });
 });

@@ -4,6 +4,7 @@ import userAuth from "../../../middleware/authUser.js";
 import { validate } from "../../../utility/validation.js";
 import {
   getLeadershipAcademics,
+  getLeadershipAttention,
   getLeadershipExamination,
   getLeadershipFinance,
   getLeadershipMilestones,
@@ -77,6 +78,14 @@ const milestonesQuerySchema = z.object({
   }).optional().default(30),
 });
 
+const attentionQuerySchema = z.object({
+  campusId: positiveIntId.optional(),
+  academicYearId: positiveIntId.optional(),
+  date: dateStringSchema.optional(),
+  category: z.enum(["all", "critical", "overdue", "pending"]).optional().default("all"),
+  limit: z.coerce.number().int().min(1).max(20).optional().default(5),
+});
+
 router.get("/overview", userAuth, validate({ query: overviewQuerySchema }), getLeadershipOverview);
 router.get("/today", userAuth, validate({ query: todayQuerySchema }), getLeadershipToday);
 router.get("/academics", userAuth, validate({ query: academicsQuerySchema }), getLeadershipAcademics);
@@ -84,5 +93,6 @@ router.get("/students", userAuth, validate({ query: studentsQuerySchema }), getL
 router.get("/examination", userAuth, validate({ query: examinationQuerySchema }), getLeadershipExamination);
 router.get("/finance", userAuth, validate({ query: financeQuerySchema }), getLeadershipFinance);
 router.get("/milestones", userAuth, validate({ query: milestonesQuerySchema }), getLeadershipMilestones);
+router.get("/attention", userAuth, validate({ query: attentionQuerySchema }), getLeadershipAttention);
 
 export default router;

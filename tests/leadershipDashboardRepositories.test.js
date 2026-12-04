@@ -17,6 +17,9 @@ const examRepo = await import(
 const financeRepo = await import(
   "../modules/leadership-dashboard/repository/leadershipFinanceRepository.js"
 );
+const attentionRepo = await import(
+  "../modules/leadership-dashboard/repository/leadershipAttentionRepository.js"
+);
 
 function runWithTenant(fn) {
   return requestContext.run(
@@ -203,5 +206,136 @@ describe("Leadership Dashboard Repositories (Aggregation & Null-Safety)", () => 
       overviewRepo.getUpcomingMilestonesData({ date: "2026-12-04", days: 30, canViewFinance: true }),
     );
     expect(adminMilestones.items.some((i) => i.category === "Finance")).toBe(true);
+  });
+
+  it("computes all 5 Requiring Attention groups including exam stages, ticket priority stages, behind lecture windows, finance billing, and leave approvals", async () => {
+    jest.spyOn(model.amcServiceTicketModel, "findAll").mockResolvedValue([
+      {
+        serviceTicketId: 1,
+        ticketNumber: "TKT-01",
+        issue: "Critical electrical failure",
+        issueType: "HARDWARE",
+        priority: "CRITICAL",
+        status: "OPEN",
+        downtimeStartedAt: "2026-12-04",
+        "ticketAsset.name": "Main Transformer",
+        "ticketAssetCategory.name": "Electrical",
+      },
+      {
+        serviceTicketId: 2,
+        ticketNumber: "TKT-02",
+        issue: "Lab AC issue",
+        issueType: "HARDWARE",
+        priority: "MEDIUM",
+        status: "IN_PROGRESS",
+        downtimeStartedAt: "2026-12-03",
+        "ticketAsset.name": "Lab AC",
+        "ticketAssetCategory.name": "HVAC",
+      },
+    ]);
+
+    jest.spyOn(model.examinationSessionModel, "findAll").mockResolvedValue([
+      {
+        examinationSessionId: 10,
+        sessionName: "Odd Sem 2026",
+        status: "Published",
+        examStartDate: "2026-11-01",
+        examEndDate: "2026-11-15",
+        evaluationStartDate: "2026-11-16",
+        evaluationDeadline: "2026-11-25",
+        moderationDeadline: "2026-11-28",
+        resultPublicationDate: "2026-12-01",
+      },
+      {
+        examinationSessionId: 11,
+        sessionName: "Supplementary 2026",
+        status: "Draft",
+        examStartDate: "2026-12-20",
+      },
+    ]);
+    jest.spyOn(model.examScheduleModel, "findAll").mockResolvedValue([
+      { examinationSessionId: 10, scheduleCount: 12 },
+    ]);
+    jest.spyOn(model.studentHallTicketModel, "findAll").mockResolvedValue([
+      { examinationSessionId: 10, hallTicketCount: 200 },
+    ]);
+    jest.spyOn(model.studentResultModel, "findAll").mockResolvedValue([
+      { examinationSessionId: 10, resultStatus: "Generated" },
+    ]);
+
+    const billingSpy = jest.spyOn(model.billingScheduleItemsModel, "findAll").mockResolvedValue([
+      { billingScheduleItemId: 5, name: "Semester Tuition Run", amount: "50000.00", plannedDate: "2026-12-01", status: "pending" },
+    ]);
+    jest.spyOn(model.studentFeeInvoiceModel, "count")
+      .mockResolvedValueOnce(2)
+      .mockResolvedValueOnce(4);
+
+    jest.spyOn(model.lectureWindowModel, "findAll").mockResolvedValue([
+      {
+        lectureWindowId: 21,
+        userId: 301,
+        subjectId: 401,
+        name: "Unit 1-3 Window",
+        startDate: "2026-08-01",
+        endDate: "2026-11-30",
+        "lectureWindowEmployee.employeeName": "Dr. Sharma",
+        "lectureWindowSubject.subjectName": "Data Structures",
+        "lectureWindowSubject.course.courseId": 1,
+        "lectureWindowSubject.course.courseName": "B.Tech",
+      },
+    ]);
+    jest.spyOn(model.lessonModel, "findAll").mockResolvedValue([
+      { lessonId: 1, lectureWindowId: 21, "topicSession.topicId": 1 },
+      { lessonId: 1, lectureWindowId: 21, "topicSession.topicId": 2 },
+    ]);
+    jest.spyOn(model.lessonMappingModel, "findAll").mockResolvedValue([
+      { topicId: 1, completeDate: "2026-09-01" },
+    ]);
+
+    jest.spyOn(model.leaveRequestModel, "findAll").mockResolvedValue([
+      {
+        requestId: 77,
+        userId: 301,
+        startDate: "2026-12-06",
+        endDate: "2026-12-07",
+        totalDays: 2,
+        reason: "Conference",
+        "user.userName": "Dr. Sharma",
+        "department.departmentName": "Computer Science",
+      },
+    ]);
+    jest.spyOn(model.approvalRequestModel, "findAll").mockResolvedValue([
+      { resourceId: 77, level: 2 },
+    ]);
+
+    const res = await runWithTenant(() =>
+      attentionRepo.getLeadershipAttentionData({ date: "2026-12-04", canViewFinance: true }),
+    );
+
+    expect(res.counters.criticalExceptions).toBe(3); // 2 infra tickets + 1 course behind
+    expect(res.counters.overdueObligations).toBe(1); // 1 overdue exam session
+    expect(res.counters.pendingDecisions).toBe(4); // (1 billing + 2 ungenerated) + 1 leave
+    expect(res.items).toHaveLength(5);
+
+    const infra = res.items.find((i) => i.key === "infrastructure_tickets");
+    expect(infra.priorityStageCounts).toEqual({ CRITICAL: 1, HIGH: 0, MEDIUM: 1, LOW: 0 });
+
+    const exam = res.items.find((i) => i.key === "examination_status");
+    expect(exam.details.sessions[0].stage).toBe("Result Publication Overdue");
+    expect(exam.details.sessions[0].daysOverdue).toBe(3);
+
+    const acad = res.items.find((i) => i.key === "academics_behind_schedule");
+    expect(acad.details.behindTeachersCount).toBe(1);
+    expect(acad.details.behindCoursesCount).toBe(1);
+
+    const admin = res.items.find((i) => i.key === "admin_leave_approvals");
+    expect(admin.details.requests[0].currentLevel).toBe(2);
+
+    billingSpy.mockClear();
+    const deanRes = await runWithTenant(() =>
+      attentionRepo.getLeadershipAttentionData({ date: "2026-12-04", canViewFinance: false }),
+    );
+    expect(billingSpy).not.toHaveBeenCalled();
+    expect(deanRes.items.some((i) => i.key === "finance_billing")).toBe(false);
   });
 });

@@ -125,3 +125,20 @@ export function getLeadershipMilestones(req, res) {
     "Upcoming institutional milestones fetched successfully",
   );
 }
+
+export function getLeadershipAttention(req, res) {
+  const { campusId, academicYearId, date, category, limit } = req.query;
+  return handleRequest(
+    res,
+    () =>
+      leadershipDashboardServices.getLeadershipAttention({
+        user: req.user,
+        campusId,
+        academicYearId,
+        date,
+        category,
+        limit,
+      }),
+    "Requiring attention items fetched successfully",
+  );
+}

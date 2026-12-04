@@ -11,6 +11,7 @@ Mounted at `/dashboard/leadership` in `app.js`:
 5. `GET /dashboard/leadership/examination` — Active Backlogs, Result Publication Coverage, Historical Exam Cycles (`cycles=3|5`), Programme Pass % & Change, and PO/CO defined counts.
 6. `GET /dashboard/leadership/finance` — Permission-gated Fee Collection & Receivables (`dueDemand`, `collected`, `overdue`, `beyond90Days`, `collectionPct`, monthly/cumulative FY graph). Returns `403` when the user lacks finance permissions or holds a `Dean` role.
 7. `GET /dashboard/leadership/milestones` — Upcoming milestones (`days=7|15|30`) across Examination Sessions/Schedules, Holidays, Campus Jobs, and Billing Schedules / Fee Invoice Due Dates (finance items excluded automatically when `!canViewFinance`).
+8. `GET /dashboard/leadership/attention` — Requiring Attention counters (`criticalExceptions`, `overdueObligations`, `pendingDecisions`) and top priority groups across Infrastructure service tickets (with `LOW`/`MEDIUM`/`HIGH`/`CRITICAL` stage counts), Examination session stages & overdue result publications, Finance pending billing schedules & ungenerated invoices (`canViewFinance` gated), Academics courses/teachers behind planned `lecture_window` schedules, and Administration pending leave approvals.
 
 ---
 
@@ -25,9 +26,9 @@ Mounted at `/dashboard/leadership` in `app.js`:
    - **Resource / Classroom Utilisation %:** No room booking/utilisation tracking model beyond static classroom capacity and timetable slots.
    - **Function-wise Open & Critical Issues:** Only `amc_service_ticket` tracks open/critical tickets for Assets; Library, Hostel, Transport, and Resource functions have no issue/ticket tables.
 
-2. **`GET /dashboard/leadership/attention` (Requiring Attention Card)**
-   - **Budget Approval Requests:** No budget/expense approval model exists.
-   - **Academic Policy & Administrative Approvals:** `approval_requests` currently only handles `approvalFor: "leave"` (no policy/budget/general admin approval entities).
+2. **Other Requiring Attention Categories (Not in Current DB):**
+   - **Budget Approval Requests:** No budget/expense approval model exists (`GET /attention` maps the Finance card to pending `billing_schedule_items` and `non_generated` invoices).
+   - **Academic Policy & General Administrative Approvals:** `approval_requests` currently only handles `approvalFor: "leave"` (`GET /attention` maps Administration to pending leave approvals).
    - **Compliance Submission Overdue:** No accreditation/regulatory compliance tracking model exists.
    - **Unresolved Critical Grievances:** No student/staff grievance model exists.
 

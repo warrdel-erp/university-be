@@ -10,6 +10,7 @@ import * as overviewRepository from "../repository/leadershipOverviewRepository.
 import * as academicRepository from "../repository/leadershipAcademicRepository.js";
 import * as examRepository from "../repository/leadershipExamRepository.js";
 import * as financeRepository from "../repository/leadershipFinanceRepository.js";
+import * as attentionRepository from "../repository/leadershipAttentionRepository.js";
 
 const FINANCE_PERMISSION_KEYS = [
   PERMISSIONS.FEES_TYPE.value,
@@ -301,6 +302,28 @@ export async function getLeadershipMilestones({
     academicYearId,
     date,
     days,
+    canViewFinance: capabilities.canViewFinance,
+  });
+}
+
+/**
+ * Service: Requiring Attention counters and priority items (excludes Finance items without finance permission).
+ */
+export async function getLeadershipAttention({
+  user,
+  campusId,
+  academicYearId,
+  date,
+  category,
+  limit,
+} = {}) {
+  const capabilities = await resolveLeadershipCapabilities(user);
+  return attentionRepository.getLeadershipAttentionData({
+    campusId,
+    academicYearId,
+    date,
+    category,
+    limit,
     canViewFinance: capabilities.canViewFinance,
   });
 }
