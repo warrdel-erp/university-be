@@ -35,6 +35,14 @@ function feePolicyIncludes() {
           as: "batch",
           attributes: ["batchId", "batch", "sessionId", "status"],
           required: false,
+          include: [
+            {
+              model: model.sessionModel,
+              as: "session",
+              attributes: ["sessionId", "sessionName"],
+              required: false,
+            },
+          ],
         },
       ],
     },
