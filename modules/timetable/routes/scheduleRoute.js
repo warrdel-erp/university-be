@@ -12,9 +12,7 @@ import {
   previewScheduleSummary,
   getEmployeeCategories,
   getCategoryMembers,
-  assignTeacher,
   getAssignTeacher,
-  getMyAssignTeacher,
   attendence,
   addMyAttendence,
   updateAttendence,
@@ -138,11 +136,6 @@ router.get("/single", userAuth, getSingleScheduleDetails);
 router.patch("/", userAuth, validate({ body: updateScheduleSchema }), updateSchedule);
 router.delete("/", userAuth, deleteSchedule);
 
-// ─── Legacy / Teacher Assignment & Attendance Routes (Preserved) ──────────────
-router.post("/assignTeacher", userAuth, assignTeacher);
-router.get("/assignTeacher/my", userAuth, getMyAssignTeacher);
-router.get("/assignTeacher", userAuth, getAssignTeacher);
-
 // ─── Parameterized Work Schedule Routes (Kept last to avoid collisions) ───────
 router.get("/:scheduleId/validation", userAuth, validateScheduleApplicability);
 router.post(
@@ -152,6 +145,9 @@ router.post(
   resolveScheduleConflicts
 );
 router.patch("/:scheduleId/publish", userAuth, publishSchedule);
+
+// ─── Legacy / Teacher Assignment & Attendance Routes (Preserved) ──────────────
+router.get("/assignTeacher", userAuth, getAssignTeacher);
 
 router.post("/attendence/my", userAuth, validate({ body: addAttendenceSchema }), addMyAttendence);
 router.patch("/attendence/my", userAuth, validate({ body: updateAttendenceSchema }), updateMyAttendence);
