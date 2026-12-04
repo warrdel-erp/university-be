@@ -852,6 +852,8 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
     studentLastName: st ? st.lastName : null,
     scholarNumber: st ? st.scholarNumber : null,
     enrollNumber: st ? st.enrollNumber : null,
+    enrollmentNumber: st ? st.enrollNumber : null,
+    term: st && st.studentClassSectionTerm ? st.studentClassSectionTerm.term : null,
     courseId: st ? st.courseId : null,
     courseName: st && st.course ? st.course.courseName : null,
     batchId: st ? (st.batchId || (st.batch ? st.batch.batchId : null) || null) : null,
