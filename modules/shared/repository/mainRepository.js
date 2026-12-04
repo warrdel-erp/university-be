@@ -206,6 +206,36 @@ export async function addSpecialization(data) {
     }
 }
 
+export async function findExistingSubjectsByCodes(subjectCodes, options = {}) {
+    try {
+        if (!Array.isArray(subjectCodes) || subjectCodes.length === 0) {
+            return [];
+        }
+        return await scoped(model.subjectModel).findAll({
+            where: { subjectCode: { [Op.in]: subjectCodes } },
+            attributes: ['subjectId', 'subjectCode', 'deletedAt'],
+            paranoid: false,
+            transaction: options.transaction,
+        });
+    } catch (error) {
+        console.error("Error finding existing subject codes:", error);
+        throw error;
+    }
+}
+
+export async function findSpecializationById(specializationId, options = {}) {
+    try {
+        return await scoped(model.specializationModel).findOne({
+            where: { specializationId },
+            attributes: ['specializationId', 'course_Id'],
+            transaction: options.transaction,
+        });
+    } catch (error) {
+        console.error("Error finding specialization:", error);
+        throw error;
+    }
+}
+
 export async function addSubject(data, options = {}) {
     try {
         const existing = await scoped(model.subjectModel).findOne({
