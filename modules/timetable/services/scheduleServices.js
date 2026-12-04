@@ -8,6 +8,8 @@ import {
   formatScheduleResponse,
 } from "../utils/workScheduleUtils.js";
 
+const toPlain = (row) => (row?.get ? row.get({ plain: true }) : row);
+
 function createHttpError(message, statusCode = 400, details = null) {
   const err = new Error(message);
   err.statusCode = statusCode;
@@ -15,50 +17,43 @@ function createHttpError(message, statusCode = 400, details = null) {
   return err;
 }
 
-function stripUndefined(obj) {
-  return Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined));
-}
-
 function buildNormalizedScheduleData(input = {}, existing = null) {
-  const base = existing?.get ? existing.get({ plain: true }) : existing || {};
-  const merged = {
-    scheduleName: input.scheduleName ?? base.scheduleName,
-    scheduleType: input.scheduleType ?? base.scheduleType ?? "Fixed Schedule",
-    description: input.description !== undefined ? input.description : base.description ?? null,
-    effectiveFrom: input.effectiveFrom !== undefined ? input.effectiveFrom : base.effectiveFrom ?? null,
-    effectiveTo: input.effectiveTo !== undefined ? input.effectiveTo : base.effectiveTo ?? null,
-    workingDays: input.workingDays !== undefined ? input.workingDays : base.workingDays,
-    weeklyOffPattern:
-      input.weeklyOffPattern ?? base.weeklyOffPattern ?? "SAME_EVERY_WEEK",
-    specificOffPattern:
-      input.specificOffPattern !== undefined
-        ? input.specificOffPattern
-        : base.specificOffPattern ?? null,
-    workingHoursMode:
-      input.workingHoursMode ?? base.workingHoursMode ?? "SAME_ALL_DAYS",
-    overnightShift:
-      input.overnightShift !== undefined
-        ? Boolean(input.overnightShift)
-        : Boolean(base.overnightShift),
-    startTime: input.startTime !== undefined ? input.startTime : base.startTime ?? null,
-    endTime: input.endTime !== undefined ? input.endTime : base.endTime ?? null,
-    breaks: input.breaks !== undefined ? input.breaks : base.breaks || [],
-    dayGroups: input.dayGroups !== undefined ? input.dayGroups : base.dayGroups || [],
-    applicability:
-      input.applicability !== undefined ? input.applicability : base.applicability || [],
-    status: input.status ?? base.status ?? "Draft",
-    academicYearId: input.academicYearId ?? base.academicYearId,
-    campusId: input.campusId !== undefined ? input.campusId : base.campusId,
-    departmentId: input.departmentId !== undefined ? input.departmentId : base.departmentId,
-  };
+  const base = toPlain(existing) || {};
+  const pick = (key, fallback = null) => (input[key] !== undefined ? input[key] : base[key] ?? fallback);
 
-  if (merged.effectiveFrom && merged.effectiveTo && merged.effectiveTo < merged.effectiveFrom) {
+  const effectiveFrom = pick("effectiveFrom");
+  const effectiveTo = pick("effectiveTo");
+  if (effectiveFrom && effectiveTo && effectiveTo < effectiveFrom) {
     throw createHttpError("Applicable To date cannot be earlier than Applicable From date", 400);
   }
 
-  const computed = computeScheduleMetricsAndValidation(merged);
+  const merged = {
+    scheduleName: input.scheduleName ?? base.scheduleName,
+    scheduleType: pick("scheduleType", "Fixed Schedule"),
+    description: pick("description"),
+    effectiveFrom,
+    effectiveTo,
+    workingDays: input.workingDays !== undefined ? input.workingDays : base.workingDays,
+    weeklyOffPattern: pick("weeklyOffPattern", "SAME_EVERY_WEEK"),
+    specificOffPattern: pick("specificOffPattern"),
+    workingHoursMode: pick("workingHoursMode", "SAME_ALL_DAYS"),
+    overnightShift:
+      input.overnightShift !== undefined ? Boolean(input.overnightShift) : Boolean(base.overnightShift),
+    startTime: pick("startTime"),
+    endTime: pick("endTime"),
+    breaks: pick("breaks", []),
+    dayGroups: pick("dayGroups", []),
+    applicability: pick("applicability", []),
+    status: (input.status ?? base.status) === "Published" ? "Published" : "Draft",
+    academicYearId: input.academicYearId ?? base.academicYearId,
+    campusId: pick("campusId", undefined),
+    departmentId: pick("departmentId", undefined),
+  };
 
-  const normalized = stripUndefined({
+  const computed = computeScheduleMetricsAndValidation(merged);
+  const isCustomByDay = computed.workingHoursMode === "CUSTOM_BY_DAY";
+
+  const normalized = {
     scheduleName: merged.scheduleName,
     scheduleType: merged.scheduleType,
     description: merged.description,
@@ -70,16 +65,10 @@ function buildNormalizedScheduleData(input = {}, existing = null) {
       computed.weeklyOffPattern === "SAME_EVERY_WEEK" ? null : merged.specificOffPattern || null,
     workingHoursMode: computed.workingHoursMode,
     overnightShift: merged.overnightShift,
-    startTime:
-      computed.workingHoursMode === "CUSTOM_BY_DAY"
-        ? null
-        : merged.startTime || null,
-    endTime:
-      computed.workingHoursMode === "CUSTOM_BY_DAY"
-        ? null
-        : merged.endTime || null,
-    breaks: computed.workingHoursMode === "CUSTOM_BY_DAY" ? [] : computed.breaks,
-    dayGroups: computed.workingHoursMode === "CUSTOM_BY_DAY" ? computed.dayGroups : [],
+    startTime: isCustomByDay ? null : merged.startTime || null,
+    endTime: isCustomByDay ? null : merged.endTime || null,
+    breaks: isCustomByDay ? [] : computed.breaks,
+    dayGroups: isCustomByDay ? computed.dayGroups : [],
     applicability: Array.isArray(merged.applicability) ? merged.applicability : [],
     shiftDurationMinutes: computed.summaryMetrics.shiftDurationMinutes,
     totalBreakMinutes: computed.summaryMetrics.totalBreakMinutes,
@@ -87,91 +76,55 @@ function buildNormalizedScheduleData(input = {}, existing = null) {
     unpaidBreakMinutes: computed.summaryMetrics.unpaidBreakMinutes,
     netWorkingMinutes: computed.summaryMetrics.netWorkingMinutes,
     payableMinutes: computed.summaryMetrics.payableMinutes,
-    status: merged.status === "Published" ? "Published" : "Draft",
+    status: merged.status,
     academicYearId: merged.academicYearId,
-    campusId: merged.campusId,
-    departmentId: merged.departmentId,
-  });
+  };
+
+  if (merged.campusId !== undefined) normalized.campusId = merged.campusId;
+  if (merged.departmentId !== undefined) normalized.departmentId = merged.departmentId;
 
   return { normalized, computed };
 }
 
 function assertPublishableSchedule(normalized, computed) {
-  if (!normalized.scheduleName || !String(normalized.scheduleName).trim()) {
+  if (!String(normalized.scheduleName || "").trim()) {
     throw createHttpError("Schedule Name is required before publishing", 400);
   }
   if (!normalized.effectiveFrom) {
     throw createHttpError("Applicable From date is required before publishing", 400);
   }
-  if (!Array.isArray(normalized.workingDays) || normalized.workingDays.length === 0) {
+  if (!normalized.workingDays?.length) {
     throw createHttpError("At least one working day must be selected before publishing", 400);
   }
   if (normalized.workingHoursMode === "SAME_ALL_DAYS") {
     if (!normalized.startTime || !normalized.endTime) {
       throw createHttpError("Shift Start Time and Shift End Time are required before publishing", 400);
     }
-  } else {
-    if (!Array.isArray(normalized.dayGroups) || normalized.dayGroups.length === 0) {
-      throw createHttpError("At least one day group must be configured before publishing", 400);
-    }
-    if (!computed.summaryMetrics.allWorkingDaysConfigured) {
-      throw createHttpError(
-        `All working days must be configured before publishing. Unconfigured: ${computed.summaryMetrics.unconfiguredDays.join(", ")}`,
-        400
-      );
-    }
+  } else if (!normalized.dayGroups?.length) {
+    throw createHttpError("At least one day group must be configured before publishing", 400);
+  } else if (!computed.summaryMetrics.allWorkingDaysConfigured) {
+    throw createHttpError(
+      `All working days must be configured before publishing. Unconfigured: ${computed.summaryMetrics.unconfiguredDays.join(", ")}`,
+      400
+    );
   }
-}
-
-function excludeUsersFromApplicability(applicability = [], excludeUserIds = [], roleMembersMap = new Map()) {
-  if (!excludeUserIds.length) return applicability;
-  const excludedSet = new Set(excludeUserIds.map(Number));
-
-  return applicability
-    .map((entry) => {
-      const roleId = Number(entry?.roleId);
-      const selectionMode = String(entry?.selectionMode || "ALL").toUpperCase();
-      if (selectionMode === "ALL") {
-        const allMembers = roleMembersMap.get(roleId) || [];
-        const remainingIds = allMembers
-          .filter((u) => !excludedSet.has(Number(u.userId)))
-          .map((u) => u.userId);
-        return {
-          ...entry,
-          selectionMode: "SPECIFIC",
-          employeeIds: remainingIds,
-        };
-      }
-      const existingIds = Array.isArray(entry.employeeIds) ? entry.employeeIds : [];
-      return {
-        ...entry,
-        employeeIds: existingIds.filter((id) => !excludedSet.has(Number(id))),
-      };
-    })
-    .filter((entry) => entry.selectionMode === "ALL" || (entry.employeeIds && entry.employeeIds.length > 0));
 }
 
 export async function validateScheduleApplicability(payload = {}) {
-  let scheduleRecord = null;
+  let base = {};
   if (payload.scheduleId) {
-    scheduleRecord = await scheduleCreationRepository.getSingleScheduleDetails(payload.scheduleId);
-    if (!scheduleRecord) {
-      throw createHttpError("Schedule not found", 404);
-    }
+    const record = await scheduleCreationRepository.getSingleScheduleDetails(payload.scheduleId);
+    if (!record) throw createHttpError("Schedule not found", 404);
+    base = toPlain(record);
   }
 
-  const base = scheduleRecord?.get ? scheduleRecord.get({ plain: true }) : scheduleRecord || {};
   const applicability = payload.applicability !== undefined ? payload.applicability : base.applicability || [];
   const effectiveFrom = payload.effectiveFrom !== undefined ? payload.effectiveFrom : base.effectiveFrom || null;
   const effectiveTo = payload.effectiveTo !== undefined ? payload.effectiveTo : base.effectiveTo || null;
   const scheduleName = payload.scheduleName || base.scheduleName || "this work schedule";
-  const excludedSet = new Set((payload.excludeUserIds || []).map(Number));
 
-  const targetUsers = (await scheduleCreationRepository.resolveApplicabilityUsers(applicability)).filter(
-    (u) => !excludedSet.has(Number(u.userId))
-  );
-
-  if (targetUsers.length === 0) {
+  const targetUsers = await scheduleCreationRepository.resolveApplicabilityUsers(applicability);
+  if (!targetUsers.length) {
     return {
       totalTargetEmployees: 0,
       blockingCount: 0,
@@ -183,25 +136,18 @@ export async function validateScheduleApplicability(payload = {}) {
     };
   }
 
-  const userIds = targetUsers.map((u) => u.userId);
-  const existingPublished = await scheduleCreationRepository.getPublishedAssignmentsForUsers(userIds, {
-    excludeScheduleId: payload.scheduleId || null,
-  });
+  const existingPublished = await scheduleCreationRepository.getPublishedAssignmentsForUsers(
+    targetUsers.map((u) => u.userId),
+    { excludeScheduleId: payload.scheduleId || null }
+  );
 
   const userOverlaps = new Map();
   for (const row of existingPublished) {
     const sch = row.schedule;
-    if (!sch) continue;
-    if (!dateRangesOverlap(effectiveFrom, effectiveTo, sch.effectiveFrom, sch.effectiveTo)) {
-      continue;
-    }
-    if (!userOverlaps.has(row.userId)) {
-      userOverlaps.set(row.userId, []);
-    }
-    const existingList = userOverlaps.get(row.userId);
-    if (!existingList.some((s) => Number(s.scheduleId) === Number(sch.scheduleId))) {
-      existingList.push(sch);
-    }
+    if (!sch || !dateRangesOverlap(effectiveFrom, effectiveTo, sch.effectiveFrom, sch.effectiveTo)) continue;
+    if (!userOverlaps.has(row.userId)) userOverlaps.set(row.userId, []);
+    const list = userOverlaps.get(row.userId);
+    if (!list.some((s) => Number(s.scheduleId) === Number(sch.scheduleId))) list.push(sch);
   }
 
   const blockingConflicts = [];
@@ -237,122 +183,82 @@ export async function validateScheduleApplicability(payload = {}) {
   };
 }
 
-async function syncPublishedAssignments(scheduleId, validationResult, { createdBy, updatedBy, transaction }) {
-  const reassignedScheduleIds = new Set();
-  const userIdsToReassign = [];
+async function preparePublishValidation(scheduleId, normalized, computed) {
+  assertPublishableSchedule(normalized, computed);
+  const validation = await validateScheduleApplicability({
+    scheduleId,
+    scheduleName: normalized.scheduleName,
+    effectiveFrom: normalized.effectiveFrom,
+    effectiveTo: normalized.effectiveTo,
+    applicability: normalized.applicability,
+  });
 
-  for (const warn of validationResult.reassignmentWarnings) {
-    userIdsToReassign.push(warn.userId);
-    if (warn.currentSchedule?.scheduleId) {
-      reassignedScheduleIds.add(warn.currentSchedule.scheduleId);
-    }
+  if (validation.blockingCount > 0) {
+    throw createHttpError(
+      `${validation.blockingCount} employees have conflicting schedule assignments. Resolve conflicts before publishing.`,
+      409,
+      validation
+    );
+  }
+  return validation;
+}
+
+async function syncPublishedAssignments(scheduleId, validation, { createdBy, updatedBy, transaction }) {
+  const staleScheduleIds = new Set();
+  const userIdsToClear = [];
+
+  for (const warn of validation.reassignmentWarnings) {
+    userIdsToClear.push(warn.userId);
+    if (warn.currentSchedule?.scheduleId) staleScheduleIds.add(warn.currentSchedule.scheduleId);
   }
 
-  for (const conflict of validationResult.blockingConflicts) {
-    userIdsToReassign.push(conflict.userId);
-    for (const s of conflict.conflictingSchedules || []) {
-      reassignedScheduleIds.add(s.scheduleId);
-    }
-  }
-
-  if (userIdsToReassign.length > 0 && reassignedScheduleIds.size > 0) {
+  if (userIdsToClear.length && staleScheduleIds.size) {
     await scheduleCreationRepository.removeUsersFromSchedules(
-      userIdsToReassign,
-      Array.from(reassignedScheduleIds),
+      userIdsToClear,
+      Array.from(staleScheduleIds),
       { transaction }
     );
   }
 
-  const finalUserIds = validationResult.targetUsers.map((u) => u.userId);
-  await scheduleCreationRepository.replaceScheduleAssignments(scheduleId, finalUserIds, {
-    createdBy,
-    updatedBy,
-    transaction,
-  });
+  await scheduleCreationRepository.replaceScheduleAssignments(
+    scheduleId,
+    validation.targetUsers.map((u) => u.userId),
+    { createdBy, updatedBy, transaction }
+  );
 }
 
 export async function addSchedule(scheduleData, createdBy, updatedBy) {
   const { normalized, computed } = buildNormalizedScheduleData(scheduleData);
   const isPublishing = normalized.status === "Published";
-  let validation = null;
+  const validation = isPublishing ? await preparePublishValidation(null, normalized, computed) : null;
+  if (isPublishing) normalized.publishedAt = new Date();
 
-  if (isPublishing) {
-    assertPublishableSchedule(normalized, computed);
-    validation = await validateScheduleApplicability({
-      scheduleName: normalized.scheduleName,
-      effectiveFrom: normalized.effectiveFrom,
-      effectiveTo: normalized.effectiveTo,
-      applicability: normalized.applicability,
-      excludeUserIds: scheduleData.excludeUserIds || [],
-    });
-
-    if (validation.blockingCount > 0 && scheduleData.resolveAction !== "REASSIGN_ALL") {
-      throw createHttpError(
-        `${validation.blockingCount} employees have conflicting schedule assignments. Resolve conflicts before publishing.`,
-        409,
-        validation
-      );
-    }
-    normalized.publishedAt = new Date();
-  }
-
-  const data = {
-    ...normalized,
-    createdBy,
-    updatedBy,
-  };
-
-  const eventName = isPublishing ? AUDIT_EVENTS.SCHEDULE_PUBLISH : AUDIT_EVENTS.SCHEDULE_CREATE;
-  const created = await withAuditEvent(eventName, async ({ transaction }) => {
-    const row = await scheduleCreationRepository.addSchedule(data, { transaction });
-    if (isPublishing && validation) {
-      await syncPublishedAssignments(row.scheduleId, validation, {
-        createdBy,
-        updatedBy,
-        transaction,
-      });
+  const event = isPublishing ? AUDIT_EVENTS.SCHEDULE_PUBLISH : AUDIT_EVENTS.SCHEDULE_CREATE;
+  const created = await withAuditEvent(event, async ({ transaction }) => {
+    const row = await scheduleCreationRepository.addSchedule(
+      { ...normalized, createdBy, updatedBy },
+      { transaction }
+    );
+    if (isPublishing) {
+      await syncPublishedAssignments(row.scheduleId, validation, { createdBy, updatedBy, transaction });
     }
     return row;
   });
 
   return formatScheduleResponse(created, {
-    assignedEmployeesCount: isPublishing && validation ? validation.totalTargetEmployees : 0,
+    assignedEmployeesCount: validation ? validation.totalTargetEmployees : 0,
   });
 }
 
-function formatScheduleListRow(row) {
-  const plain = row.get ? row.get({ plain: true }) : row;
-  const assignedCount = Array.isArray(plain.assignedEmployees)
-    ? plain.assignedEmployees.length
-    : 0;
-  const { assignedEmployees, ...rest } = plain;
-  return formatScheduleResponse(rest, { assignedEmployeesCount: assignedCount });
-}
-
 export async function getScheduleDetails(filters = {}) {
-  const result = await scheduleCreationRepository.getScheduleDetails(filters);
-
-  if (Array.isArray(result)) {
-    const data = result.map(formatScheduleListRow);
-    const page = Math.max(1, parseInt(filters.page, 10) || 1);
-    const limit = Math.max(1, parseInt(filters.limit, 10) || 10);
-    return {
-      data,
-      pagination: {
-        total: data.length,
-        page,
-        limit,
-      },
-    };
-  }
-
+  const { data, pagination } = await scheduleCreationRepository.getScheduleDetails(filters);
   return {
-    data: (result.data || []).map(formatScheduleListRow),
-    pagination: result.pagination || {
-      total: result.totalRecords ?? (result.data || []).length,
-      page: result.currentPage ?? (Math.max(1, parseInt(filters.page, 10) || 1)),
-      limit: Math.max(1, parseInt(filters.limit, 10) || 10),
-    },
+    data: data.map((row) => {
+      const plain = toPlain(row);
+      const { assignedEmployees = [], ...rest } = plain;
+      return formatScheduleResponse(rest, { assignedEmployeesCount: assignedEmployees.length });
+    }),
+    pagination,
   };
 }
 
@@ -360,25 +266,13 @@ export async function getSingleScheduleDetails(scheduleId) {
   const row = await scheduleCreationRepository.getSingleScheduleDetails(scheduleId);
   if (!row) return null;
 
-  const plain = row.get ? row.get({ plain: true }) : row;
-  const assignedCount = Array.isArray(plain.assignedEmployees)
-    ? plain.assignedEmployees.length
-    : 0;
-  const { assignedEmployees, ...rest } = plain;
-
-  let assignmentValidation = null;
-  if (Array.isArray(rest.applicability) && rest.applicability.length > 0) {
-    assignmentValidation = await validateScheduleApplicability({
-      scheduleId: rest.scheduleId,
-      scheduleName: rest.scheduleName,
-      effectiveFrom: rest.effectiveFrom,
-      effectiveTo: rest.effectiveTo,
-      applicability: rest.applicability,
-    });
-  }
+  const { assignedEmployees = [], ...rest } = toPlain(row);
+  const assignmentValidation = rest.applicability?.length
+    ? await validateScheduleApplicability(rest)
+    : null;
 
   return formatScheduleResponse(rest, {
-    assignedEmployeesCount: assignedCount,
+    assignedEmployeesCount: assignedEmployees.length,
     assignmentValidation,
   });
 }
@@ -391,43 +285,20 @@ export async function deleteSchedule(scheduleId) {
 
 export async function updateSchedule(scheduleId, scheduleData, updatedBy) {
   const existing = await scheduleCreationRepository.getSingleScheduleDetails(scheduleId);
-  if (!existing) {
-    throw createHttpError("Schedule not found", 404);
-  }
+  if (!existing) throw createHttpError("Schedule not found", 404);
 
   const { normalized, computed } = buildNormalizedScheduleData(scheduleData, existing);
   const isPublishing = normalized.status === "Published";
-  let validation = null;
-
-  if (isPublishing) {
-    assertPublishableSchedule(normalized, computed);
-    validation = await validateScheduleApplicability({
-      scheduleId,
-      scheduleName: normalized.scheduleName,
-      effectiveFrom: normalized.effectiveFrom,
-      effectiveTo: normalized.effectiveTo,
-      applicability: normalized.applicability,
-      excludeUserIds: scheduleData.excludeUserIds || [],
-    });
-
-    if (validation.blockingCount > 0 && scheduleData.resolveAction !== "REASSIGN_ALL") {
-      throw createHttpError(
-        `${validation.blockingCount} employees have conflicting schedule assignments. Resolve conflicts before publishing.`,
-        409,
-        validation
-      );
-    }
-
-    if (!existing.publishedAt) {
-      normalized.publishedAt = new Date();
-    }
-  }
-
-  normalized.updatedBy = updatedBy;
+  const validation = isPublishing ? await preparePublishValidation(scheduleId, normalized, computed) : null;
+  if (isPublishing && !existing.publishedAt) normalized.publishedAt = new Date();
 
   const updated = await withAuditEvent(AUDIT_EVENTS.SCHEDULE_UPDATE, async ({ transaction }) => {
-    const row = await scheduleCreationRepository.updateSchedule(scheduleId, normalized, { transaction });
-    if (isPublishing && validation) {
+    const row = await scheduleCreationRepository.updateSchedule(
+      scheduleId,
+      { ...normalized, updatedBy },
+      { transaction }
+    );
+    if (isPublishing) {
       await syncPublishedAssignments(scheduleId, validation, {
         createdBy: existing.createdBy || updatedBy,
         updatedBy,
@@ -438,61 +309,26 @@ export async function updateSchedule(scheduleId, scheduleData, updatedBy) {
   });
 
   return formatScheduleResponse(updated, {
-    assignedEmployeesCount: isPublishing && validation ? validation.totalTargetEmployees : undefined,
+    assignedEmployeesCount: validation ? validation.totalTargetEmployees : undefined,
   });
 }
 
 export async function publishSchedule(scheduleId, payload = {}, updatedBy) {
   const existing = await scheduleCreationRepository.getSingleScheduleDetails(scheduleId);
-  if (!existing) {
-    throw createHttpError("Schedule not found", 404);
-  }
+  if (!existing) throw createHttpError("Schedule not found", 404);
 
   const { normalized, computed } = buildNormalizedScheduleData(
     { ...payload, status: "Published" },
     existing
   );
-  assertPublishableSchedule(normalized, computed);
-
-  let finalApplicability = normalized.applicability;
-  const excludeUserIds = Array.isArray(payload.excludeUserIds) ? payload.excludeUserIds : [];
-  if (excludeUserIds.length > 0) {
-    const roleMembersMap = new Map();
-    for (const entry of finalApplicability) {
-      if (String(entry?.selectionMode || "ALL").toUpperCase() === "ALL") {
-        const members = await scheduleCreationRepository.getCategoryMembers(entry.roleId, { limit: 10000 });
-        roleMembersMap.set(Number(entry.roleId), members.employees || []);
-      }
-    }
-    finalApplicability = excludeUsersFromApplicability(finalApplicability, excludeUserIds, roleMembersMap);
-  }
-
-  const validation = await validateScheduleApplicability({
-    scheduleId,
-    scheduleName: normalized.scheduleName,
-    effectiveFrom: normalized.effectiveFrom,
-    effectiveTo: normalized.effectiveTo,
-    applicability: finalApplicability,
-  });
-
-  if (validation.blockingCount > 0 && payload.resolveAction !== "REASSIGN_ALL") {
-    throw createHttpError(
-      `${validation.blockingCount} employees have conflicting schedule assignments. Resolve conflicts before publishing.`,
-      409,
-      validation
-    );
-  }
-
-  const updatePayload = {
-    ...normalized,
-    applicability: finalApplicability,
-    status: "Published",
-    publishedAt: existing.publishedAt || new Date(),
-    updatedBy,
-  };
+  const validation = await preparePublishValidation(scheduleId, normalized, computed);
 
   const published = await withAuditEvent(AUDIT_EVENTS.SCHEDULE_PUBLISH, async ({ transaction }) => {
-    const row = await scheduleCreationRepository.updateSchedule(scheduleId, updatePayload, { transaction });
+    const row = await scheduleCreationRepository.updateSchedule(
+      scheduleId,
+      { ...normalized, status: "Published", publishedAt: existing.publishedAt || new Date(), updatedBy },
+      { transaction }
+    );
     await syncPublishedAssignments(scheduleId, validation, {
       createdBy: existing.createdBy || updatedBy,
       updatedBy,
@@ -509,26 +345,30 @@ export async function publishSchedule(scheduleId, payload = {}, updatedBy) {
 
 export async function resolveScheduleConflicts(scheduleId, payload = {}, updatedBy) {
   const existing = await scheduleCreationRepository.getSingleScheduleDetails(scheduleId);
-  if (!existing) {
-    throw createHttpError("Schedule not found", 404);
-  }
+  if (!existing) throw createHttpError("Schedule not found", 404);
 
-  const action = String(payload.action || "EXCLUDE_FROM_SCHEDULE").toUpperCase();
-  const userIds = Array.isArray(payload.userIds) ? payload.userIds.map(Number).filter(Boolean) : [];
-  if (userIds.length === 0) {
-    throw createHttpError("userIds array is required to resolve conflicts", 400);
-  }
+  const action = String(payload.action || "").toUpperCase();
+  const userIds = (payload.userIds || []).map(Number).filter(Boolean);
+  if (!userIds.length) throw createHttpError("userIds array is required to resolve conflicts", 400);
 
   if (action === "EXCLUDE_FROM_SCHEDULE") {
+    const excludedSet = new Set(userIds);
     const applicability = Array.isArray(existing.applicability) ? existing.applicability : [];
-    const roleMembersMap = new Map();
+    const updatedApplicability = [];
+
     for (const entry of applicability) {
-      if (String(entry?.selectionMode || "ALL").toUpperCase() === "ALL") {
-        const members = await scheduleCreationRepository.getCategoryMembers(entry.roleId, { limit: 10000 });
-        roleMembersMap.set(Number(entry.roleId), members.employees || []);
+      const mode = String(entry?.selectionMode || "ALL").toUpperCase();
+      let ids = Array.isArray(entry.employeeIds) ? entry.employeeIds : [];
+      if (mode === "ALL") {
+        const { employees } = await scheduleCreationRepository.getCategoryMembers(entry.roleId, { limit: 10000 });
+        ids = employees.map((e) => e.userId);
+      }
+      const remaining = ids.filter((id) => !excludedSet.has(Number(id)));
+      if (remaining.length) {
+        updatedApplicability.push({ ...entry, selectionMode: "SPECIFIC", employeeIds: remaining });
       }
     }
-    const updatedApplicability = excludeUsersFromApplicability(applicability, userIds, roleMembersMap);
+
     await withAuditEvent(AUDIT_EVENTS.SCHEDULE_UPDATE, async ({ transaction }) => {
       await scheduleCreationRepository.updateSchedule(
         scheduleId,
@@ -537,11 +377,11 @@ export async function resolveScheduleConflicts(scheduleId, payload = {}, updated
       );
     });
   } else if (action === "REMOVE_CONFLICTING_ASSIGNMENTS") {
-    const publishedAssignments = await scheduleCreationRepository.getPublishedAssignmentsForUsers(userIds, {
+    const assignments = await scheduleCreationRepository.getPublishedAssignmentsForUsers(userIds, {
       excludeScheduleId: scheduleId,
     });
-    const otherScheduleIds = Array.from(new Set(publishedAssignments.map((a) => a.scheduleId)));
-    if (otherScheduleIds.length > 0) {
+    const otherScheduleIds = Array.from(new Set(assignments.map((a) => a.scheduleId)));
+    if (otherScheduleIds.length) {
       await withAuditEvent(AUDIT_EVENTS.SCHEDULE_UPDATE, async ({ transaction }) => {
         await scheduleCreationRepository.removeUsersFromSchedules(userIds, otherScheduleIds, { transaction });
       });
@@ -553,8 +393,8 @@ export async function resolveScheduleConflicts(scheduleId, payload = {}, updated
   return await validateScheduleApplicability({ scheduleId });
 }
 
-export async function getEmployeeCategories(filters = {}) {
-  return await scheduleCreationRepository.getEmployeeCategories(filters);
+export async function getEmployeeCategories() {
+  return await scheduleCreationRepository.getEmployeeCategories();
 }
 
 export async function getCategoryMembers(roleId, filters = {}) {
@@ -563,26 +403,6 @@ export async function getCategoryMembers(roleId, filters = {}) {
 
 // ─── Legacy / Teacher Attendance Services (Preserved) ────────────────────────
 
-export async function assignTeacher(scheduleId, userId, createdBy, updatedBy) {
-  const schedule = await scheduleCreationRepository.getScheduleInScope(scheduleId);
-  if (!schedule) {
-    throw new Error("Schedule not found for this university and institute");
-  }
-
-  const existingAssignment = await scheduleCreationRepository.getAssignmentByScheduleAndEmployee(
-    scheduleId,
-    userId
-  );
-  if (existingAssignment) {
-    throw new Error("This teacher is already assigned to this exam schedule");
-  }
-
-  const data = { scheduleId, userId, createdBy, updatedBy };
-  return await withAuditEvent(AUDIT_EVENTS.SCHEDULE_TEACHER_ASSIGN, async ({ transaction }) => {
-    return await scheduleCreationRepository.assignTeacher(data, { transaction });
-  });
-}
-
 export async function getAssignTeacher() {
   return await scheduleCreationRepository.getAssignTeacher();
 }
@@ -590,15 +410,10 @@ export async function getAssignTeacher() {
 export async function attendence(data, createdBy, updatedBy) {
   data.createdBy = createdBy;
   data.updatedBy = updatedBy;
-
   data.date = moment().format("YYYY-MM-DD");
 
-  if (data.checkIn) {
-    data.checkIn = moment(data.checkIn, "HH:mm:ss").format("HH:mm:ss");
-  }
-  if (data.checkOut) {
-    data.checkOut = moment(data.checkOut, "HH:mm:ss").format("HH:mm:ss");
-  }
+  if (data.checkIn) data.checkIn = moment(data.checkIn, "HH:mm:ss").format("HH:mm:ss");
+  if (data.checkOut) data.checkOut = moment(data.checkOut, "HH:mm:ss").format("HH:mm:ss");
 
   return await withAuditEvent(AUDIT_EVENTS.SCHEDULE_ATTENDANCE_MARK, async ({ transaction }) => {
     return await scheduleCreationRepository.attendence(data, { transaction });
@@ -608,9 +423,7 @@ export async function attendence(data, createdBy, updatedBy) {
 export async function updateAttendence(teacherAttendenceId, data, updatedBy) {
   data.updatedBy = updatedBy;
   return await withAuditEvent(AUDIT_EVENTS.SCHEDULE_ATTENDANCE_UPDATE, async ({ transaction }) => {
-    return await scheduleCreationRepository.updateAttendence(teacherAttendenceId, data, {
-      transaction,
-    });
+    return await scheduleCreationRepository.updateAttendence(teacherAttendenceId, data, { transaction });
   });
 }
 

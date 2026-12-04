@@ -228,51 +228,10 @@ export async function getCategoryMembers(req, res) {
 
 // ─── Legacy / Teacher Attendance Handlers (Preserved) ────────────────────────
 
-export async function assignTeacher(req, res) {
-  try {
-    const createdBy = req.user.userId;
-    const updatedBy = req.user.userId;
-    const { scheduleId, userId } = req.body;
-    if (!(scheduleId && userId)) {
-      return res.status(400).send("scheduleId and userId is required");
-    }
-    const assigned = await scheduleCreation.assignTeacher(
-      scheduleId,
-      userId,
-      createdBy,
-      updatedBy
-    );
-    return SuccessResponse(res, 200, "Schedule teacher assigned successfully", assigned);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-}
-
 export async function getAssignTeacher(req, res) {
   try {
     const schedule = await scheduleCreation.getAssignTeacher();
     return SuccessResponse(res, 200, "Assigned teachers fetched successfully", schedule);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
-  }
-}
-
-export async function getMyAssignTeacher(req, res) {
-  try {
-    const userId = req.user.userId;
-    const assignments = await scheduleCreation.getAssignTeacher();
-    const myAssignments = [];
-
-    for (const item of assignments) {
-      const row = item.get ? item.get({ plain: true }) : item;
-      const employeeUserId = row.employeeSchedule ? row.employeeSchedule.userId : null;
-
-      if (Number(row.userId) === Number(userId) || Number(employeeUserId) === Number(userId)) {
-        myAssignments.push(item);
-      }
-    }
-
-    return SuccessResponse(res, 200, "Assigned schedules fetched successfully", myAssignments);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

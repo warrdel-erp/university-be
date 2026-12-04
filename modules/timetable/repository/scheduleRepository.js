@@ -3,109 +3,79 @@ import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { requestContext } from "../../../utility/requestContext.js";
 
-function getTenantContext(overrides = {}) {
-  const ctx = requestContext.getStore() || {};
+const AUDIT_EXCLUDED_ATTRS = ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"];
+const EXCLUDED_ROLE_CODES = new Set(["SYS_STUDENT", "STUDENT", "PARENT"]);
+
+export async function addSchedule(scheduleData, options = {}) {
+  return await scoped(model.scheduleModel).create(scheduleData, options);
+}
+
+export async function getScheduleDetails({ status, scheduleType, search, page, limit } = {}) {
+  const where = {};
+  if (status) where.status = status;
+  if (scheduleType) where.scheduleType = scheduleType;
+  if (search && String(search).trim()) {
+    const term = `%${String(search).trim()}%`;
+    where[Op.or] = [{ scheduleName: { [Op.like]: term } }, { description: { [Op.like]: term } }];
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const pageSize = Math.max(1, parseInt(limit, 10) || 10);
+
+  const result = await scoped(model.scheduleModel).findAndCountAll({
+    where,
+    attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+    include: [
+      {
+        model: model.scheduleAssignModel,
+        as: "assignedEmployees",
+        required: false,
+        attributes: ["scheduleAssignId", "userId"],
+      },
+    ],
+    order: [["scheduleId", "DESC"]],
+    limit: pageSize,
+    offset: (pageNum - 1) * pageSize,
+    distinct: true,
+  });
+
   return {
-    universityId: overrides.universityId ?? ctx.universityId ?? null,
-    instituteId: overrides.instituteId ?? ctx.instituteId ?? null,
-    academicYearId: overrides.academicYearId ?? ctx.academicYearId ?? null,
+    data: result.rows,
+    pagination: { total: result.count, page: pageNum, limit: pageSize },
   };
 }
 
-export async function getScheduleInScope(scheduleId) {
+export async function getSingleScheduleDetails(scheduleId) {
   return await scoped(model.scheduleModel).findOne({
     where: { scheduleId },
-    attributes: ["scheduleId"],
+    attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+    include: [
+      {
+        model: model.scheduleAssignModel,
+        as: "assignedEmployees",
+        required: false,
+        attributes: ["scheduleAssignId", "userId"],
+      },
+    ],
   });
 }
 
-export async function addSchedule(scheduleData, options = {}) {
-  try {
-    return await scoped(model.scheduleModel).create(scheduleData, options);
-  } catch (error) {
-    console.error("Error in add Schedule :", error);
-    throw error;
-  }
-}
+export async function updateSchedule(scheduleId, scheduleData, options = {}) {
+  await scoped(model.scheduleModel).update(scheduleData, {
+    where: { scheduleId },
+    transaction: options.transaction,
+    individualHooks: true,
+  });
 
-export async function getScheduleDetails(filters = {}) {
-  try {
-    const where = {};
-    if (filters.status) {
-      where.status = filters.status;
-    }
-    if (filters.scheduleType) {
-      where.scheduleType = filters.scheduleType;
-    }
-    if (filters.search && String(filters.search).trim()) {
-      const term = `%${String(filters.search).trim()}%`;
-      where[Op.or] = [
-        { scheduleName: { [Op.like]: term } },
-        { description: { [Op.like]: term } },
-      ];
-    }
-
-    const queryOptions = {
-      where,
-      attributes: {
-        exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-      },
-      include: [
-        {
-          model: model.scheduleAssignModel,
-          as: "assignedEmployees",
-          required: false,
-          attributes: ["scheduleAssignId", "userId"],
-        },
-      ],
-      order: [["scheduleId", "DESC"]],
-    };
-
-    const page = Math.max(1, parseInt(filters.page, 10) || 1);
-    const limit = Math.max(1, parseInt(filters.limit, 10) || 10);
-    queryOptions.limit = limit;
-    queryOptions.offset = (page - 1) * limit;
-    queryOptions.distinct = true;
-
-    const result = await scoped(model.scheduleModel).findAndCountAll(queryOptions);
-    return {
-      data: result.rows,
-      pagination: {
-        total: result.count,
-        page,
-        limit,
-      },
-    };
-  } catch (error) {
-    console.error("Error fetching Schedule with details:", error);
-    throw error;
-  }
-}
-
-export async function getSingleScheduleDetails(scheduleId) {
-  try {
-    return await scoped(model.scheduleModel).findOne({
-      where: { scheduleId },
-      attributes: {
-        exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-      },
-      include: [
-        {
-          model: model.scheduleAssignModel,
-          as: "assignedEmployees",
-          required: false,
-          attributes: ["scheduleAssignId", "userId"],
-        },
-      ],
-    });
-  } catch (error) {
-    console.error("Error fetching Schedule details:", error);
-    throw error;
-  }
+  return await scoped(model.scheduleModel).findOne({
+    where: { scheduleId },
+    attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+    transaction: options.transaction,
+  });
 }
 
 export async function deleteSchedule(scheduleId, options = {}) {
-  await model.scheduleAssignModel.destroy({
+  await scoped(model.scheduleAssignModel).destroy({
     where: { scheduleId },
     transaction: options.transaction,
     individualHooks: true,
@@ -119,42 +89,19 @@ export async function deleteSchedule(scheduleId, options = {}) {
   return deleted > 0;
 }
 
-export async function updateSchedule(scheduleId, scheduleData, options = {}) {
-  try {
-    await scoped(model.scheduleModel).update(scheduleData, {
-      where: { scheduleId },
-      transaction: options.transaction,
-      individualHooks: true,
-    });
-    return await scoped(model.scheduleModel).findOne({
-      where: { scheduleId },
-      attributes: {
-        exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-      },
-      transaction: options.transaction,
-    });
-  } catch (error) {
-    console.error(`Error updating Schedule ${scheduleId}:`, error);
-    throw error;
-  }
-}
-
 /**
- * Fetches users belonging to any of the given roleIds via pure Sequelize ORM
- * (`scoped(model.userModel)` + `Op.or`), checking `defaultRoleId`, `employee.roleId`,
- * and `user_role_permission_scope.roleId` within university/institute scope.
+ * Fetches distinct users belonging to `roleIds` within current university/institute scope
+ * via pure Sequelize ORM (`scoped(model.userModel)` + `Op.or`).
  */
-async function findUsersByRoleIds(roleIds = [], { search = "", ...tenantOverrides } = {}) {
+async function findUsersByRoleIds(roleIds, { search = "" } = {}) {
   const cleanRoleIds = Array.from(new Set(roleIds.map(Number).filter(Boolean)));
-  if (cleanRoleIds.length === 0) {
-    return { users: [], roleToUserIds: new Map() };
-  }
+  if (!cleanRoleIds.length) return { users: [], roleToUserIds: new Map() };
 
-  const { universityId, instituteId } = getTenantContext(tenantOverrides);
+  const store = requestContext.getStore() || {};
   const roleIdSet = new Set(cleanRoleIds);
 
   const [rolePerms, empRoles] = await Promise.all([
-    model.userRolePermissionModel.findAll({
+    scoped(model.userRolePermissionModel).findAll({
       where: { roleId: { [Op.in]: cleanRoleIds } },
       attributes: ["userId", "roleId"],
       raw: true,
@@ -166,59 +113,52 @@ async function findUsersByRoleIds(roleIds = [], { search = "", ...tenantOverride
     }),
   ]);
 
-  const roleToMatchedIds = new Map();
-  const matchedUserIdSet = new Set();
-
+  const matchedRolesByUser = new Map();
   for (const row of [...rolePerms, ...empRoles]) {
     const uid = Number(row.userId);
     const rid = Number(row.roleId);
     if (!uid || !rid) continue;
-    matchedUserIdSet.add(uid);
-    if (!roleToMatchedIds.has(uid)) {
-      roleToMatchedIds.set(uid, new Set());
-    }
-    roleToMatchedIds.get(uid).add(rid);
+    if (!matchedRolesByUser.has(uid)) matchedRolesByUser.set(uid, new Set());
+    matchedRolesByUser.get(uid).add(rid);
   }
 
-  const roleFilterOr = [{ defaultRoleId: { [Op.in]: cleanRoleIds } }];
-  if (matchedUserIdSet.size > 0) {
-    roleFilterOr.push({ userId: { [Op.in]: Array.from(matchedUserIdSet) } });
-  }
+  const matchedUserIds = Array.from(matchedRolesByUser.keys());
+  const roleOr = [{ defaultRoleId: { [Op.in]: cleanRoleIds } }];
+  if (matchedUserIds.length) roleOr.push({ userId: { [Op.in]: matchedUserIds } });
 
-  const andConditions = [{ [Op.or]: roleFilterOr }];
+  const andConditions = [{ [Op.or]: roleOr }];
 
-  if (universityId) {
+  if (store.universityId) {
     andConditions.push({
       [Op.or]: [
-        { "$employee.university_id$": universityId },
-        { "$employee.employee_id$": null, universityId },
+        { "$employee.university_id$": store.universityId },
+        { "$employee.employee_id$": null, universityId: store.universityId },
+      ],
+    });
+  }
+  if (store.instituteId) {
+    andConditions.push({
+      [Op.or]: [
+        { "$employee.institute_id$": store.instituteId },
+        { "$employee.employee_id$": null, defaultInstituteId: store.instituteId },
       ],
     });
   }
 
-  if (instituteId) {
+  const term = String(search || "").trim();
+  if (term) {
+    const like = `%${term}%`;
     andConditions.push({
       [Op.or]: [
-        { "$employee.institute_id$": instituteId },
-        { "$employee.employee_id$": null, defaultInstituteId: instituteId },
+        { userName: { [Op.like]: like } },
+        { email: { [Op.like]: like } },
+        { "$employee.employee_name$": { [Op.like]: like } },
+        { "$employee.employee_Code$": { [Op.like]: like } },
       ],
     });
   }
 
-  const searchTrimmed = String(search || "").trim();
-  if (searchTrimmed) {
-    const term = `%${searchTrimmed}%`;
-    andConditions.push({
-      [Op.or]: [
-        { userName: { [Op.like]: term } },
-        { email: { [Op.like]: term } },
-        { "$employee.employee_name$": { [Op.like]: term } },
-        { "$employee.employee_Code$": { [Op.like]: term } },
-      ],
-    });
-  }
-
-  const users = await scoped(model.userModel).findAll({
+  const rows = await scoped(model.userModel).findAll({
     where: { [Op.and]: andConditions },
     attributes: ["userId", "userName", "email", "status", "defaultRoleId"],
     include: [
@@ -226,88 +166,57 @@ async function findUsersByRoleIds(roleIds = [], { search = "", ...tenantOverride
         model: model.employeeModel,
         as: "employee",
         required: false,
-        attributes: [
-          "employeeId",
-          "employeeCode",
-          "employeeName",
-          "roleId",
-          "departmentId",
-          "employmentType",
-        ],
+        attributes: ["employeeId", "employeeCode", "employeeName", "roleId", "departmentId", "employmentType"],
       },
     ],
     order: [["userName", "ASC"]],
   });
 
-  const roleToUserIds = new Map();
-  for (const rid of cleanRoleIds) {
-    roleToUserIds.set(rid, new Set());
-  }
-
-  const formattedUsers = users.map((u) => {
+  const roleToUserIds = new Map(cleanRoleIds.map((rid) => [rid, new Set()]));
+  const users = rows.map((u) => {
     const plain = u.get ? u.get({ plain: true }) : u;
     const emp = plain.employee || null;
     const uid = Number(plain.userId);
-    const matchedRoles = new Set(roleToMatchedIds.get(uid) || []);
+    const matched = new Set(matchedRolesByUser.get(uid) || []);
 
-    if (plain.defaultRoleId && roleIdSet.has(Number(plain.defaultRoleId))) {
-      matchedRoles.add(Number(plain.defaultRoleId));
-    }
-    if (emp?.roleId && roleIdSet.has(Number(emp.roleId))) {
-      matchedRoles.add(Number(emp.roleId));
-    }
+    if (roleIdSet.has(Number(plain.defaultRoleId))) matched.add(Number(plain.defaultRoleId));
+    if (roleIdSet.has(Number(emp?.roleId))) matched.add(Number(emp.roleId));
 
-    for (const rid of matchedRoles) {
-      roleToUserIds.get(rid)?.add(uid);
-    }
+    for (const rid of matched) roleToUserIds.get(rid)?.add(uid);
 
     return {
       userId: plain.userId,
       userName: plain.userName,
       email: plain.email,
-      userStatus: plain.status,
+      status: plain.status || "active",
       employeeId: emp?.employeeId || null,
-      employeeCode: emp?.employeeCode || null,
-      employeeName: emp?.employeeName || null,
+      employeeCode: emp?.employeeCode || `EMP-${String(plain.userId).padStart(4, "0")}`,
+      name: emp?.employeeName || plain.userName || "Unnamed Employee",
       departmentId: emp?.departmentId || null,
       employmentType: emp?.employmentType || null,
-      matchedRoleIds: Array.from(matchedRoles),
+      matchedRoleIds: Array.from(matched),
     };
   });
 
-  formattedUsers.sort((a, b) =>
-    String(a.employeeName || a.userName || "").localeCompare(
-      String(b.employeeName || b.userName || "")
-    )
-  );
-
-  return { users: formattedUsers, roleToUserIds };
+  users.sort((a, b) => a.name.localeCompare(b.name));
+  return { users, roleToUserIds };
 }
 
-export async function getEmployeeCategories(filters = {}) {
-  const { universityId, instituteId } = getTenantContext(filters);
-
+export async function getEmployeeCategories() {
   const rawRoles = await scoped(model.roleModel).findAll({
-    where: universityId ? { universityId } : {},
     attributes: ["roleId", "role", "code", "scope"],
     order: [["role", "ASC"]],
   });
 
   const roles = rawRoles.filter((r) => {
-    const roleName = String(r.role || "").toLowerCase();
+    const name = String(r.role || "").toLowerCase();
     const code = String(r.code || "").toUpperCase();
-    if (code === "SYS_STUDENT" || code === "STUDENT" || code === "PARENT") return false;
-    if (roleName.includes("student") || roleName.includes("studnet") || roleName.includes("parent")) {
-      return false;
-    }
-    return true;
+    return !EXCLUDED_ROLE_CODES.has(code) && !name.includes("student") && !name.includes("parent");
   });
 
-  if (roles.length === 0) return [];
+  if (!roles.length) return [];
 
-  const roleIds = roles.map((r) => r.roleId);
-  const { roleToUserIds } = await findUsersByRoleIds(roleIds, { universityId, instituteId });
-
+  const { roleToUserIds } = await findUsersByRoleIds(roles.map((r) => r.roleId));
   return roles.map((r) => ({
     roleId: r.roleId,
     roleName: r.role,
@@ -317,22 +226,16 @@ export async function getEmployeeCategories(filters = {}) {
   }));
 }
 
-export async function getCategoryMembers(
-  roleId,
-  { search = "", page = 1, limit = 50, scheduleId = null, ...tenantOverrides } = {}
-) {
+export async function getCategoryMembers(roleId, { search = "", page = 1, limit = 50, scheduleId = null } = {}) {
   const numericRoleId = Number(roleId);
-  const { users } = await findUsersByRoleIds([numericRoleId], { search, ...tenantOverrides });
+  const { users } = await findUsersByRoleIds([numericRoleId], { search });
+  const userIds = users.map((u) => u.userId);
 
-  const userIds = users.map((u) => u.userId).filter(Boolean);
   const assignmentMap = new Map();
-
-  if (userIds.length > 0) {
-    const publishedAssignments = await getPublishedAssignmentsForUsers(userIds, tenantOverrides);
-    for (const row of publishedAssignments) {
-      if (!assignmentMap.has(row.userId)) {
-        assignmentMap.set(row.userId, []);
-      }
+  if (userIds.length) {
+    const published = await getPublishedAssignmentsForUsers(userIds);
+    for (const row of published) {
+      if (!assignmentMap.has(row.userId)) assignmentMap.set(row.userId, []);
       assignmentMap.get(row.userId).push(row.schedule);
     }
   }
@@ -340,18 +243,11 @@ export async function getCategoryMembers(
   let selectedIds = new Set();
   if (scheduleId) {
     const schedule = await getSingleScheduleDetails(scheduleId);
-    if (schedule && Array.isArray(schedule.applicability)) {
-      const cat = schedule.applicability.find((c) => Number(c.roleId) === numericRoleId);
-      if (cat?.selectionMode === "ALL") {
-        selectedIds = new Set(userIds.map(Number));
-      } else if (Array.isArray(cat?.employeeIds)) {
-        const picked = new Set(cat.employeeIds.map(Number));
-        for (const u of users) {
-          if (picked.has(Number(u.userId)) || (u.employeeId && picked.has(Number(u.employeeId)))) {
-            selectedIds.add(Number(u.userId));
-          }
-        }
-      }
+    const cat = schedule?.applicability?.find((c) => Number(c.roleId) === numericRoleId);
+    if (cat?.selectionMode === "ALL") {
+      selectedIds = new Set(userIds.map(Number));
+    } else if (Array.isArray(cat?.employeeIds)) {
+      selectedIds = new Set(cat.employeeIds.map(Number));
     }
   }
 
@@ -359,17 +255,10 @@ export async function getCategoryMembers(
   const pageSize = Math.max(1, parseInt(limit, 10) || 50);
   const start = (pageNum - 1) * pageSize;
 
-  const formatted = users.slice(start, start + pageSize).map((u) => {
+  const employees = users.slice(start, start + pageSize).map(({ matchedRoleIds, userName, ...u }) => {
     const schedules = assignmentMap.get(u.userId) || [];
     return {
-      userId: u.userId,
-      employeeId: u.employeeId || null,
-      employeeCode: u.employeeCode || `EMP-${String(u.userId).padStart(4, "0")}`,
-      name: u.employeeName || u.userName || "Unnamed Employee",
-      email: u.email,
-      status: u.userStatus || "active",
-      departmentId: u.departmentId || null,
-      employmentType: u.employmentType || null,
+      ...u,
       currentSchedules: schedules,
       currentSchedule: schedules[0] || null,
       isSelected: selectedIds.has(Number(u.userId)),
@@ -382,19 +271,17 @@ export async function getCategoryMembers(
     page: pageNum,
     limit: pageSize,
     totalPages: Math.ceil(users.length / pageSize) || 1,
-    employees: formatted,
+    employees,
   };
 }
 
-export async function resolveApplicabilityUsers(applicability = [], tenantOverrides = {}) {
-  if (!Array.isArray(applicability) || applicability.length === 0) {
-    return [];
-  }
+export async function resolveApplicabilityUsers(applicability = []) {
+  if (!Array.isArray(applicability) || !applicability.length) return [];
 
   const roleIds = applicability.map((e) => Number(e?.roleId)).filter(Boolean);
-  if (roleIds.length === 0) return [];
+  if (!roleIds.length) return [];
 
-  const { users } = await findUsersByRoleIds(roleIds, tenantOverrides);
+  const { users } = await findUsersByRoleIds(roleIds);
   const usersByRole = new Map();
   for (const u of users) {
     for (const rid of u.matchedRoleIds) {
@@ -403,73 +290,42 @@ export async function resolveApplicabilityUsers(applicability = [], tenantOverri
     }
   }
 
-  const resolvedMap = new Map();
-
+  const resolved = new Map();
   for (const entry of applicability) {
     const roleId = Number(entry?.roleId);
     if (!roleId) continue;
 
     const selectionMode = String(entry?.selectionMode || "ALL").toUpperCase();
-    const explicitIds = Array.isArray(entry?.employeeIds)
-      ? entry.employeeIds.map(Number).filter(Boolean)
-      : [];
+    const picked = new Set((entry?.employeeIds || []).map(Number).filter(Boolean));
+    if (selectionMode === "SPECIFIC" && !picked.size) continue;
 
-    if (selectionMode === "SPECIFIC" && explicitIds.length === 0) {
-      continue;
-    }
-
-    const explicitSet = new Set(explicitIds);
-    const candidates = usersByRole.get(roleId) || [];
-
-    for (const row of candidates) {
-      if (selectionMode === "SPECIFIC") {
-        const matchesUser = explicitSet.has(Number(row.userId));
-        const matchesEmp = row.employeeId && explicitSet.has(Number(row.employeeId));
-        if (!matchesUser && !matchesEmp) continue;
-      }
-
-      if (!resolvedMap.has(row.userId)) {
-        resolvedMap.set(row.userId, {
-          userId: row.userId,
-          employeeId: row.employeeId || null,
-          employeeCode: row.employeeCode || `EMP-${String(row.userId).padStart(4, "0")}`,
-          name: row.employeeName || row.userName || "Unnamed Employee",
-          email: row.email || null,
+    for (const u of usersByRole.get(roleId) || []) {
+      if (selectionMode === "SPECIFIC" && !picked.has(Number(u.userId))) continue;
+      if (!resolved.has(u.userId)) {
+        resolved.set(u.userId, {
+          userId: u.userId,
+          employeeId: u.employeeId,
+          employeeCode: u.employeeCode,
+          name: u.name,
+          email: u.email,
           categories: [],
         });
       }
-
-      resolvedMap.get(row.userId).categories.push({
-        roleId,
-        roleName: entry.roleName || null,
-        selectionMode,
-      });
+      resolved.get(u.userId).categories.push({ roleId, roleName: entry.roleName || null, selectionMode });
     }
   }
 
-  return Array.from(resolvedMap.values());
+  return Array.from(resolved.values());
 }
 
-export async function getPublishedAssignmentsForUsers(
-  userIds = [],
-  { excludeScheduleId = null, ...tenantOverrides } = {}
-) {
-  if (!Array.isArray(userIds) || userIds.length === 0) return [];
-  const { universityId, instituteId } = getTenantContext(tenantOverrides);
+export async function getPublishedAssignmentsForUsers(userIds = [], { excludeScheduleId = null } = {}) {
+  if (!userIds.length) return [];
 
-  const scheduleWhere = {
-    status: "Published",
-  };
-  if (universityId) scheduleWhere.universityId = universityId;
-  if (instituteId) scheduleWhere.instituteId = instituteId;
-  if (excludeScheduleId) {
-    scheduleWhere.scheduleId = { [Op.ne]: Number(excludeScheduleId) };
-  }
+  const scheduleWhere = { ...buildScope(model.scheduleModel), status: "Published" };
+  if (excludeScheduleId) scheduleWhere.scheduleId = { [Op.ne]: Number(excludeScheduleId) };
 
-  const assignments = await model.scheduleAssignModel.findAll({
-    where: {
-      userId: { [Op.in]: userIds.map(Number) },
-    },
+  const assignments = await scoped(model.scheduleAssignModel).findAll({
+    where: { userId: { [Op.in]: userIds.map(Number) } },
     attributes: ["scheduleAssignId", "scheduleId", "userId"],
     include: [
       {
@@ -477,70 +333,39 @@ export async function getPublishedAssignmentsForUsers(
         as: "schedule",
         required: true,
         where: scheduleWhere,
-        attributes: [
-          "scheduleId",
-          "scheduleName",
-          "scheduleType",
-          "effectiveFrom",
-          "effectiveTo",
-          "status",
-        ],
+        attributes: ["scheduleId", "scheduleName", "scheduleType", "effectiveFrom", "effectiveTo", "status"],
       },
     ],
   });
 
-  return assignments.map((item) => {
-    const plain = item.get ? item.get({ plain: true }) : item;
-    return {
-      scheduleAssignId: plain.scheduleAssignId,
-      scheduleId: plain.scheduleId,
-      userId: plain.userId,
-      schedule: plain.schedule,
-    };
-  });
+  return assignments.map((item) => (item.get ? item.get({ plain: true }) : item));
 }
 
-export async function replaceScheduleAssignments(
-  scheduleId,
-  userIds = [],
-  { createdBy, updatedBy, transaction } = {}
-) {
-  const existing = await model.scheduleAssignModel.findAll({
-    where: { scheduleId },
-    transaction,
-  });
-
+export async function replaceScheduleAssignments(scheduleId, userIds = [], { createdBy, updatedBy, transaction } = {}) {
+  const existing = await scoped(model.scheduleAssignModel).findAll({ where: { scheduleId }, transaction });
   const targetSet = new Set(userIds.map(Number).filter(Boolean));
-  const existingUserSet = new Set();
+  const kept = new Set();
 
   for (const row of existing) {
     if (!targetSet.has(Number(row.userId))) {
       await row.destroy({ transaction });
     } else {
-      existingUserSet.add(Number(row.userId));
+      kept.add(Number(row.userId));
     }
   }
 
   const toCreate = Array.from(targetSet)
-    .filter((uid) => !existingUserSet.has(uid))
-    .map((userId) => ({
-      scheduleId,
-      userId,
-      createdBy,
-      updatedBy,
-    }));
+    .filter((uid) => !kept.has(uid))
+    .map((userId) => ({ scheduleId, userId, createdBy, updatedBy }));
 
-  if (toCreate.length > 0) {
-    await model.scheduleAssignModel.bulkCreate(toCreate, {
-      transaction,
-      individualHooks: true,
-    });
+  if (toCreate.length) {
+    await scoped(model.scheduleAssignModel).bulkCreate(toCreate, { transaction, individualHooks: true });
   }
 }
 
 export async function removeUsersFromSchedules(userIds = [], scheduleIds = [], options = {}) {
   if (!userIds.length || !scheduleIds.length) return 0;
-  return await model.scheduleAssignModel.destroy({
+  return await scoped(model.scheduleAssignModel).destroy({
     where: {
       userId: { [Op.in]: userIds.map(Number) },
       scheduleId: { [Op.in]: scheduleIds.map(Number) },
@@ -552,155 +377,88 @@ export async function removeUsersFromSchedules(userIds = [], scheduleIds = [], o
 
 // ─── Legacy / Teacher Attendance Methods (Preserved) ─────────────────────────
 
-export async function assignTeacher(data, options = {}) {
-  try {
-    return await model.scheduleAssignModel.create(data, options);
-  } catch (error) {
-    console.error("Error in add assign Teacher :", error);
-    throw error;
-  }
-}
-
-export async function getAssignmentByScheduleAndEmployee(scheduleId, userId) {
-  try {
-    return await model.scheduleAssignModel.findOne({
-      where: { scheduleId, userId },
-    });
-  } catch (error) {
-    console.error("Error fetching assignment by scheduleId and userId:", error);
-    throw error;
-  }
-}
-
 export async function getAssignTeacher() {
-  try {
-    const scheduleWhere = buildScope(model.scheduleModel);
-    const employeeWhere = buildScope(model.employeeModel);
+  const scheduleWhere = buildScope(model.scheduleModel);
+  const employeeWhere = buildScope(model.employeeModel);
 
-    return await model.scheduleAssignModel.findAll({
-      attributes: {
-        exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
+  return await scoped(model.scheduleAssignModel).findAll({
+    attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+    include: [
+      {
+        model: model.scheduleModel,
+        as: "schedule",
+        required: true,
+        where: scheduleWhere,
+        attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
       },
-      include: [
-        {
-          model: model.scheduleModel,
-          as: "schedule",
-          required: true,
-          where: scheduleWhere,
-          attributes: {
-            exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-          },
-        },
-        {
-          model: model.employeeModel,
-          as: "employeeSchedule",
-          required: false,
-          where: employeeWhere,
-          attributes: [
-            "userId",
-            "employeeName",
-            "employeeCode",
-            "departmentId",
-            "employmentType",
-          ],
-        },
-      ],
-    });
-  } catch (error) {
-    console.error("Error fetching assigned teachers:", error);
-    throw error;
-  }
+      {
+        model: model.employeeModel,
+        as: "employeeSchedule",
+        required: false,
+        where: employeeWhere,
+        attributes: ["userId", "employeeName", "employeeCode", "departmentId", "employmentType"],
+      },
+    ],
+  });
 }
 
 export async function attendence(data, options = {}) {
-  try {
-    return await model.teacherAttendeceModel.create(data, options);
-  } catch (error) {
-    console.error("Error in add teacher attendence:", error);
-    throw error;
-  }
+  return await scoped(model.teacherAttendeceModel).create(data, options);
 }
 
 export async function updateAttendence(teacherAttendenceId, data, options = {}) {
-  try {
-    return await model.teacherAttendeceModel.update(data, {
-      where: { teacherAttendenceId },
-      transaction: options.transaction,
-      individualHooks: true,
-    });
-  } catch (error) {
-    console.error(`Error updating teacher attendence ${teacherAttendenceId}:`, error);
-    throw error;
-  }
+  return await scoped(model.teacherAttendeceModel).update(data, {
+    where: { teacherAttendenceId },
+    transaction: options.transaction,
+    individualHooks: true,
+  });
 }
 
 export async function getAllAttendence(page, limit, fromDate, toDate) {
-  try {
-    const whereClause = {};
-    const scheduleWhere = buildScope(model.scheduleModel);
+  const whereClause = {};
+  const scheduleWhere = buildScope(model.scheduleModel);
 
-    if (fromDate && toDate) {
-      whereClause.date = { [Op.between]: [fromDate, toDate] };
-    } else if (fromDate) {
-      whereClause.date = { [Op.gte]: fromDate };
-    } else if (toDate) {
-      whereClause.date = { [Op.lte]: toDate };
-    }
+  if (fromDate && toDate) whereClause.date = { [Op.between]: [fromDate, toDate] };
+  else if (fromDate) whereClause.date = { [Op.gte]: fromDate };
+  else if (toDate) whereClause.date = { [Op.lte]: toDate };
 
-    const pageNumber = parseInt(page, 10) || 1;
-    const pageSize = parseInt(limit, 10) || 10;
-    const offset = (pageNumber - 1) * pageSize;
+  const pageNumber = parseInt(page, 10) || 1;
+  const pageSize = parseInt(limit, 10) || 10;
 
-    const attendances = await model.teacherAttendeceModel.findAndCountAll({
-      where: whereClause,
-      attributes: {
-        exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-      },
-      include: [
-        {
-          model: model.scheduleAssignModel,
-          as: "scheduleAssign",
-          required: true,
-          attributes: {
-            exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
+  const attendances = await scoped(model.teacherAttendeceModel).findAndCountAll({
+    where: whereClause,
+    attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+    include: [
+      {
+        model: model.scheduleAssignModel,
+        as: "scheduleAssign",
+        required: true,
+        attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
+        include: [
+          {
+            model: model.scheduleModel,
+            as: "schedule",
+            required: true,
+            where: scheduleWhere,
+            attributes: { exclude: AUDIT_EXCLUDED_ATTRS },
           },
-          include: [
-            {
-              model: model.scheduleModel,
-              as: "schedule",
-              required: true,
-              where: scheduleWhere,
-              attributes: {
-                exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
-              },
-            },
-            {
-              model: model.employeeModel,
-              as: "employeeSchedule",
-              attributes: [
-                "userId",
-                "employeeName",
-                "employeeCode",
-                "departmentId",
-                "employmentType",
-              ],
-            },
-          ],
-        },
-      ],
-      limit: pageSize,
-      offset,
-      order: [["date", "DESC"]],
-    });
+          {
+            model: model.employeeModel,
+            as: "employeeSchedule",
+            attributes: ["userId", "employeeName", "employeeCode", "departmentId", "employmentType"],
+          },
+        ],
+      },
+    ],
+    limit: pageSize,
+    offset: (pageNumber - 1) * pageSize,
+    order: [["date", "DESC"]],
+  });
 
-    return {
-      totalRecords: attendances.count,
-      totalPages: Math.ceil(attendances.count / pageSize),
-      currentPage: pageNumber,
-      data: attendances.rows,
-    };
-  } catch (error) {
-    console.error("Error fetching attendance with details:", error);
-    throw error;
-  }
+  return {
+    totalRecords: attendances.count,
+    totalPages: Math.ceil(attendances.count / pageSize),
+    currentPage: pageNumber,
+    data: attendances.rows,
+  };
 }
