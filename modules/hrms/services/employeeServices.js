@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as model from "../../../models/index.js";
 import * as employeeRepository from "../repository/employeeRepository.js";
@@ -45,14 +46,35 @@ import { decimalAdd } from "../../../utility/decimalMoney.js";
 import { getDownloadSignedUrl } from "../../../utility/s3Helper.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { parseCustomDate } from "../../../utility/dateFormat.js";
+import { getEmployeeCodesTypesForStudentImport } from "../../shared/repository/codeMasterRepository.js";
+import { scoped } from "../../../utility/scoped.js";
 
-async function generateEmployeeNumber(campusId, instituteId) {
+function createHttpError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+async function generateEmployeeNumber(campusId, instituteId, transaction = null) {
   const getCampusCodeDetail = await getCampusCode(campusId);
   const getInstitueCodeDetail = await getInstituteCode(instituteId);
-  const campusCode = getCampusCodeDetail.get("campusCode");
-  const institueCode = getInstitueCodeDetail.get("instituteCode");
+  const campusCode = getCampusCodeDetail?.get("campusCode");
+  const institueCode = getInstitueCodeDetail?.get("instituteCode");
+
+  if (!campusCode || !institueCode) {
+    throw createHttpError(
+      `Cannot generate employee code: invalid campusId (${campusId}) or instituteId (${instituteId})`,
+      400,
+    );
+  }
+
   const getPreviousEnrollNumber =
-    await employeeRepository.getPreviousEnrollNumber(campusCode, institueCode);
+    await employeeRepository.getPreviousEnrollNumber(
+      campusCode,
+      institueCode,
+      transaction,
+    );
   const previousEnrollNumber = getPreviousEnrollNumber
     ? getPreviousEnrollNumber.get("employee_Code")
     : null;
@@ -60,8 +82,14 @@ async function generateEmployeeNumber(campusId, instituteId) {
   if (previousEnrollNumber) {
     const enrollNumberParts = previousEnrollNumber.split("/");
     const enrollNumberPrefix = enrollNumberParts.slice(0, 3).join("/");
-    const enrollNumberSuffix = parseInt(enrollNumberParts[3]) + 1;
-    enrollNumber = `${enrollNumberPrefix}/${enrollNumberSuffix.toString().padStart(6, "0")}`;
+    const parsedSuffix = parseInt(enrollNumberParts[3], 10);
+    if (enrollNumberParts.length >= 4 && !Number.isNaN(parsedSuffix)) {
+      const enrollNumberSuffix = parsedSuffix + 1;
+      enrollNumber = `${enrollNumberPrefix}/${enrollNumberSuffix.toString().padStart(6, "0")}`;
+    } else {
+      const yearLastTwoDigits = moment().format("YY");
+      enrollNumber = `${campusCode}/${institueCode}/${yearLastTwoDigits}/100001`;
+    }
   } else {
     const yearLastTwoDigits = moment().format("YY");
     enrollNumber = `${campusCode}/${institueCode}/${yearLastTwoDigits}/100001`;
@@ -1405,125 +1433,847 @@ export async function deleteEmployeeDetail(userId) {
   });
 }
 
-function validateEmployeeRow(employee) {
-  const requiredFields = [
-    "employeeName",
-    "Gender",
-    "campusId",
-    "instituteId",
-    "roleId",
-    "createdBy",
-    "employmentType",
-  ];
-
-  for (const field of requiredFields) {
-    if (!employee[field] || employee[field] === "") {
-      return `Missing required field: ${field}`;
+function normalizeImportRow(rawRow = {}) {
+  const exact = {};
+  const normalized = {};
+  for (const [rawKey, rawValue] of Object.entries(rawRow)) {
+    const key = String(rawKey).trim();
+    if (!key) continue;
+    const value = typeof rawValue === "string" ? rawValue.trim() : rawValue;
+    exact[key] = value;
+    const compactKey = key.toLowerCase().replace(/[\s_]+/g, "");
+    if (!(compactKey in normalized) || normalized[compactKey] === "") {
+      normalized[compactKey] = value;
     }
   }
+  return { exact, normalized };
+}
 
+function pickImportField(rowEntry, candidateKeys) {
+  for (const key of candidateKeys) {
+    const val = rowEntry.exact[key];
+    if (val !== undefined && val !== null && val !== "") {
+      return val;
+    }
+  }
+  for (const key of candidateKeys) {
+    const compact = key.toLowerCase().replace(/[\s_]+/g, "");
+    const val = rowEntry.normalized[compact];
+    if (val !== undefined && val !== null && val !== "") {
+      return val;
+    }
+  }
   return null;
 }
 
-export async function importEmployeeData(excelData, commonData) {
+function unwrapImportScalar(value) {
+  let current = value;
+  if (Array.isArray(current)) {
+    const nonEmpty = [];
+    for (const item of current) {
+      if (item != null && String(item).trim() !== "") {
+        nonEmpty.push(item);
+      }
+    }
+    if (nonEmpty.length === 0) {
+      return null;
+    }
+    current = nonEmpty[0];
+  }
+  if (current == null) {
+    return null;
+  }
+  if (typeof current === "string") {
+    const trimmed = current.trim();
+    const lower = trimmed.toLowerCase();
+    if (trimmed === "" || lower === "null" || lower === "undefined") {
+      return null;
+    }
+    return trimmed;
+  }
+  return current;
+}
+
+function parsePositiveIntId(value, label) {
+  const scalar = unwrapImportScalar(value);
+  if (scalar == null) {
+    return null;
+  }
+  const text = String(scalar).trim();
+  if (!/^\d+$/.test(text)) {
+    throw createHttpError(
+      `Invalid ${label} "${text}": must be a positive integer`,
+      400,
+    );
+  }
+  const parsed = Number(text);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw createHttpError(
+      `Invalid ${label} "${text}": must be a positive integer`,
+      400,
+    );
+  }
+  return parsed;
+}
+
+function normalizeRoleLookupInput(value, label) {
+  const scalar = unwrapImportScalar(value);
+  if (scalar == null) {
+    return null;
+  }
+  const text = String(scalar).trim();
+  if (/^-?\d+$/.test(text)) {
+    const num = Number(text);
+    if (!Number.isInteger(num) || num <= 0) {
+      throw createHttpError(
+        `Invalid ${label} "${text}": must be a positive integer`,
+        400,
+      );
+    }
+    return num;
+  }
+  return text;
+}
+
+function parseOptionalImportDate(value, rowLabel, fieldName) {
+  if (value == null || value === "") {
+    return null;
+  }
+  const parsed = parseCustomDate(value);
+  if (!parsed) {
+    throw createHttpError(
+      `${rowLabel}: Invalid date format for ${fieldName}`,
+      400,
+    );
+  }
+  return parsed;
+}
+
+function parseOptionalImportInt(value, rowLabel, fieldName, minValue = 0) {
+  if (value == null || value === "") {
+    return null;
+  }
+  const text = String(value).trim();
+  if (!/^-?\d+$/.test(text)) {
+    throw createHttpError(
+      `${rowLabel}: Invalid integer value for ${fieldName}`,
+      400,
+    );
+  }
+  const num = Number(text);
+  if (!Number.isInteger(num) || num < minValue) {
+    throw createHttpError(`${rowLabel}: Invalid value for ${fieldName}`, 400);
+  }
+  return num;
+}
+
+function isIdAllowedByFilter(filterValue, targetId) {
+  const allowed = filterValue?.[Op.in];
+  if (!Array.isArray(allowed)) {
+    return true;
+  }
+  const numericTarget = Number(targetId);
+  for (const id of allowed) {
+    if (Number(id) === numericTarget) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function resolveImportTenantContext(commonData, transaction) {
+  const store = getTenantStore();
+  const requestedInstituteId = parsePositiveIntId(
+    commonData.instituteId,
+    "instituteId",
+  );
+  const requestedCampusId = parsePositiveIntId(commonData.campusId, "campusId");
+  const requestedRole = normalizeRoleLookupInput(commonData.roleId, "roleId");
+
+  const instituteId =
+    requestedInstituteId ??
+    (store.instituteId != null ? Number(store.instituteId) : null);
+  if (!instituteId) {
+    throw createHttpError("instituteId is required", 400);
+  }
+
+  if (store.instituteId != null && Number(store.instituteId) !== instituteId) {
+    throw createHttpError(
+      `instituteId (${instituteId}) does not match active institute (${store.instituteId})`,
+      400,
+    );
+  }
+
+  if (!isIdAllowedByFilter(store.accessFilter?.instituteId, instituteId)) {
+    throw createHttpError(
+      "Access denied: Insufficient permissions for this institute",
+      403,
+    );
+  }
+
+  const instituteRecord = await scoped(model.instituteModel).findByPk(
+    instituteId,
+    {
+      attributes: ["instituteId", "campusId", "universityId"],
+      transaction,
+    },
+  );
+  if (!instituteRecord) {
+    throw createHttpError(`Institute not found: ${instituteId}`, 400);
+  }
+
+  const instCampusId =
+    instituteRecord.campusId ?? instituteRecord.get?.("campusId") ?? null;
+  const instUniversityId =
+    instituteRecord.universityId ??
+    instituteRecord.get?.("universityId") ??
+    null;
+
+  const campusId =
+    requestedCampusId ??
+    (store.campusId != null
+      ? Number(store.campusId)
+      : instCampusId != null
+        ? Number(instCampusId)
+        : null);
+  if (!campusId) {
+    throw createHttpError("campusId is required", 400);
+  }
+
+  if (instCampusId != null && Number(instCampusId) !== campusId) {
+    throw createHttpError(
+      `campusId (${campusId}) does not belong to instituteId (${instituteId})`,
+      400,
+    );
+  }
+
+  if (store.campusId != null && Number(store.campusId) !== campusId) {
+    throw createHttpError(
+      `campusId (${campusId}) does not match active campus (${store.campusId})`,
+      400,
+    );
+  }
+
+  if (!isIdAllowedByFilter(store.accessFilter?.campusId, campusId)) {
+    throw createHttpError(
+      "Access denied: Insufficient permissions for this campus",
+      403,
+    );
+  }
+
+  const universityId =
+    (store.universityId != null ? Number(store.universityId) : null) ??
+    parsePositiveIntId(commonData.universityId, "universityId") ??
+    (instUniversityId != null ? Number(instUniversityId) : null);
+
+  if (!universityId) {
+    throw createHttpError("universityId could not be resolved", 400);
+  }
+
+  if (
+    instUniversityId != null &&
+    Number(instUniversityId) !== universityId
+  ) {
+    throw createHttpError(
+      "Access denied: Institute does not belong to active university",
+      403,
+    );
+  }
+
+  return {
+    instituteId,
+    campusId,
+    universityId,
+    defaultRoleInput: requestedRole,
+    createdBy: commonData.createdBy,
+    departmentFilter: store.accessFilter?.departmentId || null,
+  };
+}
+
+async function loadImportLookups(instituteId, universityId, transaction) {
+  const departments = await scoped(model.departmentModel).findAll({
+    where: { instituteId, universityId },
+    attributes: ["departmentId", "departmentName", "departmentCode"],
+    transaction,
+  });
+
+  const deptById = new Map();
+  const deptByName = new Map();
+  const deptByCode = new Map();
+  for (const dept of departments) {
+    const plain = toPlain(dept);
+    deptById.set(Number(plain.departmentId), Number(plain.departmentId));
+    if (plain.departmentName) {
+      deptByName.set(
+        String(plain.departmentName).trim().toLowerCase(),
+        Number(plain.departmentId),
+      );
+    }
+    if (plain.departmentCode) {
+      deptByCode.set(
+        String(plain.departmentCode).trim().toLowerCase(),
+        Number(plain.departmentId),
+      );
+    }
+  }
+
+  const codeMasterCategories = await getEmployeeCodesTypesForStudentImport();
+  const codeMasterByType = new Map();
+  for (const cat of codeMasterCategories || []) {
+    const key = String(cat.codeMasterType || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[\s_]+/g, "");
+    if (key) {
+      codeMasterByType.set(key, cat);
+    }
+  }
+
+  return { deptById, deptByName, deptByCode, codeMasterByType };
+}
+
+function resolveRowDepartment(rawDepartment, lookups, context, rowLabel) {
+  let departmentId = null;
+  if (
+    rawDepartment != null &&
+    rawDepartment !== "" &&
+    rawDepartment !== 0 &&
+    rawDepartment !== "0"
+  ) {
+    const text = String(rawDepartment).trim();
+    if (/^\d+$/.test(text)) {
+      const id = Number(text);
+      if (!lookups.deptById.has(id)) {
+        throw createHttpError(
+          `${rowLabel}: Department ID ${id} does not exist in this institute`,
+          400,
+        );
+      }
+      departmentId = id;
+    } else {
+      const lower = text.toLowerCase();
+      departmentId =
+        lookups.deptByName.get(lower) ?? lookups.deptByCode.get(lower) ?? null;
+      if (!departmentId) {
+        throw createHttpError(
+          `${rowLabel}: Department "${text}" not found in this institute`,
+          400,
+        );
+      }
+    }
+  }
+
+  if (context.departmentFilter && (!departmentId || !isIdAllowedByFilter(context.departmentFilter, departmentId))) {
+    throw createHttpError(
+      `${rowLabel}: Access denied for department`,
+      403,
+    );
+  }
+
+  return departmentId;
+}
+
+function resolveRowDesignation(rawDesignation, lookups, rowLabel) {
+  if (rawDesignation == null || rawDesignation === "") {
+    return null;
+  }
+
+  const designationCategory = lookups.codeMasterByType.get("designation");
+  const codes = designationCategory?.codes || [];
+  const text = String(rawDesignation).trim();
+
+  if (/^\d+$/.test(text)) {
+    const id = Number(text);
+    if (id <= 0) {
+      throw createHttpError(`${rowLabel}: Invalid designation "${text}"`, 400);
+    }
+    const foundById = codes.find(
+      (c) => Number(c.employeeCodeMasterTypeId) === id,
+    );
+    if (!foundById) {
+      throw createHttpError(
+        `${rowLabel}: Invalid designation ID "${id}"`,
+        400,
+      );
+    }
+    return id;
+  }
+
+  const lower = text.toLowerCase();
+  const matched = codes.find(
+    (c) => String(c.code || "").trim().toLowerCase() === lower,
+  );
+  if (!matched) {
+    throw createHttpError(
+      `${rowLabel}: Invalid designation "${text}"`,
+      400,
+    );
+  }
+  return Number(matched.employeeCodeMasterTypeId);
+}
+
+function collectRowMetaPairs(rowEntry, lookups) {
+  const pairs = [];
+  for (const [typeKey, category] of lookups.codeMasterByType.entries()) {
+    if (typeKey === "designation") continue;
+    const rawVal = rowEntry.normalized[typeKey];
+    if (rawVal == null || rawVal === "") continue;
+    const target = String(rawVal).trim().toLowerCase();
+    for (const codeObj of category.codes || []) {
+      if (String(codeObj.code || "").trim().toLowerCase() === target) {
+        pairs.push({
+          codes: Number(category.employeeCodeMasterId),
+          types: Number(codeObj.employeeCodeMasterTypeId),
+        });
+        break;
+      }
+    }
+  }
+  return pairs;
+}
+
+async function resolveNextAutoEmployeeCode(
+  campusId,
+  instituteId,
+  usedCodes,
+  transaction,
+) {
+  let candidate = await generateEmployeeNumber(campusId, instituteId, transaction);
+  while (true) {
+    if (!usedCodes.has(candidate)) {
+      const existing = await scoped(model.employeeModel).findOne({
+        where: { employeeCode: candidate },
+        attributes: ["employeeId"],
+        paranoid: false,
+        transaction,
+      });
+      if (!existing) {
+        usedCodes.add(candidate);
+        return candidate;
+      }
+    }
+
+    const parts = candidate.split("/");
+    const lastPart = parts[parts.length - 1];
+    const nextNum = parseInt(lastPart, 10) + 1;
+    if (parts.length < 4 || Number.isNaN(nextNum)) {
+      throw createHttpError(
+        `Unable to generate unique employee code after "${candidate}"`,
+        500,
+      );
+    }
+    parts[parts.length - 1] = String(nextNum).padStart(
+      Math.max(lastPart.length, 6),
+      "0",
+    );
+    candidate = parts.join("/");
+  }
+}
+
+export async function importEmployeeData(excelData, commonData = {}) {
+  if (!Array.isArray(excelData) || excelData.length === 0) {
+    throw createHttpError("Excel file contains no employee records", 400);
+  }
+
   return withAuditEvent(AUDIT_EVENTS.EMPLOYEE_IMPORT, async ({ transaction }) => {
-    const { universityId } = getTenantStore();
+    const context = await resolveImportTenantContext(commonData, transaction);
+    const lookups = await loadImportLookups(
+      context.instituteId,
+      context.universityId,
+      transaction,
+    );
 
-    for (const [index, employee] of excelData.entries()) {
-      const convertedData = { ...employee, ...commonData };
+    const preparedRows = [];
+    const seenEmails = new Map();
+    const seenManualCodes = new Map();
+    const distinctRoleInputs = new Set();
 
-      const error = validateEmployeeRow(convertedData);
-      if (error) {
-        throw new Error(
-          `Row ${index + 1} (${employee.employeeName || "Unknown"}): ${error}`,
+    for (const [index, rawRow] of excelData.entries()) {
+      const rowNumber = index + 1;
+      const rowEntry = normalizeImportRow(rawRow);
+      const hasAnyValue = Object.values(rowEntry.exact).some(
+        (val) => val !== undefined && val !== null && val !== "",
+      );
+      if (!hasAnyValue) {
+        continue;
+      }
+
+      const employeeName = pickImportField(rowEntry, [
+        "employeeName",
+        "name",
+      ]);
+      const rowLabel = `Row ${rowNumber} (${employeeName || "Unknown"})`;
+
+      if (!employeeName) {
+        throw createHttpError(
+          `${rowLabel}: Missing required field: employeeName`,
+          400,
+        );
+      }
+
+      const employmentType = pickImportField(rowEntry, ["employmentType"]);
+      if (!employmentType) {
+        throw createHttpError(
+          `${rowLabel}: Missing required field: employmentType`,
+          400,
+        );
+      }
+
+      const officialEmailId = pickImportField(rowEntry, [
+        "officialEmailId",
+        "officalEmailId",
+        "officialEmail",
+      ]);
+      const personalEmail = pickImportField(rowEntry, [
+        "personalEmail",
+        "email",
+      ]);
+      const loginEmailRaw = officialEmailId || personalEmail;
+      if (!loginEmailRaw) {
+        throw createHttpError(
+          `${rowLabel}: Missing required field: officialEmailId (or personalEmail)`,
+          400,
+        );
+      }
+      const loginEmail = String(loginEmailRaw).trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail)) {
+        throw createHttpError(
+          `${rowLabel}: Invalid email address "${loginEmail}"`,
+          400,
+        );
+      }
+
+      if (seenEmails.has(loginEmail)) {
+        throw createHttpError(
+          `${rowLabel}: Duplicate email "${loginEmail}" (already present in row ${seenEmails.get(loginEmail)})`,
+          409,
+        );
+      }
+      seenEmails.set(loginEmail, rowNumber);
+
+      const rawRoleId = pickImportField(rowEntry, ["roleId", "role", "roleName"]);
+      const roleInput =
+        rawRoleId != null
+          ? normalizeRoleLookupInput(rawRoleId, `${rowLabel} roleId`)
+          : context.defaultRoleInput;
+      if (roleInput == null) {
+        throw createHttpError(
+          `${rowLabel}: Missing required field: roleId`,
+          400,
+        );
+      }
+      distinctRoleInputs.add(roleInput);
+
+      const manualCodeRaw = pickImportField(rowEntry, ["employeeCode"]);
+      const manualCode = manualCodeRaw ? String(manualCodeRaw).trim() : null;
+      if (manualCode) {
+        if (seenManualCodes.has(manualCode)) {
+          throw createHttpError(
+            `${rowLabel}: Duplicate employeeCode "${manualCode}" (already present in row ${seenManualCodes.get(manualCode)})`,
+            409,
+          );
+        }
+        seenManualCodes.set(manualCode, rowNumber);
+      }
+
+      const rawDepartment = pickImportField(rowEntry, [
+        "departmentId",
+        "department",
+        "departmentName",
+        "departmentCode",
+      ]);
+      const departmentId = resolveRowDepartment(
+        rawDepartment,
+        lookups,
+        context,
+        rowLabel,
+      );
+
+      const rawDesignation = pickImportField(rowEntry, [
+        "designation",
+        "designationId",
+      ]);
+      const designation = resolveRowDesignation(
+        rawDesignation,
+        lookups,
+        rowLabel,
+      );
+
+      const dateOfBirth = parseOptionalImportDate(
+        pickImportField(rowEntry, ["dateOfBirth", "dob"]),
+        rowLabel,
+        "dateOfBirth",
+      );
+      const joiningDate = parseOptionalImportDate(
+        pickImportField(rowEntry, ["joiningDate"]),
+        rowLabel,
+        "joiningDate",
+      );
+      const confirmationDate = parseOptionalImportDate(
+        pickImportField(rowEntry, ["confirmationDate"]),
+        rowLabel,
+        "confirmationDate",
+      );
+      const relievingDate = parseOptionalImportDate(
+        pickImportField(rowEntry, ["relievingDate"]),
+        rowLabel,
+        "relievingDate",
+      );
+      const retirementDate = parseOptionalImportDate(
+        pickImportField(rowEntry, ["retirementDate"]),
+        rowLabel,
+        "retirementDate",
+      );
+      const noticePeriod = parseOptionalImportInt(
+        pickImportField(rowEntry, ["noticePeriod"]),
+        rowLabel,
+        "noticePeriod",
+        0,
+      );
+      const pPincode = parseOptionalImportInt(
+        pickImportField(rowEntry, ["pPincode", "pincode"]),
+        rowLabel,
+        "pPincode",
+        1,
+      );
+
+      const officialMobileNumber = pickImportField(rowEntry, [
+        "officialMobileNumber",
+        "officalMobileNumber",
+      ]);
+      const mobileNumber = pickImportField(rowEntry, [
+        "mobileNumber",
+        "phoneNumber",
+      ]);
+
+      preparedRows.push({
+        rowNumber,
+        rowLabel,
+        employeeName: String(employeeName).trim(),
+        employmentType: String(employmentType).trim(),
+        employeeCode: manualCode,
+        roleInput,
+        departmentId,
+        loginEmail,
+        userPhone: mobileNumber || officialMobileNumber || null,
+        dateOfBirth,
+        fatherName: pickImportField(rowEntry, ["fatherName"]),
+        motherName: pickImportField(rowEntry, ["motherName"]),
+        pickColor: pickImportField(rowEntry, ["pickColor"]),
+        officeData: {
+          joiningDate,
+          confirmationDate,
+          relievingDate,
+          retirementDate,
+          employeeFileNumber: pickImportField(rowEntry, ["employeeFileNumber"]),
+          noticePeriod,
+          officialEmailId: officialEmailId
+            ? String(officialEmailId).trim().toLowerCase()
+            : null,
+          officialMobileNumber: officialMobileNumber
+            ? String(officialMobileNumber).trim()
+            : null,
+          designation,
+          salutation: pickImportField(rowEntry, ["salutation"]),
+          createdBy: context.createdBy,
+        },
+        addressData: {
+          pAddress: pickImportField(rowEntry, ["pAddress", "address"]),
+          pPincode,
+          pCountry: pickImportField(rowEntry, ["pCountry", "country"]),
+          pState: pickImportField(rowEntry, ["pState", "state"]),
+          pCity: pickImportField(rowEntry, ["pCity", "city"]),
+          mobileNumber: mobileNumber ? String(mobileNumber).trim() : null,
+          personalEmail: personalEmail
+            ? String(personalEmail).trim().toLowerCase()
+            : null,
+          createdBy: context.createdBy,
+        },
+        metaPairs: collectRowMetaPairs(rowEntry, lookups),
+      });
+    }
+
+    if (preparedRows.length === 0) {
+      throw createHttpError("Excel file contains no employee records", 400);
+    }
+
+    // Validate & resolve roles upfront against active university (supports numeric roleId or role name/code)
+    const rolesFound = await scoped(model.roleModel).findAll({
+      attributes: ["roleId", "role", "code", "scope", "universityId"],
+      transaction,
+    });
+    const roleById = new Map();
+    const roleByName = new Map();
+    for (const role of rolesFound) {
+      const plain = toPlain(role);
+      if (
+        plain.universityId != null &&
+        Number(plain.universityId) !== context.universityId
+      ) {
+        continue;
+      }
+      roleById.set(Number(plain.roleId), plain);
+      if (plain.role) {
+        roleByName.set(String(plain.role).trim().toLowerCase(), plain);
+      }
+      if (plain.code) {
+        roleByName.set(String(plain.code).trim().toLowerCase(), plain);
+      }
+    }
+
+    const resolvedRoleByInput = new Map();
+    for (const roleInput of distinctRoleInputs) {
+      const matchedRole =
+        typeof roleInput === "number"
+          ? roleById.get(roleInput)
+          : roleByName.get(String(roleInput).trim().toLowerCase());
+      if (!matchedRole) {
+        throw createHttpError(`Role not found: ${roleInput}`, 400);
+      }
+      resolvedRoleByInput.set(roleInput, matchedRole);
+    }
+    for (const item of preparedRows) {
+      const resolvedRole = resolvedRoleByInput.get(item.roleInput);
+      item.roleId = Number(resolvedRole.roleId);
+      item.roleScope = resolvedRole.scope;
+    }
+
+    // Validate emails against existing users upfront
+    const allEmails = Array.from(seenEmails.keys());
+    const existingUsers = await model.userModel.findAll({
+      where: { email: { [Op.in]: allEmails } },
+      attributes: ["email"],
+      paranoid: false,
+      transaction,
+    });
+    if (existingUsers.length > 0) {
+      const conflictEmail = existingUsers[0].email;
+      const conflictRow = seenEmails.get(String(conflictEmail).toLowerCase());
+      throw createHttpError(
+        `Row ${conflictRow}: Email "${conflictEmail}" already exists`,
+        409,
+      );
+    }
+
+    // Validate manual employeeCodes against existing employees upfront
+    const manualCodes = Array.from(seenManualCodes.keys());
+    if (manualCodes.length > 0) {
+      const existingEmployees = await scoped(model.employeeModel).findAll({
+        where: { employeeCode: { [Op.in]: manualCodes } },
+        attributes: ["employeeCode"],
+        paranoid: false,
+        transaction,
+      });
+      if (existingEmployees.length > 0) {
+        const conflictCode =
+          existingEmployees[0].employeeCode ??
+          existingEmployees[0].get?.("employee_Code");
+        const conflictRow = seenManualCodes.get(conflictCode);
+        throw createHttpError(
+          `Row ${conflictRow}: employeeCode "${conflictCode}" already exists`,
+          409,
         );
       }
     }
 
-    for (const employee of excelData) {
-      const convertedData = { ...employee, ...commonData };
-      const employeeCode = generateEmployeeNumber(
-        convertedData.campusId,
-        commonData.instituteId,
-      );
+    const usedEmployeeCodes = new Set(manualCodes);
+    const importedEmployees = [];
 
-      const employeeData = {
-        employeeName: convertedData.employeeName,
-        employeeCode: convertedData.employeeCode
-          ? convertedData.employeeCode
-          : employeeCode,
-        employmentType: convertedData.employmentType,
-        dateOfBirth: convertedData.dateOfBirth,
-        fatherName: convertedData.fatherName,
-        departmentId:
-          convertedData.departmentId != null &&
-          convertedData.departmentId !== "" &&
-          convertedData.departmentId !== 0
-            ? Number(convertedData.departmentId)
-            : null,
-        motherName: convertedData.motherName,
-        pickColor: convertedData.pickColor,
-        campusId: convertedData.campusId,
-        instituteId: convertedData.instituteId,
-        roleId: convertedData.roleId,
-        createdBy: convertedData.createdBy,
-      };
-
-      const officeData = {
-        joiningDate: convertedData.joiningDate,
-        confirmationDate: convertedData.confirmationDate,
-        relievingDate: convertedData.relievingDate,
-        retirementDate: convertedData.retirementDate,
-        employeeFileNumber: convertedData.employeeFileNumber,
-        noticePeriod: convertedData.noticePeriod,
-        officialEmailId: convertedData.officialEmailId || null,
-        officialMobileNumber: convertedData.officialMobileNumber || null,
-        createdBy: convertedData.createdBy,
-      };
-
-      const addressData = {
-        pAddress: convertedData.pAddress,
-        pPincode: convertedData.pPincode,
-        mobileNumber:
-          convertedData.mobileNumber || convertedData.phoneNumber || null,
-        personalEmail: convertedData.personalEmail || null,
-        createdBy: convertedData.createdBy,
-      };
-
-      const result = await employeeRepository.createEmployeeWithDetails(
-        employeeData,
-        officeData,
-        addressData,
-        transaction,
-      );
-      const employeeId = result.dataValues.employeeId;
-
-      const employeeRegisterData = {
-        instituteId: convertedData.instituteId,
-        roleId: null,
-        employeeName: convertedData.employeeName,
-        universityId,
-        employeeId,
-      };
-      const employeePersonalDetail = {
-        personalEmail:
-          convertedData.officialEmailId || convertedData.officalEmailId,
-        mobileNumber: convertedData.mobileNumber,
-      };
+    for (const item of preparedRows) {
+      const employeeCode =
+        item.employeeCode ||
+        (await resolveNextAutoEmployeeCode(
+          context.campusId,
+          context.instituteId,
+          usedEmployeeCodes,
+          transaction,
+        ));
 
       const userId = await employeeRegister(
-        employeePersonalDetail,
-        employeeRegisterData,
+        {
+          personalEmail: item.loginEmail,
+          mobileNumber: item.userPhone,
+        },
+        {
+          universityId: context.universityId,
+          employeeName: item.employeeName,
+          userId: null,
+          instituteId: context.instituteId,
+          roleId: null,
+        },
         transaction,
       );
-      await employeeRepository.updateEmployee(
+
+      const roleResourceIds =
+        item.roleScope === "DEPARTMENT" && item.departmentId
+          ? [item.departmentId]
+          : [];
+      await userRoleService.assignRoleToUser(
+        userId,
+        item.roleId,
+        roleResourceIds,
+        transaction,
+      );
+      await registerRepository.updateUser(
+        userId,
+        { defaultRoleId: item.roleId },
+        transaction,
+      );
+
+      const createdEmployee = await employeeRepository.createEmployeeWithDetails(
+        {
+          userId,
+          universityId: context.universityId,
+          employeeName: item.employeeName,
+          employeeCode,
+          employmentType: item.employmentType,
+          dateOfBirth: item.dateOfBirth,
+          fatherName: item.fatherName,
+          departmentId: item.departmentId,
+          motherName: item.motherName,
+          pickColor: item.pickColor,
+          campusId: context.campusId,
+          instituteId: context.instituteId,
+          roleId: null,
+          createdBy: context.createdBy,
+        },
+        item.officeData,
+        item.addressData,
+        transaction,
+      );
+      const employeeId =
+        createdEmployee.employeeId ?? createdEmployee.dataValues?.employeeId;
+
+      await registerRepository.adminUser({ userId, employeeId }, transaction);
+
+      if (item.metaPairs.length > 0) {
+        const metaEntries = item.metaPairs.map((pair) => ({
+          employeeId,
+          codes: pair.codes,
+          types: pair.types,
+          createdBy: context.createdBy,
+        }));
+        await employeeMetaDataRepository.employeeMetaData(
+          metaEntries,
+          transaction,
+        );
+      }
+
+      importedEmployees.push({
         employeeId,
-        { userId },
-        transaction,
-      );
+        userId,
+        employeeCode,
+        employeeName: item.employeeName,
+        email: item.loginEmail,
+      });
     }
 
-    return { success: true, message: "All employees imported successfully" };
+    return {
+      success: true,
+      message: "All employees imported successfully",
+      insertedCount: importedEmployees.length,
+      employees: importedEmployees,
+    };
   });
 }
 

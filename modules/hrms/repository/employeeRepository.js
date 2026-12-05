@@ -640,7 +640,7 @@ export async function createEmployeeWithDetails(employeeData, officeData, addres
 // 5. Academic & Schedule Operations
 // ============================================================================
 
-export async function getPreviousEnrollNumber(campusCode, instituteCode) {
+export async function getPreviousEnrollNumber(campusCode, instituteCode, transaction = null) {
     try {
         return await scoped(model.employeeModel).findOne({
             attributes: ['employee_Code'],
@@ -650,6 +650,7 @@ export async function getPreviousEnrollNumber(campusCode, instituteCode) {
                 },
             },
             order: [['employee_Code', 'DESC']],
+            ...(transaction ? { transaction } : {}),
         });
     } catch (error) {
         console.error(`Error in get Previous Enroll Number for campus ${campusCode} and institue Code ${instituteCode}:`, error);

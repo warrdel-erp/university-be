@@ -81,38 +81,50 @@ export const deleteEmployeeDetail = async (req, res) => {
 
 export const importEmployeeData = async (req, res) => {
   try {
-    const { campusId, instituteId, roleId } = req.body;
+    const body = req.body || {};
+    const store = getTenantStore();
+    const campusId = body.campusId || store.campusId;
+    const instituteId = body.instituteId || store.instituteId;
+    const roleId = body.roleId;
     const createdBy = req.user.userId;
-    const data = { ...req.body, createdBy };
-
-    if (!(campusId && instituteId && roleId)) {
-      return res
-        .status(400)
-        .json({ error: "campusId, instituteId, and roleId are required" });
-    }
+    const data = { ...body, campusId, instituteId, roleId, createdBy };
 
     const excelFile = req.files?.employee;
     if (!excelFile) {
       return res.status(400).json({ error: "Excel file is required" });
     }
+    if (Array.isArray(excelFile)) {
+      return res
+        .status(400)
+        .json({ error: "Please upload a single Excel file" });
+    }
 
-    const excelData = fileHandler.readExcelFile(excelFile.data);
-    if (!excelData) {
-      return res.status(400).json({ error: "Error reading the Excel file" });
+    let excelData;
+    try {
+      excelData = fileHandler.readExcelFile(excelFile.data);
+    } catch (readError) {
+      return res
+        .status(400)
+        .json({ error: readError.message || "Error reading the Excel file" });
+    }
+
+    if (!Array.isArray(excelData) || excelData.length === 0) {
+      return res
+        .status(400)
+        .json({ error: "Excel file contains no employee records" });
     }
 
     const result = await employee.importEmployeeData(excelData, data);
 
-    if (!result.success) {
-      return res.status(400).json({ error: result.error });
-    }
-
-    return res.status(200).json({ message: result.message });
+    return res.status(200).json({
+      message: result.message,
+      insertedCount: result.insertedCount,
+      employees: result.employees,
+    });
   } catch (error) {
     console.error("Controller Error:", error);
-    res
-      .status(500)
-      .json({ error: error.message || "An unexpected error occurred" });
+    const { status, message } = getErrorMessageAndStatus(error);
+    return res.status(status).json({ error: message });
   }
 };
 
