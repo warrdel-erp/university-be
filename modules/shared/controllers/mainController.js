@@ -1,3 +1,4 @@
+import path from "node:path";
 import * as mainServices from "../services/mainServices.js";
 import * as fileHandler from "../../../utility/fileHandler.js";
 import {
@@ -287,22 +288,128 @@ export const getSectionSubjectMapper = async (req, res) => {
   }
 };
 
+const ALLOWED_SUBJECT_EXCEL_EXTENSIONS = /\.(xlsx|xls|xlsm|xlsb|csv)$/i;
+
+function parseOptionalPositiveInt(value, fieldName) {
+  if (value === undefined || value === null) return null;
+  const trimmed = String(value).trim();
+  if (
+    trimmed === "" ||
+    trimmed.toLowerCase() === "null" ||
+    trimmed.toLowerCase() === "undefined"
+  ) {
+    return null;
+  }
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num <= 0) {
+    const err = new Error(`${fieldName} must be a valid positive integer`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return num;
+}
+
+function resolveSubjectExcelError(error) {
+  if (error?.statusCode) {
+    return {
+      statusCode: error.statusCode,
+      message: error.message || "Bad Request",
+      errors: error.errors ?? null,
+    };
+  }
+
+  const message = error?.message || "Internal Server Error";
+  if (error?.name === "SequelizeUniqueConstraintError") {
+    const detail =
+      error.errors?.[0]?.message ||
+      error.parent?.sqlMessage ||
+      "Duplicate subject record already exists";
+    return { statusCode: 400, message: detail, errors: null };
+  }
+  if (error?.name === "SequelizeValidationError") {
+    const detail =
+      error.errors?.map((e) => e.message).filter(Boolean).join("; ") || message;
+    return { statusCode: 400, message: detail, errors: null };
+  }
+  if (error?.name === "SequelizeForeignKeyConstraintError") {
+    const detail =
+      error.parent?.sqlMessage || error.original?.sqlMessage || message;
+    return { statusCode: 400, message: `Invalid reference: ${detail}`, errors: null };
+  }
+  if (
+    /required|not found|inactive|scope|already exists|invalid|duplicate|no data rows|must be/i.test(
+      message,
+    )
+  ) {
+    return { statusCode: 400, message, errors: error?.errors ?? null };
+  }
+
+  return { statusCode: 500, message, errors: null };
+}
+
 export const subjectExcel = async (req, res) => {
   try {
-    const { courseId, specializationId } = req.body;
-    const createdBy = req.user.userId;
-    const academicYearId = getAcademicYearId();
-    if (!(courseId && getTenantStore().instituteId && academicYearId)) {
-      return res
-        .status(400)
-        .send("academicYearId, courseId and instituteId is required");
-    }
-    const excelFile = req.files?.subject;
-    if (!excelFile) {
-      return res.status(400).send("Excel file is required");
+    const { courseId: rawCourseId, specializationId: rawSpecializationId } =
+      req.body || {};
+    const createdBy = req.user?.userId ?? req.user?.dataValues?.userId;
+    if (!createdBy) {
+      return ErrorResponse(res, 401, "Authenticated user is required");
     }
 
-    const excelData = fileHandler.readExcelFile(excelFile.data);
+    const { instituteId } = getTenantStore();
+    const academicYearId = getAcademicYearId();
+    if (!instituteId || !academicYearId) {
+      return ErrorResponse(
+        res,
+        400,
+        "Active instituteId and academicYearId are required",
+      );
+    }
+
+    if (rawCourseId == null || String(rawCourseId).trim() === "") {
+      return ErrorResponse(res, 400, "courseId is required");
+    }
+
+    const courseId = parseOptionalPositiveInt(rawCourseId, "courseId");
+    const specializationId = parseOptionalPositiveInt(
+      rawSpecializationId,
+      "specializationId",
+    );
+
+    const rawFile = req.files?.subject;
+    const excelFile = Array.isArray(rawFile) ? rawFile[0] : rawFile;
+    if (!excelFile) {
+      return ErrorResponse(
+        res,
+        400,
+        "Excel file is required (form-data field: subject)",
+      );
+    }
+
+    const ext = excelFile.name ? path.extname(excelFile.name) : "";
+    if (ext && !ALLOWED_SUBJECT_EXCEL_EXTENSIONS.test(ext)) {
+      return ErrorResponse(
+        res,
+        400,
+        "Unsupported file type. Please upload an Excel file (.xlsx, .xls, .xlsm, .xlsb, or .csv)",
+      );
+    }
+
+    if (!excelFile.data?.length) {
+      return ErrorResponse(res, 400, "Uploaded Excel file is empty");
+    }
+
+    let excelData;
+    try {
+      excelData = fileHandler.readExcelFile(excelFile.data);
+    } catch (parseError) {
+      return ErrorResponse(
+        res,
+        400,
+        parseError?.message || "Invalid or unreadable Excel file",
+      );
+    }
+
     const result = await mainServices.subjectExcel(
       excelData,
       courseId,
@@ -311,14 +418,11 @@ export const subjectExcel = async (req, res) => {
       createdBy,
     );
 
-    res.status(200).send(result);
+    return res.status(200).send(result);
   } catch (error) {
-    console.error("Error in  Add Subject Excel:", error);
-    const message = error?.message || "Internal Server Error";
-    const statusCode = /required|not found|inactive|scope|already exists/i.test(message)
-      ? 400
-      : 500;
-    res.status(statusCode).send(message);
+    console.error("Error in Add Subject Excel:", error);
+    const { statusCode, message, errors } = resolveSubjectExcelError(error);
+    return ErrorResponse(res, statusCode, message, errors);
   }
 };
 

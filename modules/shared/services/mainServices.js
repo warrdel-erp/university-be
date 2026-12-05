@@ -617,31 +617,290 @@ export async function getSectionSubjectMapper(options, academicYearId) {
     return await mainRepository.getSectionSubjectMapper(options, academicYearId);
 }
 
-export async function subjectExcel(excelData, courseId, academicYearId, specializationId, createdBy) {
+const SUBJECT_EXCEL_FIELD_ALIASES = new Map([
+    ['subjectname', 'subjectName'],
+    ['subjectcode', 'subjectCode'],
+    ['subjecttype', 'subjectType'],
+    ['subjectcategory', 'subjectCategory'],
+    ['shortname', 'shortName'],
+    ['description', 'description'],
+    ['isactive', 'isActive'],
+]);
+
+const MAX_SUBJECT_EXCEL_ERRORS_IN_MESSAGE = 5;
+const MAX_SUBJECT_EXCEL_ERRORS_LIST = 50;
+const CLIENT_SQL_ERROR_CODES = new Set([
+    'ER_DATA_TOO_LONG',
+    'ER_TRUNCATED_WRONG_VALUE_FOR_FIELD',
+    'ER_BAD_NULL_ERROR',
+    'ER_NO_DEFAULT_FOR_FIELD',
+    'ER_WRONG_VALUE_FOR_TYPE_OF_ARGUMENT',
+]);
+
+function createSubjectExcelError(message, statusCode = 400, errors = null) {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    if (errors) {
+        err.errors = errors;
+    }
+    return err;
+}
+
+function isEmptySubjectCell(value) {
+    return value === undefined || value === null || String(value).trim() === '';
+}
+
+function normalizeSubjectExcelRow(rawRow) {
+    const normalized = {};
+    if (!rawRow || typeof rawRow !== 'object' || Array.isArray(rawRow)) {
+        return normalized;
+    }
+    for (const [rawKey, rawValue] of Object.entries(rawRow)) {
+        const cleanKey = String(rawKey).replace(/^\uFEFF/, '').trim();
+        if (!cleanKey || cleanKey.startsWith('__EMPTY')) {
+            continue;
+        }
+        const canonicalKey =
+            SUBJECT_EXCEL_FIELD_ALIASES.get(cleanKey.toLowerCase().replace(/[\s_-]+/g, ''))
+            ?? cleanKey;
+        if (!(canonicalKey in normalized) || isEmptySubjectCell(normalized[canonicalKey])) {
+            normalized[canonicalKey] = rawValue;
+        }
+    }
+    return normalized;
+}
+
+function parseSubjectIsActive(rawValue, rowNumber) {
+    if (isEmptySubjectCell(rawValue)) {
+        return { ok: true, value: true };
+    }
+    if (typeof rawValue === 'boolean') {
+        return { ok: true, value: rawValue };
+    }
+    if (typeof rawValue === 'number') {
+        if (rawValue === 1) return { ok: true, value: true };
+        if (rawValue === 0) return { ok: true, value: false };
+        return {
+            ok: false,
+            error: `Row ${rowNumber}: Invalid isActive value "${rawValue}". Expected true or false`,
+        };
+    }
+    const token = String(rawValue).trim().toLowerCase();
+    if (token === 'true' || token === '1' || token === 'yes' || token === 'active') {
+        return { ok: true, value: true };
+    }
+    if (token === 'false' || token === '0' || token === 'no' || token === 'inactive') {
+        return { ok: true, value: false };
+    }
+    return {
+        ok: false,
+        error: `Row ${rowNumber}: Invalid isActive value "${String(rawValue).trim()}". Expected true or false`,
+    };
+}
+
+function formatSubjectValidationSummary(validationErrors) {
+    const shown = validationErrors.slice(0, MAX_SUBJECT_EXCEL_ERRORS_IN_MESSAGE);
+    let summary = shown.join('; ');
+    if (validationErrors.length > MAX_SUBJECT_EXCEL_ERRORS_IN_MESSAGE) {
+        summary += `; ... and ${validationErrors.length - MAX_SUBJECT_EXCEL_ERRORS_IN_MESSAGE} more error(s)`;
+    }
+    return summary;
+}
+
+function normalizeSubjectPersistenceError(error, rowNumber, subjectCode) {
+    if (error?.statusCode) {
+        return error;
+    }
+    const prefix = `Row ${rowNumber}: `;
+    if (error?.name === 'SequelizeUniqueConstraintError') {
+        return createSubjectExcelError(
+            `${prefix}Subject code "${subjectCode}" already exists in this institute`,
+            400,
+        );
+    }
+    if (error?.name === 'SequelizeValidationError') {
+        const detail = error.errors?.map((item) => item.message).filter(Boolean).join('; ') || error.message;
+        return createSubjectExcelError(`${prefix}${detail}`, 400);
+    }
+    if (error?.name === 'SequelizeForeignKeyConstraintError') {
+        const detail = error.parent?.sqlMessage || error.original?.sqlMessage || error.message;
+        return createSubjectExcelError(`${prefix}Invalid reference: ${detail}`, 400);
+    }
+    if (error?.name === 'SequelizeDatabaseError') {
+        const sqlCode = error.parent?.code || error.original?.code;
+        if (CLIENT_SQL_ERROR_CODES.has(sqlCode)) {
+            const detail = error.parent?.sqlMessage || error.original?.sqlMessage || error.message;
+            return createSubjectExcelError(`${prefix}${detail}`, 400);
+        }
+    }
+    if (/already exists|required|not found|inactive|scope/i.test(error?.message || '')) {
+        return createSubjectExcelError(`${prefix}${error.message}`, 400);
+    }
+    return error;
+}
+
+function readTrimmedCell(value, emptyValue = '') {
+    return isEmptySubjectCell(value) ? emptyValue : String(value).trim();
+}
+
+function parseSubjectExcelRows(excelData) {
+    const parsedEntries = [];
+    const seenCodes = new Map();
+
+    for (let index = 0; index < excelData.length; index++) {
+        const row = normalizeSubjectExcelRow(excelData[index]);
+        if (Object.keys(row).length === 0 || Object.values(row).every(isEmptySubjectCell)) {
+            continue;
+        }
+
+        const rowNumber = index + 2;
+        const rowErrors = [];
+
+        const subjectName = readTrimmedCell(row.subjectName, '');
+        const subjectCode = readTrimmedCell(row.subjectCode, '');
+        const subjectType = readTrimmedCell(row.subjectType, '');
+        const subjectCategory = readTrimmedCell(row.subjectCategory, null);
+        const shortName = readTrimmedCell(row.shortName, null);
+        const description = readTrimmedCell(row.description, null);
+
+        if (!subjectName) rowErrors.push(`Row ${rowNumber}: subjectName is required`);
+        if (!subjectCode) rowErrors.push(`Row ${rowNumber}: subjectCode is required`);
+        if (!subjectType) rowErrors.push(`Row ${rowNumber}: subjectType is required`);
+
+        const activeParsed = parseSubjectIsActive(row.isActive, rowNumber);
+        if (!activeParsed.ok) {
+            rowErrors.push(activeParsed.error);
+        }
+
+        if (subjectCode) {
+            const codeKey = subjectCode.toLowerCase();
+            if (seenCodes.has(codeKey)) {
+                rowErrors.push(
+                    `Row ${rowNumber}: Duplicate subjectCode "${subjectCode}" (already present at Row ${seenCodes.get(codeKey)})`,
+                );
+            } else {
+                seenCodes.set(codeKey, rowNumber);
+            }
+        }
+
+        parsedEntries.push({
+            rowNumber,
+            rowErrors,
+            subjectCode,
+            payload: {
+                subjectName,
+                subjectCode,
+                subjectType,
+                subjectCategory,
+                shortName,
+                description,
+                isActive: activeParsed.ok ? activeParsed.value : true,
+            },
+        });
+    }
+
+    return parsedEntries;
+}
+
+async function validateSubjectImportScope(courseId, specializationId) {
     try {
         await assertCourseIsActive(courseId, 'have new subjects added');
-
-        const subjectCreationPromises = excelData.map((row) =>
-            mainRepository.addSubject({
-                courseId,
-                academicYearId,
-                specializationId,
-                subjectName: row.subjectName,
-                subjectCode: row.subjectCode,
-                subjectType: row.subjectType,
-                subjectCategory: row.subjectCategory,
-                shortName: row.shortName,
-                description: row.description,
-                isActive: row.isActive ?? true,
-                createdBy,
-            }),
-        );
-
-        return await Promise.all(subjectCreationPromises);
     } catch (error) {
-        console.error("Error in creating subject bulk upload:", error);
-        throw new Error("Failed to create subject bulk upload");
+        if (!error.statusCode && /not found|inactive|scope/i.test(error.message || '')) {
+            error.statusCode = 400;
+        }
+        throw error;
     }
+
+    if (specializationId == null) {
+        return;
+    }
+
+    const specialization = await mainRepository.findSpecializationById(specializationId);
+    if (!specialization) {
+        throw createSubjectExcelError(`Specialization (ID: ${specializationId}) not found`, 400);
+    }
+    if (Number(specialization.course_Id) !== Number(courseId)) {
+        throw createSubjectExcelError(
+            `Specialization (ID: ${specializationId}) does not belong to the selected course`,
+            400,
+        );
+    }
+}
+
+async function collectSubjectValidationErrors(parsedEntries) {
+    const candidateCodes = [...new Set(parsedEntries.map((entry) => entry.subjectCode).filter(Boolean))];
+    const existingSubjects = await mainRepository.findExistingSubjectsByCodes(candidateCodes);
+    const existingByCode = new Map(
+        existingSubjects.map((subject) => [String(subject.subjectCode).trim().toLowerCase(), subject]),
+    );
+
+    const validationErrors = [];
+    for (const entry of parsedEntries) {
+        validationErrors.push(...entry.rowErrors);
+        if (!entry.subjectCode) continue;
+
+        const existing = existingByCode.get(entry.subjectCode.toLowerCase());
+        if (existing) {
+            const suffix = existing.deletedAt ? ' (conflicts with a deleted subject record)' : '';
+            validationErrors.push(
+                `Row ${entry.rowNumber}: Subject code "${entry.subjectCode}" already exists in this institute${suffix}`,
+            );
+        }
+    }
+
+    return validationErrors;
+}
+
+/** Validate and atomically import subject rows from an uploaded Excel sheet. */
+export async function subjectExcel(excelData, courseId, academicYearId, specializationId, createdBy) {
+    if (!courseId) {
+        throw createSubjectExcelError('courseId is required', 400);
+    }
+    if (!createdBy) {
+        throw createSubjectExcelError('createdBy is required', 400);
+    }
+    if (!Array.isArray(excelData) || excelData.length === 0) {
+        throw createSubjectExcelError('Excel file has no data rows', 400);
+    }
+
+    const parsedEntries = parseSubjectExcelRows(excelData);
+    if (parsedEntries.length === 0) {
+        throw createSubjectExcelError('Excel file has no data rows', 400);
+    }
+
+    await validateSubjectImportScope(courseId, specializationId);
+
+    const validationErrors = await collectSubjectValidationErrors(parsedEntries);
+    if (validationErrors.length > 0) {
+        throw createSubjectExcelError(
+            formatSubjectValidationSummary(validationErrors),
+            400,
+            validationErrors.slice(0, MAX_SUBJECT_EXCEL_ERRORS_LIST),
+        );
+    }
+
+    return await withAuditEvent(AUDIT_EVENTS.SUBJECT_CREATE, async ({ transaction }) => {
+        const createdSubjects = [];
+        for (const entry of parsedEntries) {
+            try {
+                const created = await mainRepository.addSubject(
+                    {
+                        courseId,
+                        academicYearId,
+                        specializationId: specializationId ?? null,
+                        ...entry.payload,
+                        createdBy,
+                    },
+                    { transaction },
+                );
+                createdSubjects.push(created);
+            } catch (rowError) {
+                throw normalizeSubjectPersistenceError(rowError, entry.rowNumber, entry.subjectCode);
+            }
+        }
+        return createdSubjects;
+    });
 }
 
 export async function getClassSectionRecord(courseId, classSectionId, batchId, page, limit, options = {}) {

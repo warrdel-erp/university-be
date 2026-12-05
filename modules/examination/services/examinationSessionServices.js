@@ -3631,6 +3631,10 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
 
   let scheduledSubjectsCount = 0;
   let needsSchedulingSubjectsCount = 0;
+  let roomPendingSubjectsCount = 0;
+  let readySubjectsCount = 0;
+  let publishedSubjectsCount = 0;
+  let plannedSubjectsCount = 0;
   for (const subject of mappedSubjects) {
     if (subject.needsScheduling || subject.examScheduleId == null) {
       needsSchedulingSubjectsCount = toIntegerNumber(
@@ -3640,6 +3644,24 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
       scheduledSubjectsCount = toIntegerNumber(
         decimalAdd(scheduledSubjectsCount, 1),
       );
+      if (subject.roomPending) {
+        roomPendingSubjectsCount = toIntegerNumber(
+          decimalAdd(roomPendingSubjectsCount, 1),
+        );
+      } else {
+        plannedSubjectsCount = toIntegerNumber(
+          decimalAdd(plannedSubjectsCount, 1),
+        );
+        if (subject.published) {
+          publishedSubjectsCount = toIntegerNumber(
+            decimalAdd(publishedSubjectsCount, 1),
+          );
+        } else if (subject.ready) {
+          readySubjectsCount = toIntegerNumber(
+            decimalAdd(readySubjectsCount, 1),
+          );
+        }
+      }
     }
   }
   const totalSubjectsCount = toIntegerNumber(mappedSubjects.length);
@@ -3723,7 +3745,11 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
     subjects: {
       total: totalSubjectsCount,
       scheduled: scheduledSubjectsCount,
+      planned: plannedSubjectsCount,
       needsScheduling: needsSchedulingSubjectsCount,
+      roomPending: roomPendingSubjectsCount,
+      ready: readySubjectsCount,
+      published: publishedSubjectsCount,
     },
     questionPapers: {
       total: totalQuestionPapers,

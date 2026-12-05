@@ -1,4 +1,3 @@
-import users from "./userModel.js";
 import sequelize from "../database/sequelizeConfig.js";
 import { DataTypes } from 'sequelize';
 import userModel from "./userModel.js";
@@ -17,11 +16,11 @@ const userStudentEmployeeModel = sequelize.define(
     employeeId: {
         type: DataTypes.INTEGER,
         allowNull: true,
-        field: 'user_id',
+        field: 'employee_id',
         references: {
-                model: users,
-                key: 'user_id'
-            }
+            model: employeeModel,
+            key: 'employee_id'
+        }
     },
     userId: {
         type: DataTypes.INTEGER,
