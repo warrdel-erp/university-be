@@ -1,5 +1,11 @@
 import sequelize from "../database/sequelizeConfig.js";
 import { DataTypes } from 'sequelize';
+import {
+    ROLE_STATUSES,
+    VALID_ROLE_STATUSES,
+    assertValidRoleStatusTransition,
+    assertRoleDeletable,
+} from "../const/roles.js";
 
 const roleModel = sequelize.define(
     'role',
@@ -24,6 +30,12 @@ const roleModel = sequelize.define(
             allowNull: false,
             defaultValue: 'INSTITUTE',
             comment: 'Level the role operates at; resources are chosen when the role is assigned to a user'
+        },
+        status: {
+            type: DataTypes.ENUM(...VALID_ROLE_STATUSES),
+            allowNull: false,
+            defaultValue: ROLE_STATUSES.DRAFT,
+            field: 'status'
         },
         universityId: {
             type: DataTypes.INTEGER,
@@ -58,6 +70,17 @@ const roleModel = sequelize.define(
         paranoid: true
     }
 );
+
+// Defense-in-depth guards in addition to service/repository checks
+roleModel.beforeUpdate(async (instance) => {
+    if (instance.changed('status')) {
+        assertValidRoleStatusTransition(instance.previous('status'), instance.status);
+    }
+});
+
+roleModel.beforeDestroy(async (instance) => {
+    assertRoleDeletable(instance);
+});
 
 roleModel.scopeConfig = { university: true, academicYear: false };
 

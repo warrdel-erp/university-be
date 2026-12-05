@@ -2,7 +2,11 @@ import * as model from "../../../models/index.js";
 import { QueryTypes } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { scoped } from "../../../utility/scoped.js";
-import { isSystemRole } from "../../../const/roles.js";
+import {
+  isSystemRole,
+  assertRoleDeletable,
+  assertValidRoleStatusTransition,
+} from "../../../const/roles.js";
 
 export async function addRole(RoleData, options = {}) {
   try {
@@ -13,10 +17,15 @@ export async function addRole(RoleData, options = {}) {
   }
 }
 
-export async function getRoleDetails() {
+export async function getRoleDetails(filters = {}) {
   try {
+    const where = {};
+    if (filters?.status) {
+      where.status = filters.status;
+    }
     return scoped(model.roleModel).findAll({
       attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+      ...(Object.keys(where).length > 0 ? { where } : {}),
     });
   } catch (error) {
     console.error("Error fetching Role details:", error);
@@ -24,11 +33,12 @@ export async function getRoleDetails() {
   }
 }
 
-export async function getSingleRoleDetails(roleId) {
+export async function getSingleRoleDetails(roleId, options = {}) {
   try {
     return scoped(model.roleModel).findOne({
       attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
       where: { roleId },
+      ...options,
     });
   } catch (error) {
     console.error("Error fetching Role details:", error);
@@ -62,7 +72,7 @@ export async function findRoleByRoleName(roleName) {
 
 export async function deleteRole(roleId, options = {}) {
   const existing = await scoped(model.roleModel).findOne({
-    attributes: ["roleId", "role", "code"],
+    attributes: ["roleId", "role", "code", "status"],
     where: { roleId },
     ...options,
   });
@@ -76,6 +86,8 @@ export async function deleteRole(roleId, options = {}) {
     throw error;
   }
 
+  assertRoleDeletable(existing);
+
   const deleted = await scoped(model.roleModel).destroy({ where: { roleId }, ...options });
   return deleted > 0;
 }
@@ -83,7 +95,7 @@ export async function deleteRole(roleId, options = {}) {
 export async function updateRole(roleId, RoleData, options = {}) {
   try {
     const existing = await scoped(model.roleModel).findOne({
-      attributes: ["roleId", "role", "code"],
+      attributes: ["roleId", "role", "code", "status"],
       where: { roleId },
       ...options,
     });
@@ -97,10 +109,16 @@ export async function updateRole(roleId, RoleData, options = {}) {
       throw error;
     }
 
-    // Ensure client cannot set code on custom roles
-    delete RoleData.code;
+    const updatePayload = { ...RoleData };
+    // Ensure client cannot set code or primary key on custom roles
+    delete updatePayload.code;
+    delete updatePayload.roleId;
 
-    return scoped(model.roleModel).update(RoleData, { where: { roleId }, ...options });
+    if (updatePayload.status !== undefined) {
+      assertValidRoleStatusTransition(existing.status, updatePayload.status);
+    }
+
+    return scoped(model.roleModel).update(updatePayload, { where: { roleId }, ...options });
   } catch (error) {
     console.error(`Error updating Role creation ${roleId}:`, error);
     throw error;

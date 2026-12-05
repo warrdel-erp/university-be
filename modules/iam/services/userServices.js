@@ -21,7 +21,7 @@ import * as model from "../../../models/index.js";
 import { PERMISSIONS } from "../../../const/permissions.js";
 import { SCOPES } from "../../../const/scopes.js";
 import * as userRoleService from "./userRoleService.js";
-import { SYSTEM_ROLE_CODES } from "../../../const/roles.js";
+import { SYSTEM_ROLE_CODES, ROLE_STATUSES } from "../../../const/roles.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 
@@ -632,12 +632,24 @@ async function seedLegacyRoleAndPermissions(
         role: "CLIENT_ADMIN",
         code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
         scope: SCOPES.UNIVERSITY,
+        status: ROLE_STATUSES.PUBLISH,
         universityId,
       },
       { transaction },
     );
-  } else if (!clientAdminRole.code || clientAdminRole.scope !== SCOPES.UNIVERSITY) {
-    await clientAdminRole.update({ code: SYSTEM_ROLE_CODES.CLIENT_ADMIN, scope: SCOPES.UNIVERSITY }, { transaction });
+  } else if (
+    !clientAdminRole.code ||
+    clientAdminRole.scope !== SCOPES.UNIVERSITY ||
+    clientAdminRole.status !== ROLE_STATUSES.PUBLISH
+  ) {
+    await clientAdminRole.update(
+      {
+        code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
+        scope: SCOPES.UNIVERSITY,
+        status: ROLE_STATUSES.PUBLISH,
+      },
+      { transaction },
+    );
   }
 
   // 2. CLIENT_ADMIN holds every permission
@@ -671,12 +683,24 @@ async function seedLegacyRoleAndPermissions(
         role: "TEACHER",
         code: SYSTEM_ROLE_CODES.TEACHER,
         scope: SCOPES.MY,
+        status: ROLE_STATUSES.PUBLISH,
         universityId,
       },
       { transaction },
     );
-  } else if (!teacherRole.code || teacherRole.scope !== SCOPES.MY) {
-    await teacherRole.update({ code: SYSTEM_ROLE_CODES.TEACHER, scope: SCOPES.MY }, { transaction });
+  } else if (
+    !teacherRole.code ||
+    teacherRole.scope !== SCOPES.MY ||
+    teacherRole.status !== ROLE_STATUSES.PUBLISH
+  ) {
+    await teacherRole.update(
+      {
+        code: SYSTEM_ROLE_CODES.TEACHER,
+        scope: SCOPES.MY,
+        status: ROLE_STATUSES.PUBLISH,
+      },
+      { transaction },
+    );
   }
 
   // 5. TEACHER permissions (MY-scoped default role; holds all personal/MY permissions)
@@ -1136,12 +1160,24 @@ export async function giveFullAccess(info) {
           role: "CLIENT_ADMIN",
           code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
           scope: SCOPES.UNIVERSITY,
+          status: ROLE_STATUSES.PUBLISH,
           universityId,
         },
         { transaction },
       );
-    } else if (!clientAdminRole.code || clientAdminRole.scope !== SCOPES.UNIVERSITY) {
-      await clientAdminRole.update({ code: SYSTEM_ROLE_CODES.CLIENT_ADMIN, scope: SCOPES.UNIVERSITY }, { transaction });
+    } else if (
+      !clientAdminRole.code ||
+      clientAdminRole.scope !== SCOPES.UNIVERSITY ||
+      clientAdminRole.status !== ROLE_STATUSES.PUBLISH
+    ) {
+      await clientAdminRole.update(
+        {
+          code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
+          scope: SCOPES.UNIVERSITY,
+          status: ROLE_STATUSES.PUBLISH,
+        },
+        { transaction },
+      );
     }
 
     const roleId = clientAdminRole.roleId;

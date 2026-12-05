@@ -3,7 +3,12 @@ import * as model from "../../../models/index.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { PERMISSIONS } from "../../../const/permissions.js";
 import { VALID_SCOPES } from "../../../const/scopes.js";
-import { isSystemRole } from "../../../const/roles.js";
+import {
+  isSystemRole,
+  resolveRoleStatus,
+  assertValidRoleStatusTransition,
+  assertRoleDeletable,
+} from "../../../const/roles.js";
 import { isPermissionAllowedForScope, getEffectiveScope } from "../../../utility/permissionUtility.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
@@ -24,6 +29,7 @@ function findDisallowedPermissions(permissionKeys, scope) {
 export async function addRole(RoleData) {
   return withAuditEvent(AUDIT_EVENTS.ROLE_CREATE, async ({ transaction }) => {
     assertValidScope(RoleData.scope || "INSTITUTE");
+    const status = resolveRoleStatus(RoleData.status);
     if (isSystemRole(RoleData.role)) {
       const error = new Error(`Cannot create role with reserved system name '${RoleData.role}'.`);
       error.statusCode = 403;
@@ -35,12 +41,18 @@ export async function addRole(RoleData) {
       error.statusCode = 400;
       throw error;
     }
-    return RoleCreationService.addRole({ ...RoleData, scope: RoleData.scope || "INSTITUTE" }, { transaction });
+    return RoleCreationService.addRole(
+      { ...RoleData, scope: RoleData.scope || "INSTITUTE", status },
+      { transaction },
+    );
   });
 }
 
-export async function getRoleDetails() {
-  return RoleCreationService.getRoleDetails();
+export async function getRoleDetails(filters = {}) {
+  if (filters?.status !== undefined && filters.status !== null && filters.status !== "") {
+    resolveRoleStatus(filters.status, { allowDefault: false });
+  }
+  return RoleCreationService.getRoleDetails(filters);
 }
 
 export async function getSingleRoleDetails(roleId) {
@@ -58,6 +70,7 @@ export async function deleteRole(roleId) {
       error.statusCode = 403;
       throw error;
     }
+    assertRoleDeletable(role);
     return RoleCreationService.deleteRole(roleId, { transaction });
   });
 }
@@ -81,6 +94,8 @@ export async function updateRole(roleId, RoleData) {
       throw error;
     }
 
+    assertValidRoleStatusTransition(role.status, RoleData.status);
+
     if (RoleData.scope !== undefined) {
       assertValidScope(RoleData.scope);
 
@@ -97,6 +112,37 @@ export async function updateRole(roleId, RoleData) {
       }
     }
     return RoleCreationService.updateRole(roleId, RoleData, { transaction });
+  });
+}
+
+/**
+ * Update a role's lifecycle status ('Draft' -> 'Publish').
+ * Once published, a role cannot revert back to Draft.
+ */
+export async function updateRoleStatus(roleId, status) {
+  return withAuditEvent(AUDIT_EVENTS.ROLE_STATUS_UPDATE, async ({ transaction }) => {
+    const role = await model.roleModel.findOne({ where: { roleId }, transaction });
+    if (!role) {
+      const error = new Error(`Role not found: ${roleId}`);
+      error.statusCode = 404;
+      throw error;
+    }
+    if (isSystemRole(role)) {
+      const error = new Error(`System role '${role.role}' cannot be modified.`);
+      error.statusCode = 403;
+      throw error;
+    }
+
+    assertValidRoleStatusTransition(role.status, status);
+
+    await RoleCreationService.updateRole(roleId, { status }, { transaction });
+    const updatedRole = await RoleCreationService.getSingleRoleDetails(roleId, { transaction });
+    if (!updatedRole) {
+      const error = new Error(`Role not found: ${roleId}`);
+      error.statusCode = 404;
+      throw error;
+    }
+    return updatedRole;
   });
 }
 
