@@ -64,51 +64,130 @@ const scheduleModel = sequelize.define(
             allowNull: false,
             field: "schedule_name",
         },
-        shiftHours: {
-            type: DataTypes.INTEGER,
+        scheduleType: {
+            type: DataTypes.STRING(100),
             allowNull: false,
-            field: "shift_hours",
+            defaultValue: "Fixed Schedule",
+            field: "schedule_type",
         },
-        minStartTime: {
-            type: DataTypes.TIME,
-            allowNull: false,
-            field: "min_start_time",
+        description: {
+            type: DataTypes.TEXT,
+            allowNull: true,
+            field: "description",
         },
-        minEndTime: {
-            type: DataTypes.TIME,
-            allowNull: false,
-            field: "min_end_time",
+        effectiveFrom: {
+            type: DataTypes.DATEONLY,
+            allowNull: true,
+            field: "effective_from",
         },
-        maxStartTime: {
-            type: DataTypes.TIME,
-            allowNull: false,
-            field: "max_start_time",
+        effectiveTo: {
+            type: DataTypes.DATEONLY,
+            allowNull: true,
+            field: "effective_to",
         },
-        maxEndTime: {
-            type: DataTypes.TIME,
+        workingDays: {
+            type: DataTypes.JSON,
             allowNull: false,
-            field: "max_end_time",
+            defaultValue: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+            field: "working_days",
+        },
+        weeklyOffPattern: {
+            type: DataTypes.STRING(50),
+            allowNull: false,
+            defaultValue: "SAME_EVERY_WEEK",
+            field: "weekly_off_pattern",
+        },
+        specificOffPattern: {
+            type: DataTypes.STRING(150),
+            allowNull: true,
+            field: "specific_off_pattern",
+        },
+        workingHoursMode: {
+            type: DataTypes.STRING(50),
+            allowNull: false,
+            defaultValue: "SAME_ALL_DAYS",
+            field: "working_hours_mode",
+        },
+        overnightShift: {
+            type: DataTypes.BOOLEAN,
+            allowNull: false,
+            defaultValue: false,
+            field: "overnight_shift",
         },
         startTime: {
             type: DataTypes.TIME,
-            allowNull: false,
+            allowNull: true,
             field: "start_time",
         },
         endTime: {
             type: DataTypes.TIME,
-            allowNull: false,
+            allowNull: true,
             field: "end_time",
         },
-        breakTime: {
-            type: DataTypes.TIME,
+        breaks: {
+            type: DataTypes.JSON,
             allowNull: true,
-            field: "break_time",
+            defaultValue: [],
+            field: "breaks",
         },
-        acceptExtraHours: {
-            type: DataTypes.BOOLEAN,
+        dayGroups: {
+            type: DataTypes.JSON,
+            allowNull: true,
+            defaultValue: [],
+            field: "day_groups",
+        },
+        applicability: {
+            type: DataTypes.JSON,
+            allowNull: true,
+            defaultValue: [],
+            field: "applicability",
+        },
+        shiftDurationMinutes: {
+            type: DataTypes.INTEGER,
             allowNull: false,
-            defaultValue: false,
-            field: "accept_extra_hours",
+            defaultValue: 0,
+            field: "shift_duration_minutes",
+        },
+        totalBreakMinutes: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: "total_break_minutes",
+        },
+        paidBreakMinutes: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: "paid_break_minutes",
+        },
+        unpaidBreakMinutes: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: "unpaid_break_minutes",
+        },
+        netWorkingMinutes: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: "net_working_minutes",
+        },
+        payableMinutes: {
+            type: DataTypes.INTEGER,
+            allowNull: false,
+            defaultValue: 0,
+            field: "payable_minutes",
+        },
+        status: {
+            type: DataTypes.ENUM("Draft", "Published"),
+            allowNull: false,
+            defaultValue: "Draft",
+            field: "status",
+        },
+        publishedAt: {
+            type: DataTypes.DATE,
+            allowNull: true,
+            field: "published_at",
         },
         createdBy: {
             type: DataTypes.INTEGER,

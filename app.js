@@ -21,6 +21,7 @@ import dormitoryModule from "./modules/dormitory/index.js";
 import examinationModule from "./modules/examination/index.js";
 import transportModule from "./modules/transport/index.js";
 import sharedModule from "./modules/shared/index.js";
+import leadershipDashboardModule from "./modules/leadership-dashboard/index.js";
 
 // middleware
 setupLogging(app);
@@ -68,6 +69,7 @@ app.use(dormitoryModule);
 app.use(transportModule);
 app.use(iamModule);
 app.use(sharedModule);
+app.use(leadershipDashboardModule);
 
 export { app };
 export default app;
