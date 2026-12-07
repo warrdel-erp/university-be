@@ -68,16 +68,37 @@ export function resolveDateRange(range) {
 }
 
 /**
+ * Parses JSON payloads returned as strings (e.g. MariaDB LONGTEXT/JSON columns)
+ */
+function parseAuditPayload(value) {
+  if (typeof value !== "string") return value ?? null;
+  let parsed = value;
+  for (let i = 0; i < 2 && typeof parsed === "string"; i++) {
+    const trimmed = parsed.trim();
+    if (!trimmed || trimmed === "null") return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return i === 0 ? value : parsed;
+    }
+  }
+  return parsed;
+}
+
+/**
  * Computes structured diff and changedFields array between oldData and newData
  */
 export function computeDiff(oldData, newData, action) {
+  const parsedOld = parseAuditPayload(oldData);
+  const parsedNew = parseAuditPayload(newData);
+
   const oldObj =
-    oldData && typeof oldData === "object" && !Array.isArray(oldData)
-      ? oldData
+    parsedOld && typeof parsedOld === "object" && !Array.isArray(parsedOld)
+      ? parsedOld
       : {};
   const newObj =
-    newData && typeof newData === "object" && !Array.isArray(newData)
-      ? newData
+    parsedNew && typeof parsedNew === "object" && !Array.isArray(parsedNew)
+      ? parsedNew
       : {};
 
   if (action === "CREATE") {
@@ -133,11 +154,10 @@ export function mapAuditLogRow(row) {
   const plain = row?.get ? row.get({ plain: true }) : row;
   if (!plain) return null;
 
-  const { changedFields, diff } = computeDiff(
-    plain.oldData,
-    plain.newData,
-    plain.action,
-  );
+  const oldData = parseAuditPayload(plain.oldData);
+  const newData = parseAuditPayload(plain.newData);
+
+  const { changedFields, diff } = computeDiff(oldData, newData, plain.action);
 
   return {
     eventLogId: plain.eventLogId,
@@ -150,8 +170,8 @@ export function mapAuditLogRow(row) {
     action: plain.action,
     changedFields,
     diff,
-    oldData: plain.oldData,
-    newData: plain.newData,
+    oldData,
+    newData,
     createdAt: plain.createdAt,
     event: plain.event
       ? {
