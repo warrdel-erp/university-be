@@ -1,27 +1,29 @@
 import {
   getCourseCode,
   getInstituteCode,
-} from "../../../repository/collegeRepository.js";
+} from "../../shared/repository/collegeRepository.js";
 import * as studentRepository from "../repository/studentRepository.js";
 import * as historyRepository from "../repository/studentClassSectionsHistoryRepository.js";
 import * as fileHandler from "../../../utility/fileHandler.js";
 import moment from "moment";
 import { uploadFile } from "../../../utility/awsServices.js";
 import sequelize from "../../../database/sequelizeConfig.js";
-import { getSettingValue } from "../../../repository/settingRepository.js";
-import { getEmployeeCodesTypesForStudentImport } from "../../../repository/codeMasterRepository.js";
+import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
+import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { getSettingValue } from "../../shared/repository/settingRepository.js";
+import { getEmployeeCodesTypesForStudentImport } from "../../shared/repository/codeMasterRepository.js";
 import {
   getCourseByName,
   getClassByName,
   getCourseByCourseId,
-} from "../../../repository/courseRepository.js";
+} from "../../academics/repository/courseRepository.js";
 import { findClassSectionTermById } from "../repository/classSectionTermRepository.js";
 import { buildTermName } from "../../../utility/courseTerms.js";
-import { studentRegister } from "../../../services/userServices.js";
-import * as acedmicYearCreationService from "../../../repository/acedmicYearRepository.js";
-import * as sessionRepository from "../../../repository/sessionRepository.js";
-import * as roleRepository from "../../../repository/roleRepository.js";
-import * as studentFeeInvoiceRepo from "../../../repository/studentFeeInvoiceRepository.js";
+import { studentRegister } from "../../iam/services/userServices.js";
+import * as acedmicYearCreationService from "../../academics/repository/acedmicYearRepository.js";
+import * as sessionRepository from "../../academics/repository/sessionRepository.js";
+import * as roleRepository from "../../iam/repository/roleRepository.js";
+import * as studentFeeInvoiceRepo from "../../finance/repository/studentFeeInvoiceRepository.js";
 import * as libraryRepository from "../../library/repository/libraryCreationRepository.js";
 import * as timeTableCreateRepository from "../../timetable/repository/timeTablecreateRepository.js";
 import * as model from "../../../models/index.js";
@@ -42,6 +44,94 @@ import {
   resolveSourcePeriodsByDateWiseIds,
 } from "../../../utility/attendancePlacement.js";
 import { parseCustomDate } from "../../../utility/dateFormat.js";
+import { STUDENT_STATUS_OPTIONS, studentStatus } from "../../../constant.js";
+
+const DEFAULT_IMPORT_STUDENT_STATUS = "active";
+
+const normalizeStatusHeaderKey = (key) =>
+  String(key).trim().toLowerCase().replace(/[\s_-]+/g, "");
+
+const normalizeStatusToken = (value) =>
+  String(value).trim().toLowerCase().replace(/[\s_-]+/g, " ");
+
+const STUDENT_STATUS_LOOKUP = (() => {
+  const map = new Map();
+  for (const option of STUDENT_STATUS_OPTIONS) {
+    map.set(normalizeStatusToken(option.value), option.value);
+    map.set(normalizeStatusToken(option.label), option.value);
+  }
+  map.set("inactive", "deactive");
+  map.set("in active", "deactive");
+  map.set("deactivated", "deactive");
+  return map;
+})();
+
+/**
+ * Normalizes a studentStatus cell value from an Excel import row to the DB ENUM value.
+ * Blank/missing values default to "active"; "inactive" aliases map to "deactive".
+ */
+export function normalizeImportedStudentStatus(rawValue, rowNumber = 1) {
+  if (rawValue === undefined || rawValue === null) {
+    return DEFAULT_IMPORT_STUDENT_STATUS;
+  }
+  const trimmed = String(rawValue).trim();
+  if (trimmed === "") {
+    return DEFAULT_IMPORT_STUDENT_STATUS;
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    const index = Number(trimmed);
+    if (index >= 1 && index <= studentStatus.length) {
+      return studentStatus[index - 1];
+    }
+  }
+
+  const normalized = STUDENT_STATUS_LOOKUP.get(normalizeStatusToken(trimmed));
+  if (normalized) {
+    return normalized;
+  }
+
+  const error = new Error(
+    `Row ${rowNumber}: Invalid studentStatus "${trimmed}". Allowed values: ${studentStatus.join(", ")}, inactive`,
+  );
+  error.statusCode = 400;
+  throw error;
+}
+
+/**
+ * Extracts student status from Excel row header variants (`studentStatus`, `status`, etc.),
+ * removes raw alias keys, and sets the normalized `studentStatus` field on `row`.
+ */
+export function applyImportedStudentStatus(row, rowNumber = 1) {
+  const statusKeys = [];
+  const genericStatusKeys = [];
+
+  for (const key of Object.keys(row)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (normalizedKey === "studentstatus") {
+      statusKeys.push(key);
+    } else if (normalizedKey === "status") {
+      genericStatusKeys.push(key);
+    }
+  }
+
+  const candidateKeys = [...statusKeys, ...genericStatusKeys];
+  let selectedValue;
+  for (const key of candidateKeys) {
+    const val = row[key];
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      selectedValue = val;
+      break;
+    }
+  }
+
+  for (const key of candidateKeys) {
+    delete row[key];
+  }
+
+  row.studentStatus = normalizeImportedStudentStatus(selectedValue, rowNumber);
+  return row.studentStatus;
+}
 
 function normalizeAffiliatedUniversityId(value) {
   if (value == null || value === "") return null;
@@ -149,8 +239,7 @@ export async function addStudent(
   academicYearId,
   sessionId,
 ) {
-  const transaction = await sequelize.transaction();
-  try {
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_CREATE, async ({ transaction }) => {
     // Upload files and update info object
     if (files && Object.keys(files).length > 0) {
       const uploadPromises = Object.keys(files).map(async (key) => {
@@ -272,7 +361,7 @@ export async function addStudent(
     );
     const studentId = student.dataValues.studentId;
 
-    const { email, phoneNumber, mobileNumber, scholarNumber } =
+    const { email, phoneNumber, mobileNumber, scholarNumber, instituteId } =
       student.dataValues;
     const role = "Student";
     const registerStudentData = {
@@ -283,6 +372,7 @@ export async function addStudent(
       scholarNumber,
       role,
       universityId,
+      instituteId: instituteId ?? info.instituteId,
       roleId,
     };
 
@@ -383,8 +473,6 @@ export async function addStudent(
       transaction,
     );
 
-    await transaction.commit();
-
     const plainStudent =
       typeof student.get === "function"
         ? student.get({ plain: true })
@@ -410,13 +498,7 @@ export async function addStudent(
       corsAddressDetails: CorsAddressDetails,
       allDropDownData,
     };
-  } catch (error) {
-    if (!transaction.finished) {
-      await transaction.rollback();
-    }
-    console.error("Error adding student:", error);
-    throw error;
-  }
+  });
 }
 
 async function assertStudentEnrollNumberAvailable(enrollNumber) {
@@ -447,8 +529,7 @@ async function assertStudentEmailAvailable(email) {
 
 async function resolveStudentRoleId() {
   const roleId = await roleRepository.findStudentRoleId();
-  if (!roleId) throw new Error("STUDENT role not found in role table");
-  return roleId;
+  return roleId || null;
 }
 
 export async function addStudentWithFeePlanProfile({ info, files, createdBy }) {
@@ -654,8 +735,7 @@ async function resolveImportRoleId(roleId) {
 }
 
 export async function importStudentData(excelData, data) {
-  const transaction = await sequelize.transaction();
-  try {
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_IMPORT, async ({ transaction }) => {
     const studentMapping = [];
     const results = [];
     const importRoleId = await resolveImportRoleId(data.roleId);
@@ -669,13 +749,15 @@ export async function importStudentData(excelData, data) {
       return acc;
     }, {});
 
-    for (const student of excelData) {
+    for (const [index, student] of excelData.entries()) {
       // Step 3: Merge excel student row with additional payload
       const convertedData = { ...student, ...data };
+      applyImportedStudentStatus(convertedData, index + 1);
       const matchedPairs = [];
 
       // Step 4: Match student data to code master entries
       for (const key in convertedData) {
+        if (key === "studentStatus") continue;
         const matchedCodeMaster = codeMasterLookup[key.toLowerCase()];
         if (matchedCodeMaster) {
           const matchingCodes = matchedCodeMaster.codes.filter(
@@ -773,6 +855,7 @@ export async function importStudentData(excelData, data) {
         mobileNumber,
         scholarNumber,
         universityId,
+        instituteId,
       } = result.dataValues;
       const registerStudentData = {
         studentId,
@@ -781,6 +864,7 @@ export async function importStudentData(excelData, data) {
         mobileNumber,
         scholarNumber,
         universityId,
+        instituteId: instituteId ?? convertedData.instituteId,
         role,
         roleId: importRoleId,
       };
@@ -836,9 +920,6 @@ export async function importStudentData(excelData, data) {
       await historyRepository.bulkCreateHistory(historyEntries, transaction);
     }
 
-    // Step 11: Commit transaction
-    await transaction.commit();
-
     return {
       insertedCount: results.length,
       students: results.map((student) => ({
@@ -846,15 +927,10 @@ export async function importStudentData(excelData, data) {
         scholarNumber: student.dataValues.scholarNumber,
         name: student.dataValues.firstName,
         courseId: student.dataValues.courseId,
+        studentStatus: student.dataValues.studentStatus,
       })),
     };
-  } catch (error) {
-    if (!transaction.finished) {
-      await transaction.rollback();
-    }
-    console.error("Error in importing student data:", error);
-    throw error;
-  }
+  });
 }
 
 // this correct final
@@ -1153,9 +1229,7 @@ async function applyStudentMetaDataUpdates(studentId, info, transaction) {
 }
 
 export async function updateStudentDetails(StudentId, info, files, createdBy) {
-  const transaction = await sequelize.transaction();
-
-  try {
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_UPDATE, async ({ transaction }) => {
     // Upload files if present
     if (files && typeof files === "object") {
       for (const key of Object.keys(files)) {
@@ -1276,8 +1350,6 @@ export async function updateStudentDetails(StudentId, info, files, createdBy) {
 
     await applyStudentMetaDataUpdates(StudentId, info, transaction);
 
-    await transaction.commit();
-
     const studentRow = await getSingleStudentDetail(StudentId);
     if (!studentRow) {
       throw new Error("Student not found");
@@ -1290,48 +1362,43 @@ export async function updateStudentDetails(StudentId, info, files, createdBy) {
       rowsUpdated,
       student: plainStudent,
     };
-  } catch (error) {
-    await transaction.rollback();
-    console.error("Error updating student:", error);
-    throw error;
-  }
+  });
 }
 
 export async function deleteStudentDetail(studentId) {
-  try {
-    // Fetch entrance and address details in parallel
-    const [entranceDetails, addressDetails] = await Promise.all([
-      studentRepository.findEntranceDetailsByStudentId(studentId),
-      studentRepository.findStudentAddressByStudentId(studentId),
-    ]);
-
-    // Extract IDs
-    const entranceIds = entranceDetails.map(
-      (detail) => detail.dataValues.students_entrance_detail_id,
-    );
-    const addressId = addressDetails?.dataValues?.students_address_id;
-
-    // Perform deletions in parallel
-    const [deleteEntranceResult, deleteAddressResult, deleteStudentResult] =
-      await Promise.all([
-        studentRepository.deleteStudentEntranceDetail(entranceIds),
-        studentRepository.deleteStudentAddressDetail(addressId),
-        studentRepository.deleteStudentDetail(studentId),
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_DELETE, async ({ transaction }) => {
+    try {
+      // Fetch entrance and address details in parallel
+      const [entranceDetails, addressDetails] = await Promise.all([
+        studentRepository.findEntranceDetailsByStudentId(studentId),
+        studentRepository.findStudentAddressByStudentId(studentId),
       ]);
 
-    // Check if all deletions successful
-    if (deleteEntranceResult && deleteAddressResult && deleteStudentResult) {
-      return { message: "Student and related records deleted successfully" };
-    } else {
-      return { message: "Some records were not found or not deleted" };
+      // Extract IDs
+      const entranceIds = entranceDetails.map(
+        (detail) => detail.dataValues.students_entrance_detail_id,
+      );
+      const addressId = addressDetails?.dataValues?.students_address_id;
+
+      // Perform deletions in parallel
+      const [deleteEntranceResult, deleteAddressResult, deleteStudentResult] =
+        await Promise.all([
+          studentRepository.deleteStudentEntranceDetail(entranceIds, { transaction }),
+          studentRepository.deleteStudentAddressDetail(addressId, { transaction }),
+          studentRepository.deleteStudentDetail(studentId, { transaction }),
+        ]);
+
+      // Check if all deletions successful
+      if (deleteEntranceResult && deleteAddressResult && deleteStudentResult) {
+        return { message: "Student and related records deleted successfully" };
+      } else {
+        return { message: "Some records were not found or not deleted" };
+      }
+    } catch (error) {
+      console.error("Error deleting student:", error);
+      throw error;
     }
-  } catch (error) {
-    console.error("Error deleting student:", error);
-    return {
-      message: "An error occurred while trying to delete the student",
-      error: error.message,
-    };
-  }
+  });
 }
 
 export async function getEmptyEnrollNumber({
@@ -1353,11 +1420,13 @@ export async function getEmptyEnrollNumber({
 }
 
 export async function studentCourseMapping(data) {
-  return await studentRepository.studentCourseMapping(data);
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_COURSE_MAP, async ({ transaction }) => {
+    return await studentRepository.studentCourseMapping(data, transaction);
+  });
 }
 
 export async function sectionStudentMapping(data, createdBy) {
-  try {
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_SECTION_MAP, async ({ transaction }) => {
     const classSectionTermId = Number(data.classSectionTermId);
     if (!classSectionTermId) {
       const error = new Error("classSectionTermId is required");
@@ -1375,8 +1444,8 @@ export async function sectionStudentMapping(data, createdBy) {
           studentId: id,
           classSectionTermId,
           createdBy,
-        });
-      const result = await studentRepository.sectionStudentMapping(entryData);
+        }, transaction);
+      const result = await studentRepository.sectionStudentMapping(entryData, transaction);
 
       const placement = await resolveClassSectionPlacementFromTermId(
         entryData.classSectionTermId,
@@ -1388,21 +1457,18 @@ export async function sectionStudentMapping(data, createdBy) {
           classSectionTermId: entryData.classSectionTermId,
           status: "current",
           createdBy,
-        });
+        }, transaction);
       }
 
       await studentRepository.updateStudentDetails(id, {
         classSectionTermId: entryData.classSectionTermId,
-      });
+      }, transaction);
 
       results.push(result);
     }
 
     return results;
-  } catch (error) {
-    console.error("Error in sectionStudentMapping:", error);
-    throw error;
-  }
+  });
 }
 
 export async function getSectionStudentMapping(
@@ -1424,8 +1490,10 @@ export async function getSectionStudentMapping(
 }
 
 export async function addElectiveSubject(data, createdBy) {
-  data.createdBy = createdBy;
-  return await studentRepository.addElectiveSubject(data);
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_ELECTIVE_MAP, async ({ transaction }) => {
+    data.createdBy = createdBy;
+    return await studentRepository.addElectiveSubject(data, transaction);
+  });
 }
 
 function asPlain(record) {
@@ -1951,8 +2019,7 @@ export async function promoteStudent(data) {
     currentSection?.classSectionsId ?? currentTermRow.classSectionsId ?? null;
   const createdBy = data.createdBy ?? null;
 
-  const transaction = await sequelize.transaction();
-  try {
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
     const result = await studentRepository.promoteStudent(
       data.studentId,
       {
@@ -1986,8 +2053,6 @@ export async function promoteStudent(data) {
       transaction,
     );
 
-    await transaction.commit();
-
     return {
       message: "Student promoted",
       result,
@@ -2008,10 +2073,7 @@ export async function promoteStudent(data) {
         },
       },
     };
-  } catch (error) {
-    await transaction.rollback();
-    throw error;
-  }
+  });
 }
 
 function incrementScholarNumber(scholarNumber) {

@@ -4,16 +4,16 @@ import { requestContext } from "../../../utility/requestContext.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { Op } from "sequelize";
 
-export async function addPolicy(data) {
-  return scoped(model.leavePolicyModel).create(data);
+export async function addPolicy(data, options = {}) {
+  return scoped(model.leavePolicyModel).create(data, options);
 }
 
 /**
  * Creates a complete Leave Policy with its Entitlements (leave types)
  * and Role Assignments (including selected employees).
  */
-export async function createFullPolicy({ policyData, entitlements = [], roleAssignments = [] }) {
-  return sequelize.transaction(async (t) => {
+export async function createFullPolicy({ policyData, entitlements = [], roleAssignments = [] }, options = {}) {
+  const execute = async (t) => {
     // 1. Create main Leave Policy
     const policy = await scoped(model.leavePolicyModel).create(policyData, { transaction: t });
     const policyId = policy.policyId || policy.dataValues?.policyId;
@@ -35,6 +35,7 @@ export async function createFullPolicy({ policyData, entitlements = [], roleAssi
       }));
       createdEntitlements = await model.leavePolicyEntitlementModel.bulkCreate(entitlementRecords, {
         transaction: t,
+        individualHooks: true,
         validate: true,
       });
     }
@@ -73,6 +74,7 @@ export async function createFullPolicy({ policyData, entitlements = [], roleAssi
           }));
           createdEmployees = await model.leavePolicyEmployeeModel.bulkCreate(empRecords, {
             transaction: t,
+            individualHooks: true,
           });
         }
 
@@ -85,7 +87,12 @@ export async function createFullPolicy({ policyData, entitlements = [], roleAssi
 
     // 4. Reload full policy with associations
     return getPolicyById(policyId, { transaction: t });
-  });
+  };
+
+  if (options.transaction) {
+    return execute(options.transaction);
+  }
+  return sequelize.transaction(execute);
 }
 
 export async function getPolicies(filters = {}) {
@@ -231,9 +238,7 @@ export async function getPolicyById(policyId, options = {}) {
 }
 
 export async function updatePolicy(policyId, data, options = {}) {
-  return sequelize.transaction(async (t) => {
-    const txn = options.transaction || t;
-
+  const execute = async (txn) => {
     const existing = await scoped(model.leavePolicyModel).findOne({
       where: { policyId },
       transaction: txn,
@@ -255,6 +260,7 @@ export async function updatePolicy(policyId, data, options = {}) {
 
     const result = await scoped(model.leavePolicyModel).update(policyFields, {
       where: { policyId },
+      individualHooks: true,
       transaction: txn,
     });
 
@@ -262,6 +268,7 @@ export async function updatePolicy(policyId, data, options = {}) {
     if (Array.isArray(finalEntitlements)) {
       await model.leavePolicyEntitlementModel.destroy({
         where: { policyId },
+        individualHooks: true,
         transaction: txn,
         force: true,
       });
@@ -281,6 +288,7 @@ export async function updatePolicy(policyId, data, options = {}) {
         }));
         await model.leavePolicyEntitlementModel.bulkCreate(entitlementRecords, {
           transaction: txn,
+          individualHooks: true,
           validate: true,
         });
       }
@@ -297,10 +305,12 @@ export async function updatePolicy(policyId, data, options = {}) {
       if (existingRoleIds.length > 0) {
         await model.leavePolicyEmployeeModel.destroy({
           where: { policyRoleId: existingRoleIds },
+          individualHooks: true,
           transaction: txn,
         });
         await model.leavePolicyRoleModel.destroy({
           where: { policyId },
+          individualHooks: true,
           transaction: txn,
         });
       }
@@ -333,19 +343,26 @@ export async function updatePolicy(policyId, data, options = {}) {
           }));
           await model.leavePolicyEmployeeModel.bulkCreate(empRecords, {
             transaction: txn,
+            individualHooks: true,
           });
         }
       }
     }
 
     return result;
-  });
+  };
+
+  if (options.transaction) {
+    return execute(options.transaction);
+  }
+  return sequelize.transaction(execute);
 }
 
-export async function deletePolicy(policyId) {
+export async function deletePolicy(policyId, options = {}) {
   const existing = await scoped(model.leavePolicyModel).findOne({
     attributes: ["policyId"],
     where: { policyId },
+    ...(options.transaction ? { transaction: options.transaction } : {}),
   });
   if (!existing) {
     return false;
@@ -353,6 +370,8 @@ export async function deletePolicy(policyId) {
 
   const deleted = await scoped(model.leavePolicyModel).destroy({
     where: { policyId },
+    individualHooks: true,
+    ...(options.transaction ? { transaction: options.transaction } : {}),
   });
   return deleted > 0;
 }
@@ -364,16 +383,45 @@ export async function deletePolicy(policyId) {
 export async function getRolesSummary({ instituteId, universityId } = {}) {
   const currentUniversityId = universityId || requestContext.getStore()?.universityId;
 
-  // 1. Get all active roles belonging to the current university
-  const roleWhere = { deletedAt: null };
+  // 1. Get all active non-student roles belonging to the current university
+  const roleWhere = {
+    deletedAt: null,
+    [Op.and]: [
+      {
+        [Op.or]: [
+          { code: null },
+          { code: { [Op.ne]: "SYS_STUDENT" } },
+        ],
+      },
+      {
+        role: {
+          [Op.notLike]: "%student%",
+        },
+      },
+      {
+        role: {
+          [Op.notLike]: "%studnet%",
+        },
+      },
+    ],
+  };
   if (currentUniversityId) {
     roleWhere.universityId = currentUniversityId;
   }
 
-  const roles = await model.roleModel.findAll({
+  const rawRoles = await model.roleModel.findAll({
     where: roleWhere,
     attributes: ["roleId", "role", "code", "scope"],
     order: [["role", "ASC"]],
+  });
+
+  // Extra safety: Filter out any student or studnet roles
+  const roles = rawRoles.filter((r) => {
+    const roleName = (r.role || "").toLowerCase();
+    const code = (r.code || "").toUpperCase();
+    if (code === "SYS_STUDENT") return false;
+    if (roleName.includes("student") || roleName.includes("studnet")) return false;
+    return true;
   });
 
   // 2. Get active policy role mappings with parent policy details
@@ -468,10 +516,6 @@ export async function getRolesSummary({ instituteId, universityId } = {}) {
   return summary;
 }
 
-/**
- * Returns employees belonging to a specific role, along with their current policy.
- * Powers the "Select Employees" side drawer in the UI.
- */
 export async function getRoleEmployees(roleId, { search, policyId, instituteId, universityId } = {}) {
   const currentUniversityId = universityId || requestContext.getStore()?.universityId;
 

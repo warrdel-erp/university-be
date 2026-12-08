@@ -10,6 +10,15 @@ const subjectComponentModel = sequelize.define(
       autoIncrement: true,
       field: 'id',
     },
+    universityId: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      field: 'university_id',
+      references: {
+        model: 'university',
+        key: 'university_id',
+      },
+    },
     componentName: {
       type: DataTypes.STRING(150),
       allowNull: false,
@@ -18,8 +27,15 @@ const subjectComponentModel = sequelize.define(
     code: {
       type: DataTypes.STRING(20),
       allowNull: false,
-      unique: true,
       field: 'code',
+      validate: {
+        notEmpty: { msg: 'code is required' },
+        noComma(value) {
+          if (typeof value === 'string' && value.includes(',')) {
+            throw new Error('Component code cannot contain commas (,)');
+          }
+        },
+      },
     },
     description: {
       type: DataTypes.STRING(250),
@@ -44,14 +60,26 @@ const subjectComponentModel = sequelize.define(
     timestamps: true,
     createdAt: 'created_at',
     updatedAt: 'updated_at',
+    indexes: [
+      {
+        unique: true,
+        name: 'unique_university_subject_component_code',
+        fields: ['university_id', 'code'],
+      },
+    ],
   }
 );
 
+subjectComponentModel.beforeValidate((instance) => {
+  if (typeof instance.code === 'string') {
+    instance.code = instance.code.trim().toUpperCase();
+  }
+});
+
 subjectComponentModel.scopeConfig = {
-  university: false,
+  university: true,
   institute: false,
   academicYear: false,
 };
 
 export default subjectComponentModel;
-

@@ -522,7 +522,7 @@ export async function updateEmployee(employeeId, data, transaction) {
 
         return await scoped(model.employeeModel).update(
             data,
-            { where: { employeeId: existing.employeeId }, transaction },
+            { where: { employeeId: existing.employeeId }, transaction, individualHooks: true },
         );
     } catch (error) {
         console.error('Error in update employee:', error);
@@ -595,9 +595,10 @@ export async function getSingleEmployeeDetails(id) {
     }
 }
 
-export async function deleteEmployeeDetail(employeeId) {
+export async function deleteEmployeeDetail(employeeId, options = {}) {
+    const opts = options?.transaction ? options : (options?.commit ? { transaction: options } : options);
     try {
-        const existing = await assertScopedEmployee(employeeId);
+        const existing = await assertScopedEmployee(employeeId, opts);
         if (!existing) {
             throw new Error('Employee not found');
         }
@@ -607,6 +608,7 @@ export async function deleteEmployeeDetail(employeeId) {
         await scoped(model.employeeModel).destroy({
             where: { userId: existing.userId },
             individualHooks: true,
+            ...(opts?.transaction ? { transaction: opts.transaction } : {}),
         });
         return { message: 'employee deleted successfully' };
     } catch (error) {
@@ -638,7 +640,7 @@ export async function createEmployeeWithDetails(employeeData, officeData, addres
 // 5. Academic & Schedule Operations
 // ============================================================================
 
-export async function getPreviousEnrollNumber(campusCode, instituteCode) {
+export async function getPreviousEnrollNumber(campusCode, instituteCode, transaction = null) {
     try {
         return await scoped(model.employeeModel).findOne({
             attributes: ['employee_Code'],
@@ -648,6 +650,7 @@ export async function getPreviousEnrollNumber(campusCode, instituteCode) {
                 },
             },
             order: [['employee_Code', 'DESC']],
+            ...(transaction ? { transaction } : {}),
         });
     } catch (error) {
         console.error(`Error in get Previous Enroll Number for campus ${campusCode} and institue Code ${instituteCode}:`, error);

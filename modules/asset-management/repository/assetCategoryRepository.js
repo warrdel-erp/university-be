@@ -53,3 +53,52 @@ export async function deleteAssetCategory(assetCategoryId, options = {}) {
   });
   return deleted > 0;
 }
+
+export const DEFAULT_ASSET_CATEGORIES = [
+  { name: "Land & Buildings", codePrefix: "LDB" },
+  { name: "Furniture & Fixtures", codePrefix: "FURN" },
+  { name: "IT Assets", codePrefix: "IT" },
+  { name: "Software & Licenses", codePrefix: "SWL" },
+  { name: "Office Equipment", codePrefix: "AV" },
+  { name: "Vehicles", codePrefix: "VEH" },
+  { name: "Plant & Machinery", codePrefix: "PLM" },
+  { name: "Electrical & Utility Equipment", codePrefix: "ELE" },
+  { name: "Tools & Instruments", codePrefix: "LIB" },
+  { name: "Security Equipment", codePrefix: "SEC" },
+  { name: "Other Equipment", codePrefix: "OTH" },
+  { name: "Intangible Assets", codePrefix: "INT" },
+];
+
+export async function createDefaultAssetCategoriesForInstitute(
+  { instituteId, universityId },
+  transaction
+) {
+  if (!instituteId) return [];
+
+  const existingRows = await model.assetCategoryModel.findAll({
+    where: { instituteId },
+    attributes: ["name"],
+    transaction,
+  });
+
+  const existingNames = new Set(existingRows.map((r) => r.name));
+
+  const toCreate = [];
+  for (const cat of DEFAULT_ASSET_CATEGORIES) {
+    if (!existingNames.has(cat.name)) {
+      toCreate.push({
+        name: cat.name,
+        codePrefix: cat.codePrefix,
+        instituteId,
+        universityId: universityId ?? null,
+      });
+    }
+  }
+
+  if (toCreate.length > 0) {
+    return model.assetCategoryModel.bulkCreate(toCreate, { transaction });
+  }
+
+  return [];
+}
+

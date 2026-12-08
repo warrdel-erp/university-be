@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import { findEmailByEmail } from "../repository/userRepository.js";
+import { findEmailByEmail } from "../modules/iam/repository/userRepository.js";
 import {
   requestContext,
   buildRequestContextStore,

@@ -1,5 +1,5 @@
 import { requestContext } from "../requestContext.js";
-import { createEvent } from "../../repository/eventRepository.js";
+import { createEvent } from "../../modules/shared/repository/eventRepository.js";
 
 export function getAuditContext() {
   const store = requestContext.getStore();

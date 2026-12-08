@@ -47,6 +47,12 @@ const studentFeePaymentModel = sequelize.define(
       allowNull: false,
       field: "payment_method",
     },
+    paymentDate: {
+      type: DataTypes.DATEONLY,
+      allowNull: true,
+      defaultValue: null,
+      field: "payment_date",
+    },
     referenceNumber: {
       type: DataTypes.STRING(150),
       allowNull: true,
