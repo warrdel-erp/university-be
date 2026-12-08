@@ -21,6 +21,7 @@ import studentHallTicketRoute from "./routes/studentHallTicketRoute.js";
 import answerSheetQrRoute from "./routes/answerSheetQrRoute.js";
 import examResultRoute from "./routes/examResultRoute.js";
 import examOperationsRoute from "./routes/examOperationsRoute.js";
+import coeDashboardRoute from "./routes/coeDashboardRoute.js";
 
 const examinationRouter = Router();
 
@@ -46,5 +47,6 @@ examinationRouter.use("/studentHallTicket", studentHallTicketRoute);
 examinationRouter.use("/answerSheetQr", answerSheetQrRoute);
 examinationRouter.use("/examResult", examResultRoute);
 examinationRouter.use("/examOperations", examOperationsRoute);
+examinationRouter.use("/coeDashboard", coeDashboardRoute);
 
 export default examinationRouter;

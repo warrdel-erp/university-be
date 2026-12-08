@@ -8,6 +8,7 @@ import billingSchedulePaymentTermsRoute from "./routes/billingSchedulePaymentTer
 import studentFeeInvoiceRoute from "./routes/studentFeeInvoiceRoute.js";
 import studentFeePaymentRoute from "./routes/studentFeePaymentRoute.js";
 import studentBillingBreakdownRoute from "./routes/studentBillingBreakdownRoute.js";
+import financeDashboardRoute from "./routes/financeDashboardRoute.js";
 
 const financeRouter = Router();
 
@@ -20,5 +21,6 @@ financeRouter.use("/billingSchedulePaymentTerms", billingSchedulePaymentTermsRou
 financeRouter.use("/studentFeeInvoice", studentFeeInvoiceRoute);
 financeRouter.use("/studentFeePayment", studentFeePaymentRoute);
 financeRouter.use("/studentBillingBreakdown", studentBillingBreakdownRoute);
+financeRouter.use("/financeDashboard", financeDashboardRoute);
 
 export default financeRouter;
