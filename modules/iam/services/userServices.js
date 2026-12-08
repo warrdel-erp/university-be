@@ -1,5 +1,6 @@
 import { createDefaultDepartmentsForInstitute } from "../../../modules/organization/repository/departmentRepository.js";
 import { createDefaultAssetCategoriesForInstitute } from "../../../modules/asset-management/repository/assetCategoryRepository.js";
+import { createDefaultFeeTypeCategoriesForUniversity } from "../../../modules/finance/repository/feeTypeCategoryRepository.js";
 import * as registerRepository from "../repository/userRepository.js";
 import * as userRoleRepository from "../repository/userRoleRepository.js";
 import { Op } from "sequelize";
@@ -778,6 +779,9 @@ export async function initialSetup(info) {
 
     // 2a. Seed Default Components & Curriculum Categories for new University
     await seedDefaultComponentsAndCategoriesForUniversity(university.universityId, transaction);
+
+    // 2b. Seed Default Fee Type Categories for new University
+    await createDefaultFeeTypeCategoriesForUniversity(university.universityId, transaction);
 
     // 3. Hash Password & Create User
     const hashedPassword = await bcrypt.hashSync(password, salt);
