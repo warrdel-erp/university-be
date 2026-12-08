@@ -587,6 +587,7 @@ export const AUDIT_EVENTS = Object.freeze({
     // ─── Roles & Permissions ────────────────────────────────────────────────
     ROLE_CREATE                                  : "Role Create",
     ROLE_UPDATE                                  : "Role Update",
+    ROLE_STATUS_UPDATE                           : "Role Status Update",
     ROLE_DELETE                                  : "Role Delete",
     ROLE_PERMISSIONS_ASSIGN                      : "Role Permissions Assign",
     PERMISSION_CREATE                            : "Permission Create",

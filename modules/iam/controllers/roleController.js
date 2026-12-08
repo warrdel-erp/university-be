@@ -19,7 +19,11 @@ export async function addRole(req, res) {
 
 export async function getAllRole(req, res) {
     try {
-        const role = await RoleCreation.getRoleDetails();
+        const filters = {};
+        if (req.query?.status !== undefined && req.query.status !== "") {
+            filters.status = req.query.status;
+        }
+        const role = await RoleCreation.getRoleDetails(filters);
         res.status(200).json(role);
     } catch (error) {
         const statusCode = error.statusCode || 500;
@@ -56,9 +60,30 @@ export async function updateRole(req, res) {
     }
 }
 
+export async function updateRoleStatus(req, res) {
+    try {
+        const roleId = req.params.roleId || req.body.roleId;
+        const { status } = req.body;
+        if (!roleId) {
+            return res.status(400).json({ error: "roleId is required", message: "roleId is required" });
+        }
+        if (status === undefined || status === null || status === "") {
+            return res.status(400).json({
+                error: "status is required ('Draft' or 'Publish')",
+                message: "status is required ('Draft' or 'Publish')",
+            });
+        }
+        const role = await RoleCreation.updateRoleStatus(roleId, status);
+        res.status(200).json({ message: `Role status updated to '${status}' successfully`, Role: role });
+    } catch (error) {
+        const statusCode = error.statusCode || 500;
+        res.status(statusCode).json({ error: error.message, message: error.message });
+    }
+}
+
 export async function deleteRole(req, res) {
     try {
-        const { roleId } = req.query;
+        const roleId = req.query.roleId || req.params.roleId || req.body?.roleId;
         if (!roleId) {
             return res.status(400).json({ message: "roleId is required" });
         }
