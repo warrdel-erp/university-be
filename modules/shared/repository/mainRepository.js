@@ -236,6 +236,19 @@ export async function findSpecializationById(specializationId, options = {}) {
     }
 }
 
+export async function findAllSubjectComponents(options = {}) {
+    try {
+        return await scoped(model.subjectComponentModel).findAll({
+            attributes: ['id', 'universityId', 'componentName', 'code', 'description'],
+            order: [['id', 'ASC']],
+            transaction: options.transaction,
+        });
+    } catch (error) {
+        console.error("Error finding subject components:", error);
+        throw error;
+    }
+}
+
 export async function addSubject(data, options = {}) {
     try {
         const existing = await scoped(model.subjectModel).findOne({

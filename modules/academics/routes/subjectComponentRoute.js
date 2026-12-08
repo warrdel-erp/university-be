@@ -17,6 +17,15 @@ const positiveIntegerId = z.coerce
   .int({ message: "id must be an integer" })
   .positive({ message: "id must be positive" });
 
+const componentCodeSchema = z
+  .string()
+  .trim()
+  .min(1, "code is required")
+  .max(20, "code must be at most 20 characters")
+  .refine((val) => !val.includes(","), {
+    message: "Component code cannot contain commas (,)",
+  });
+
 const addSubjectComponentSchema = z
   .object({
     universityId: positiveIntegerId.optional(),
@@ -24,7 +33,7 @@ const addSubjectComponentSchema = z
     componentName: z.string().trim().min(1, "componentName is required").max(150).optional(),
     component_name: z.string().trim().min(1).max(150).optional(),
     name: z.string().trim().min(1).max(150).optional(),
-    code: z.string().trim().min(1, "code is required").max(20),
+    code: componentCodeSchema,
     description: z.string().trim().max(250).optional().nullable(),
   })
   .refine(
@@ -47,7 +56,7 @@ const updateSubjectComponentSchema = z
     componentName: z.string().trim().min(1).max(150).optional(),
     component_name: z.string().trim().min(1).max(150).optional(),
     name: z.string().trim().min(1).max(150).optional(),
-    code: z.string().trim().min(1).max(20).optional(),
+    code: componentCodeSchema.optional(),
     description: z.string().trim().max(250).optional().nullable(),
   })
   .refine(

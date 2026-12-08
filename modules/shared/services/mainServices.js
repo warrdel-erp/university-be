@@ -625,6 +625,7 @@ const SUBJECT_EXCEL_FIELD_ALIASES = new Map([
     ['shortname', 'shortName'],
     ['description', 'description'],
     ['isactive', 'isActive'],
+    ['subjectcomponents', 'subjectComponents'],
 ]);
 
 const MAX_SUBJECT_EXCEL_ERRORS_IN_MESSAGE = 5;
@@ -743,6 +744,29 @@ function readTrimmedCell(value, emptyValue = '') {
     return isEmptySubjectCell(value) ? emptyValue : String(value).trim();
 }
 
+function parseSubjectComponentCodes(rawValue) {
+    if (isEmptySubjectCell(rawValue)) {
+        return [];
+    }
+
+    const tokens = [];
+    const seenUpper = new Set();
+
+    for (const part of String(rawValue).split(',')) {
+        const trimmed = part.trim();
+        if (!trimmed) {
+            continue;
+        }
+        const upper = trimmed.toUpperCase();
+        if (!seenUpper.has(upper)) {
+            seenUpper.add(upper);
+            tokens.push({ raw: trimmed, upper });
+        }
+    }
+
+    return tokens;
+}
+
 function parseSubjectExcelRows(excelData) {
     const parsedEntries = [];
     const seenCodes = new Map();
@@ -762,10 +786,12 @@ function parseSubjectExcelRows(excelData) {
         const subjectCategory = readTrimmedCell(row.subjectCategory, null);
         const shortName = readTrimmedCell(row.shortName, null);
         const description = readTrimmedCell(row.description, null);
+        const componentTokens = parseSubjectComponentCodes(row.subjectComponents);
 
         if (!subjectName) rowErrors.push(`Row ${rowNumber}: subjectName is required`);
         if (!subjectCode) rowErrors.push(`Row ${rowNumber}: subjectCode is required`);
         if (!subjectType) rowErrors.push(`Row ${rowNumber}: subjectType is required`);
+        if (componentTokens.length === 0) rowErrors.push(`Row ${rowNumber}: subjectComponents is required`);
 
         const activeParsed = parseSubjectIsActive(row.isActive, rowNumber);
         if (!activeParsed.ok) {
@@ -787,6 +813,7 @@ function parseSubjectExcelRows(excelData) {
             rowNumber,
             rowErrors,
             subjectCode,
+            componentTokens,
             payload: {
                 subjectName,
                 subjectCode,
@@ -830,14 +857,39 @@ async function validateSubjectImportScope(courseId, specializationId) {
 
 async function collectSubjectValidationErrors(parsedEntries) {
     const candidateCodes = [...new Set(parsedEntries.map((entry) => entry.subjectCode).filter(Boolean))];
-    const existingSubjects = await mainRepository.findExistingSubjectsByCodes(candidateCodes);
+    const [existingSubjects, availableComponents] = await Promise.all([
+        mainRepository.findExistingSubjectsByCodes(candidateCodes),
+        mainRepository.findAllSubjectComponents(),
+    ]);
+
     const existingByCode = new Map(
-        existingSubjects.map((subject) => [String(subject.subjectCode).trim().toLowerCase(), subject]),
+        (existingSubjects ?? []).map((subject) => [String(subject.subjectCode).trim().toLowerCase(), subject]),
     );
+
+    const componentsByUpperCode = new Map();
+    for (const comp of availableComponents ?? []) {
+        const plainComp = comp?.get ? comp.get({ plain: true }) : { ...comp };
+        const upperCode = String(plainComp.code ?? '').trim().toUpperCase();
+        if (upperCode && !componentsByUpperCode.has(upperCode)) {
+            componentsByUpperCode.set(upperCode, plainComp);
+        }
+    }
 
     const validationErrors = [];
     for (const entry of parsedEntries) {
         validationErrors.push(...entry.rowErrors);
+
+        if (entry.componentTokens.length > 0) {
+            const unknownCodes = entry.componentTokens
+                .filter((token) => !componentsByUpperCode.has(token.upper))
+                .map((token) => `"${token.raw}"`);
+            if (unknownCodes.length > 0) {
+                validationErrors.push(
+                    `Row ${entry.rowNumber}: Unknown subjectComponents code(s): ${unknownCodes.join(', ')}`,
+                );
+            }
+        }
+
         if (!entry.subjectCode) continue;
 
         const existing = existingByCode.get(entry.subjectCode.toLowerCase());
@@ -849,7 +901,7 @@ async function collectSubjectValidationErrors(parsedEntries) {
         }
     }
 
-    return validationErrors;
+    return { validationErrors, componentsByUpperCode };
 }
 
 /** Validate and atomically import subject rows from an uploaded Excel sheet. */
@@ -871,7 +923,7 @@ export async function subjectExcel(excelData, courseId, academicYearId, speciali
 
     await validateSubjectImportScope(courseId, specializationId);
 
-    const validationErrors = await collectSubjectValidationErrors(parsedEntries);
+    const { validationErrors, componentsByUpperCode } = await collectSubjectValidationErrors(parsedEntries);
     if (validationErrors.length > 0) {
         throw createSubjectExcelError(
             formatSubjectValidationSummary(validationErrors),
@@ -894,7 +946,16 @@ export async function subjectExcel(excelData, courseId, academicYearId, speciali
                     },
                     { transaction },
                 );
-                createdSubjects.push(created);
+
+                const mappedComponents = entry.componentTokens.map((token) =>
+                    componentsByUpperCode.get(token.upper),
+                );
+                const componentIds = mappedComponents.map((comp) => comp.id);
+                await syncSubjectComponents(created.subjectId, componentIds, { transaction });
+
+                const plain = created?.get ? created.get({ plain: true }) : { ...created };
+                plain.components = mappedComponents;
+                createdSubjects.push(plain);
             } catch (rowError) {
                 throw normalizeSubjectPersistenceError(rowError, entry.rowNumber, entry.subjectCode);
             }

@@ -34,8 +34,9 @@ export async function findSubjectComponentById(id, options = {}) {
 
 export async function findSubjectComponentByCode(code, options = {}) {
   const { transaction } = options;
+  const normalizedCode = typeof code === "string" ? code.trim().toUpperCase() : code;
   return scoped(model.subjectComponentModel).findOne({
-    where: { code },
+    where: { code: normalizedCode },
     attributes: defaultAttributes,
     transaction,
   });
