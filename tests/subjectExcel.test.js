@@ -9,6 +9,8 @@ const mockAssertCourseIsActive = jest.fn();
 const mockAddSubject = jest.fn();
 const mockFindExistingSubjectsByCodes = jest.fn();
 const mockFindSpecializationById = jest.fn();
+const mockFindAllSubjectComponents = jest.fn();
+const mockSyncSubjectComponents = jest.fn();
 const mockWithAuditEvent = jest.fn(async (_eventType, callback) =>
   callback({ transaction: { id: "mock-tx" } }),
 );
@@ -43,6 +45,11 @@ await jest.unstable_mockModule("../modules/shared/repository/mainRepository.js",
   addSubject: mockAddSubject,
   findExistingSubjectsByCodes: mockFindExistingSubjectsByCodes,
   findSpecializationById: mockFindSpecializationById,
+  findAllSubjectComponents: mockFindAllSubjectComponents,
+}));
+
+await jest.unstable_mockModule("../modules/academics/services/subjectComponentServices.js", () => ({
+  syncSubjectComponents: mockSyncSubjectComponents,
 }));
 
 const mainServices = await import("../modules/shared/services/mainServices.js");
@@ -87,6 +94,12 @@ describe("POST /main/subjectExcel error handling and validation", () => {
     });
     mockFindExistingSubjectsByCodes.mockResolvedValue([]);
     mockFindSpecializationById.mockResolvedValue(null);
+    mockFindAllSubjectComponents.mockResolvedValue([
+      { id: 1, universityId: 4, componentName: "Theory", code: "TH", description: "Theory" },
+      { id: 2, universityId: 4, componentName: "Practical", code: "PR", description: "Practical" },
+      { id: 3, universityId: 4, componentName: "Lab", code: "LB", description: "Lab" },
+    ]);
+    mockSyncSubjectComponents.mockResolvedValue([]);
     let nextId = 100;
     mockAddSubject.mockImplementation(async (payload) => {
       nextId += 1;
@@ -204,11 +217,11 @@ describe("POST /main/subjectExcel error handling and validation", () => {
       });
     });
 
-    it("normalizes blank specializationId from FormData to null and succeeds", async () => {
+    it("normalizes blank specializationId from FormData to null, maps case-insensitive subjectComponents, and returns components", async () => {
       const app = buildTestApp();
       const buffer = buildXlsxBuffer([
-        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Sessional" },
-        { subjectName: "Physics", subjectCode: "PHYS101", subjectType: "Theoretical" },
+        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Sessional", subjectComponents: "th, lb, TH" },
+        { subjectName: "Physics", subjectCode: "PHYS101", subjectType: "Theoretical", subjectComponents: "PR" },
       ]);
 
       const res = await request(app)
@@ -231,6 +244,25 @@ describe("POST /main/subjectExcel error handling and validation", () => {
         }),
         { transaction: { id: "mock-tx" } },
       );
+      expect(mockSyncSubjectComponents).toHaveBeenNthCalledWith(
+        1,
+        101,
+        [1, 3],
+        { transaction: { id: "mock-tx" } },
+      );
+      expect(mockSyncSubjectComponents).toHaveBeenNthCalledWith(
+        2,
+        102,
+        [2],
+        { transaction: { id: "mock-tx" } },
+      );
+      expect(res.body[0].components).toEqual([
+        { id: 1, universityId: 4, componentName: "Theory", code: "TH", description: "Theory" },
+        { id: 3, universityId: 4, componentName: "Lab", code: "LB", description: "Lab" },
+      ]);
+      expect(res.body[1].components).toEqual([
+        { id: 2, universityId: 4, componentName: "Practical", code: "PR", description: "Practical" },
+      ]);
     });
   });
 
@@ -241,7 +273,7 @@ describe("POST /main/subjectExcel error handling and validation", () => {
         new Error('Course "BCA" is inactive and cannot have new subjects added'),
       );
       const buffer = buildXlsxBuffer([
-        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Core" },
+        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Core", subjectComponents: "TH" },
       ]);
 
       const res = await request(app)
@@ -263,8 +295,8 @@ describe("POST /main/subjectExcel error handling and validation", () => {
         { subjectId: 423, subjectCode: "MATH101", deletedAt: null },
       ]);
       const buffer = buildXlsxBuffer([
-        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Sessional" },
-        { subjectName: "Physics", subjectCode: "PHYS101", subjectType: "Theoretical" },
+        { subjectName: "Mathematics", subjectCode: "MATH101", subjectType: "Sessional", subjectComponents: "TH" },
+        { subjectName: "Physics", subjectCode: "PHYS101", subjectType: "Theoretical", subjectComponents: "PR" },
       ]);
 
       const res = await request(app)
@@ -284,8 +316,8 @@ describe("POST /main/subjectExcel error handling and validation", () => {
     it("detects missing fields, duplicate codes in Excel, and invalid isActive across rows", async () => {
       const app = buildTestApp();
       const buffer = buildXlsxBuffer([
-        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core", isActive: "true" },
-        { subjectName: "", subjectCode: "math101", subjectType: "", isActive: "maybe" },
+        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core", subjectComponents: "TH", isActive: "true" },
+        { subjectName: "", subjectCode: "math101", subjectType: "", subjectComponents: " , ", isActive: "maybe" },
       ]);
 
       const res = await request(app)
@@ -298,10 +330,34 @@ describe("POST /main/subjectExcel error handling and validation", () => {
       expect(res.body.errors).toEqual([
         "Row 3: subjectName is required",
         "Row 3: subjectType is required",
+        "Row 3: subjectComponents is required",
         'Row 3: Invalid isActive value "maybe". Expected true or false',
         'Row 3: Duplicate subjectCode "math101" (already present at Row 2)',
       ]);
       expect(mockAddSubject).not.toHaveBeenCalled();
+      expect(mockSyncSubjectComponents).not.toHaveBeenCalled();
+    });
+
+    it("requires subjectComponents and rejects unknown component codes or names", async () => {
+      const app = buildTestApp();
+      const buffer = buildXlsxBuffer([
+        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core" },
+        { subjectName: "Physics", subjectCode: "PHYS101", subjectType: "Core", subjectComponents: "Theory, XYZ" },
+      ]);
+
+      const res = await request(app)
+        .post("/main/subjectExcel")
+        .field("courseId", "34")
+        .attach("subject", buffer, "bad_components.xlsx");
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(res.body.errors).toEqual([
+        "Row 2: subjectComponents is required",
+        'Row 3: Unknown subjectComponents code(s): "Theory", "XYZ"',
+      ]);
+      expect(mockAddSubject).not.toHaveBeenCalled();
+      expect(mockSyncSubjectComponents).not.toHaveBeenCalled();
     });
 
     it("returns 400 JSON when specializationId does not exist or belongs to another course", async () => {
@@ -311,7 +367,7 @@ describe("POST /main/subjectExcel error handling and validation", () => {
         course_Id: 99,
       });
       const buffer = buildXlsxBuffer([
-        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core" },
+        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core", subjectComponents: "TH" },
       ]);
 
       const res = await request(app)
@@ -335,7 +391,7 @@ describe("POST /main/subjectExcel error handling and validation", () => {
       mockAddSubject.mockRejectedValueOnce(uniqueErr);
 
       const buffer = buildXlsxBuffer([
-        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core" },
+        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core", subjectComponents: "TH" },
       ]);
 
       const res = await request(app)
@@ -356,7 +412,7 @@ describe("POST /main/subjectExcel error handling and validation", () => {
       mockAddSubject.mockRejectedValueOnce(new Error("Database connection lost"));
 
       const buffer = buildXlsxBuffer([
-        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core" },
+        { subjectName: "Math", subjectCode: "MATH101", subjectType: "Core", subjectComponents: "TH" },
       ]);
 
       const res = await request(app)

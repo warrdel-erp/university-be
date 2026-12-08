@@ -28,6 +28,14 @@ const subjectComponentModel = sequelize.define(
       type: DataTypes.STRING(20),
       allowNull: false,
       field: 'code',
+      validate: {
+        notEmpty: { msg: 'code is required' },
+        noComma(value) {
+          if (typeof value === 'string' && value.includes(',')) {
+            throw new Error('Component code cannot contain commas (,)');
+          }
+        },
+      },
     },
     description: {
       type: DataTypes.STRING(250),
@@ -61,6 +69,12 @@ const subjectComponentModel = sequelize.define(
     ],
   }
 );
+
+subjectComponentModel.beforeValidate((instance) => {
+  if (typeof instance.code === 'string') {
+    instance.code = instance.code.trim().toUpperCase();
+  }
+});
 
 subjectComponentModel.scopeConfig = {
   university: true,

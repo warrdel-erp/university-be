@@ -29,7 +29,11 @@ function normalizePayload(body = {}) {
   }
 
   if (body.code !== undefined) {
-    payload.code = typeof body.code === "string" ? body.code.trim().toUpperCase() : body.code;
+    const normalizedCode = typeof body.code === "string" ? body.code.trim().toUpperCase() : body.code;
+    if (typeof normalizedCode === "string" && normalizedCode.includes(",")) {
+      throw httpError("Component code cannot contain commas (,)", 400);
+    }
+    payload.code = normalizedCode;
   }
 
   if (body.description !== undefined) {
@@ -108,7 +112,11 @@ export async function updateSubjectComponent(id, body) {
       throw httpError(`Subject component not found with ID ${id}`, 404);
     }
 
-    if (normalized.code && normalized.code !== existing.code) {
+    if (normalized.code !== undefined && !normalized.code) {
+      throw httpError("code is required", 400);
+    }
+
+    if (normalized.code && normalized.code !== String(existing.code || "").trim().toUpperCase()) {
       const duplicate = await repo.findSubjectComponentByCode(normalized.code, { transaction });
       if (duplicate && duplicate.id !== Number(id)) {
         throw httpError(`Subject component with code '${normalized.code}' already exists`, 409);
