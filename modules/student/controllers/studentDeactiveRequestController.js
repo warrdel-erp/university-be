@@ -51,3 +51,29 @@ export async function getStudentDeactiveRequests(req, res) {
     );
   }
 }
+
+export async function updateStudentDeactiveApproval(req, res) {
+  try {
+    const result =
+      await studentDeactiveRequestService.updateStudentDeactiveApprovalStatus({
+        requestId: req.params.id,
+        body: req.body,
+        authUser: req.user,
+      });
+
+    const statusLabel = req.body.status;
+    return SuccessResponse(
+      res,
+      200,
+      `Approval status updated to ${statusLabel} successfully`,
+      result
+    );
+  } catch (error) {
+    console.error("Error in updateStudentDeactiveApproval:", error);
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Internal Server Error"
+    );
+  }
+}

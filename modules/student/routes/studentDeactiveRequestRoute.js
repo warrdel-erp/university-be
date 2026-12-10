@@ -7,6 +7,7 @@ import { validate } from "../../../utility/validation.js";
 import {
   createStudentDeactiveRequest,
   getStudentDeactiveRequests,
+  updateStudentDeactiveApproval,
 } from "../controllers/studentDeactiveRequestController.js";
 import {
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
@@ -146,6 +147,45 @@ const listStudentDeactiveRequestsQuerySchema = z.object({
   toDate: optionalDateStringSchema,
 });
 
+const approvalActionParamsSchema = z.object({
+  id: positiveIntSchema,
+});
+
+const updatableApprovalStatuses = STUDENT_DEACTIVE_APPROVAL_STATUSES.filter(
+  (s) => s !== "PENDING"
+);
+
+const updateApprovalBodySchema = z
+  .object({
+    status: z.enum(updatableApprovalStatuses),
+    department: z.preprocess(
+      emptyToUndefined,
+      z.enum(STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS).optional()
+    ),
+    remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    pendingCount: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().int().min(0).optional()
+    ),
+    dueAmount: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().min(0).optional()
+    ),
+    refundableAmount: z.preprocess(
+      emptyToUndefined,
+      z.coerce.number().min(0).optional()
+    ),
+    referenceNo: z.preprocess(
+      emptyToUndefined,
+      z.string().trim().max(150).optional()
+    ),
+    settlementDataJson: optionalJsonRecordSchema,
+  })
+  .refine((data) => !(data.status === "REJECTED" && !data.remarks), {
+    message: "remarks is required when rejecting an approval request",
+    path: ["remarks"],
+  });
+
 router.post(
   "/",
   userAuth,
@@ -174,6 +214,28 @@ router.get(
   ]),
   validate({ query: listStudentDeactiveRequestsQuerySchema }),
   getStudentDeactiveRequests
+);
+
+router.patch(
+  "/:id/approval",
+  userAuth,
+  checkAccessAny([
+    PERMISSIONS.STUDENT_LIST_EDIT.value,
+    PERMISSIONS.ADD_STUDENT.value,
+    PERMISSIONS.BOOK_ISSUE.value,
+    PERMISSIONS.RETURN_BOOK.value,
+    PERMISSIONS.LIBRARY_CREATION.value,
+    PERMISSIONS.CATALOGUE.value,
+    PERMISSIONS.FEES_INVOICE.value,
+    PERMISSIONS.STUDENT_FEE_PAYMENTS.value,
+    PERMISSIONS.FEES_PLAN.value,
+    PERMISSIONS.FEES_TYPE.value,
+  ]),
+  validate({
+    params: approvalActionParamsSchema,
+    body: updateApprovalBodySchema,
+  }),
+  updateStudentDeactiveApproval
 );
 
 export default router;

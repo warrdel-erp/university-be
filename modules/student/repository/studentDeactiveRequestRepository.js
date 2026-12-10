@@ -710,3 +710,62 @@ export async function findAllRequestsForAdmin(
     counts: buildStatusCountMap(STUDENT_DEACTIVE_REQUEST_STATUSES, rawCounts, "overallStatus"),
   };
 }
+
+/**
+ * Fetches a deactivation request with an exclusive row lock for concurrent approval updates.
+ */
+export async function findDeactiveRequestByIdForUpdate(requestId, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).findOne({
+    where: { id: Number(requestId) },
+    attributes: REQUEST_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches all department approval rows for a request with row locks.
+ */
+export async function findApprovalsByRequestIdForUpdate(requestId, options = {}) {
+  return scoped(model.studentDeactiveRequestApprovalModel).findAll({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    attributes: APPROVAL_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    order: [["department", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Updates a department approval row within an active transaction.
+ */
+export async function updateApprovalRowById(approvalId, patchData, options = {}) {
+  return scoped(model.studentDeactiveRequestApprovalModel).update(patchData, {
+    where: { id: Number(approvalId) },
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Updates parent student_deactive_requests row within an active transaction.
+ */
+export async function updateDeactiveRequestById(requestId, patchData, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).update(patchData, {
+    where: { id: Number(requestId) },
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Applies finalized deactivation status fields to the student record.
+ */
+export async function applyStudentDeactivationStatus(studentId, patchData, options = {}) {
+  return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).update(
+    patchData,
+    {
+      where: { studentId: Number(studentId) },
+      transaction: options.transaction,
+    }
+  );
+}
+

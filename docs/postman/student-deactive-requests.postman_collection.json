@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a4f8b921-6c3e-4b78-9d12-7f5e1a0c9001",
     "name": "Student Deactive Requests APIs",
-    "description": "Student Deactivation Request & Role-Based Department Inbox APIs (Admin, Librarian, Accountant).\n\nCovers:\n1. Submit Student Deactivation Request (`POST /student-deactive-requests`)\n2. Get Student Deactive Requests Role-Based (`GET /student-deactive-requests`)\n\nBase path: `/student-deactive-requests`",
+    "description": "Student Deactivation Request & Role-Based Department Inbox APIs (Admin, Librarian, Accountant).\n\nCovers:\n1. Submit Student Deactivation Request (`POST /student-deactive-requests`)\n2. Get Student Deactive Requests Role-Based (`GET /student-deactive-requests`)\n3. Update Department Approval Status (`PATCH /student-deactive-requests/:id/approval`)\n\nBase path: `/student-deactive-requests`",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -17,6 +17,10 @@
     {
       "key": "studentId",
       "value": "42"
+    },
+    {
+      "key": "requestId",
+      "value": "1"
     }
   ],
   "item": [
@@ -41,7 +45,12 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"WITHDRAW\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Personal reasons\",\n  \"requestDate\": \"2026-12-10\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-09\",\n  \"remarks\": \"Student submitted withdrawal application\",\n  \"additionalDetails\": {\n    \"withdrawalApplicationReference\": \"WD-2026-101\",\n    \"applicationReference\": \"APP-2026-44\",\n    \"receivingOfficer\": \"Registrar Office\"\n  },\n  \"supportingDocuments\": [\n    {\n      \"fileName\": \"withdrawal_letter.pdf\",\n      \"fileUrl\": \"https://warrdel-erp.s3.amazonaws.com/university/dev/withdrawal_letter.pdf\"\n    }\n  ],\n  \"impactAcknowledged\": true\n}"
+          "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"WITHDRAW\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Personal reasons\",\n  \"requestDate\": \"2026-12-10\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-09\",\n  \"remarks\": \"Student submitted withdrawal application\",\n  \"additionalDetails\": {\n    \"withdrawalApplicationReference\": \"WD-2026-101\",\n    \"applicationReference\": \"APP-2026-44\",\n    \"receivingOfficer\": \"Registrar Office\"\n  },\n  \"supportingDocuments\": [\n    {\n      \"fileName\": \"withdrawal_letter.pdf\",\n      \"fileUrl\": \"https://warrdel-erp.s3.amazonaws.com/university/dev/withdrawal_letter.pdf\"\n    }\n  ],\n  \"impactAcknowledged\": true\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
         },
         "url": {
           "raw": "{{base_url}}/student-deactive-requests",
@@ -387,6 +396,178 @@
             }
           ],
           "body": "{\n  \"success\": false,\n  \"message\": \"Access denied: LIBRARIAN role can only view LIBRARY requests\",\n  \"errors\": null\n}"
+        }
+      ]
+    },
+    {
+      "name": "3. Update Department Approval Status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "accessToken={{token}}",
+            "description": "JWT accessToken cookie (LIBRARIAN acts on LIBRARY, ACCOUNTANT acts on FINANCE, ADMIN must pass department)"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"APPROVED\",\n  \"remarks\": \"All dues/books cleared and verified\",\n  \"pendingCount\": 0,\n  \"dueAmount\": 0,\n  \"refundableAmount\": 0,\n  \"referenceNo\": \"CLR-2026-001\",\n  \"settlementDataJson\": {\n    \"clearedBooks\": 1,\n    \"waivedAmount\": 0\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/student-deactive-requests/{{requestId}}/approval",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "student-deactive-requests",
+            "{{requestId}}",
+            "approval"
+          ]
+        },
+        "description": "Updates a department row in `student_deactive_request_approvals` (`IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`).\n\n- LIBRARIAN automatically updates `LIBRARY` (403 if passing `FINANCE`).\n- ACCOUNTANT automatically updates `FINANCE` (403 if passing `LIBRARY`).\n- ADMIN must pass `department` (`LIBRARY` or `FINANCE`).\n- When both `LIBRARY` and `FINANCE` are `APPROVED`, parent `overallStatus` becomes `APPROVED` and `students.student_status`, `cancel_date`, `cancel_reason` update automatically.\n- `remarks` is required when `status` is `REJECTED`."
+      },
+      "response": [
+        {
+          "name": "200 OK — First Department Approved (Parent Still PENDING)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"remarks\": \"All books returned and cleared\",\n  \"pendingCount\": 0,\n  \"dueAmount\": 0,\n  \"referenceNo\": \"LIB-CLR-001\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "approval"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"PENDING\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"myApproval\": {\n      \"id\": 1,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"LIBRARY\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 0,\n      \"dueAmount\": 0,\n      \"referenceNo\": \"LIB-CLR-001\",\n      \"remarks\": \"All books returned and cleared\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 1,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"LIBRARY\",\n        \"status\": \"APPROVED\",\n        \"pendingCount\": 0,\n        \"dueAmount\": 0,\n        \"referenceNo\": \"LIB-CLR-001\",\n        \"remarks\": \"All books returned and cleared\"\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 OK — Both Departments Approved (Student Deactivated)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"remarks\": \"Dues settled & deposit adjusted\",\n  \"pendingCount\": 0,\n  \"dueAmount\": 0,\n  \"refundableAmount\": 12000,\n  \"referenceNo\": \"FIN-REC-2026-42\",\n  \"settlementDataJson\": { \"settlementState\": \"RECONCILED\", \"netRefundable\": 12000 }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "approval"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"APPROVED\",\n    \"appliedAt\": \"2026-12-10T09:40:00.000Z\",\n    \"studentStatusApplied\": true,\n    \"myApproval\": {\n      \"id\": 2,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"FINANCE\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 0,\n      \"dueAmount\": 0,\n      \"refundableAmount\": 12000,\n      \"referenceNo\": \"FIN-REC-2026-42\",\n      \"remarks\": \"Dues settled & deposit adjusted\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 2,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"FINANCE\",\n        \"status\": \"APPROVED\",\n        \"pendingCount\": 0,\n        \"dueAmount\": 0,\n        \"refundableAmount\": 12000,\n        \"referenceNo\": \"FIN-REC-2026-42\",\n        \"remarks\": \"Dues settled & deposit adjusted\"\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 OK — Department Rejected (Remarks Required)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"REJECTED\",\n  \"remarks\": \"Pending tuition balance not cleared\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "approval"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to REJECTED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"REJECTED\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"myApproval\": {\n      \"id\": 2,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"FINANCE\",\n      \"status\": \"REJECTED\",\n      \"remarks\": \"Pending tuition balance not cleared\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 2,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"FINANCE\",\n        \"status\": \"REJECTED\",\n        \"remarks\": \"Pending tuition balance not cleared\"\n      }\n    ]\n  }\n}"
         }
       ]
     }

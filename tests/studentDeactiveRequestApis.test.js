@@ -7,7 +7,7 @@ const approvalsStore = [];
 let nextRequestId = 1;
 let nextApprovalId = 1;
 
-const STUDENTS_DATA = {
+const createInitialStudents = () => ({
   42: {
     studentId: 42,
     universityId: 4,
@@ -23,6 +23,9 @@ const STUDENTS_DATA = {
     enrollNumber: "ENR-0042",
     admissionNumber: "ADM-0042",
     studentStatus: "active",
+    cancelDate: null,
+    cancelReason: null,
+    generalRemark: null,
     admisssionDate: "2026-07-15",
     course: { courseId: 5, courseName: "B.Arch", courseCode: "BARCH" },
     batch: { batchId: 100, batch: 2026 },
@@ -42,9 +45,14 @@ const STUDENTS_DATA = {
     enrollNumber: "ENR-0099",
     admissionNumber: "ADM-0099",
     studentStatus: "Left Student",
+    cancelDate: null,
+    cancelReason: null,
+    generalRemark: null,
     admisssionDate: "2026-07-15",
   },
-};
+});
+
+let STUDENTS_DATA = createInitialStudents();
 
 const USERS_DATA = {
   1: { userId: 1, userName: "Admin User", email: "admin@univ.test", defaultRoleId: 15, universityId: 4, defaultInstituteId: 10 },
@@ -209,6 +217,13 @@ const mockStudentDeactiveRequestModel = {
     }
     return filtered.map(wrapPlain);
   }),
+  update: jest.fn(async (data, { where } = {}) => {
+    const matches = requestsStore.filter((r) => matchSimpleWhere(r, where));
+    for (const row of matches) {
+      Object.assign(row, data);
+    }
+    return [matches.length];
+  }),
 };
 
 const mockStudentDeactiveRequestApprovalModel = {
@@ -294,6 +309,13 @@ const mockStudentDeactiveRequestApprovalModel = {
       })
     );
   }),
+  update: jest.fn(async (data, { where } = {}) => {
+    const matches = approvalsStore.filter((a) => matchSimpleWhere(a, where));
+    for (const row of matches) {
+      Object.assign(row, data);
+    }
+    return [matches.length];
+  }),
 };
 
 jest.unstable_mockModule("../models/index.js", () => ({
@@ -306,6 +328,12 @@ jest.unstable_mockModule("../models/index.js", () => ({
     scopeConfig: { university: true, institute: true, academicYear: false },
     findOne: jest.fn(async ({ where } = {}) => wrapPlain(STUDENTS_DATA[where?.studentId])),
     findAll: jest.fn(async () => []),
+    update: jest.fn(async (data, { where } = {}) => {
+      const target = STUDENTS_DATA[where?.studentId];
+      if (!target) return [0];
+      Object.assign(target, data);
+      return [1];
+    }),
   },
   courseModel: { name: "course" },
   batchModel: { name: "batch" },
@@ -473,6 +501,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     approvalsStore.length = 0;
     nextRequestId = 1;
     nextApprovalId = 1;
+    STUDENTS_DATA = createInitialStudents();
   });
 
   test("POST /student-deactive-requests creates 1 request + 2 department approvals with live snapshots", async () => {
@@ -639,5 +668,139 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .get("/student-deactive-requests")
       .set("x-test-role", "TEACHER");
     expect(teacherRes.statusCode).toBe(403);
+  });
+
+  test("PATCH /student-deactive-requests/:id/approval handles LIBRARIAN -> ACCOUNTANT sequential approval and updates student status when both approve", async () => {
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+        remarks: "Approved withdrawal form",
+      })
+      .expect(201);
+
+    // 1. Cross-department blocked
+    const crossDeptRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", department: "FINANCE" });
+    expect(crossDeptRes.statusCode).toBe(403);
+
+    // 2. Librarian marks IN_PROGRESS first
+    const libProgressRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "IN_PROGRESS",
+        remarks: "Waiting for 1 book return",
+        pendingCount: 1,
+      });
+    expect(libProgressRes.statusCode).toBe(200);
+    expect(libProgressRes.body.data.myApproval.status).toBe("IN_PROGRESS");
+    expect(libProgressRes.body.data.overallStatus).toBe("PENDING");
+    expect(libProgressRes.body.data.studentStatusApplied).toBe(false);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // 3. Librarian approves LIBRARY
+    const libApproveRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        remarks: "All books returned and cleared",
+        pendingCount: 0,
+        dueAmount: 0,
+        referenceNo: "LIB-CLR-001",
+      });
+    expect(libApproveRes.statusCode).toBe(200);
+    expect(libApproveRes.body.data.myApproval.department).toBe("LIBRARY");
+    expect(libApproveRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(libApproveRes.body.data.overallStatus).toBe("PENDING");
+    expect(libApproveRes.body.data.studentStatusApplied).toBe(false);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // 4. Duplicate approve blocked
+    const dupLibApproveRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED" });
+    expect(dupLibApproveRes.statusCode).toBe(400);
+
+    // 5. Accountant approves FINANCE -> both approved -> student deactivated
+    const accApproveRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        remarks: "Dues settled & deposit adjusted",
+        pendingCount: 0,
+        dueAmount: 0,
+        refundableAmount: 12000,
+        referenceNo: "FIN-REC-2026-42",
+        settlementDataJson: { settlementState: "RECONCILED", netRefundable: 12000 },
+      });
+    expect(accApproveRes.statusCode).toBe(200);
+    expect(accApproveRes.body.data.myApproval.department).toBe("FINANCE");
+    expect(accApproveRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(accApproveRes.body.data.overallStatus).toBe("APPROVED");
+    expect(accApproveRes.body.data.studentStatusApplied).toBe(true);
+    expect(accApproveRes.body.data.appliedAt).toBeTruthy();
+
+    expect(STUDENTS_DATA[42].studentStatus).toBe("Left Student");
+    expect(STUDENTS_DATA[42].cancelReason).toBe("Personal reasons");
+    expect(STUDENTS_DATA[42].cancelDate).toEqual(new Date("2026-12-15T00:00:00.000Z"));
+  });
+
+  test("PATCH /student-deactive-requests/:id/approval requires remarks on REJECTED, rejects parent request without changing student status, and requires department for ADMIN", async () => {
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    // ADMIN without department -> 400
+    const adminNoDept = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ADMIN")
+      .send({ status: "APPROVED" });
+    expect(adminNoDept.statusCode).toBe(400);
+
+    // REJECTED without remarks -> 400
+    const rejectNoRemarks = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "REJECTED" });
+    expect(rejectNoRemarks.statusCode).toBe(400);
+
+    // ACCOUNTANT rejects -> overallStatus REJECTED, student remains active
+    const rejectRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "REJECTED",
+        remarks: "Pending tuition balance not cleared",
+      });
+    expect(rejectRes.statusCode).toBe(200);
+    expect(rejectRes.body.data.overallStatus).toBe("REJECTED");
+    expect(rejectRes.body.data.studentStatusApplied).toBe(false);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // Subsequent LIBRARIAN approval blocked because parent request is already REJECTED
+    const libAfterReject = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", remarks: "Cleared" });
+    expect(libAfterReject.statusCode).toBe(400);
   });
 });

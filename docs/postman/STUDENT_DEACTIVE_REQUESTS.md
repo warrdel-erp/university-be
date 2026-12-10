@@ -226,13 +226,104 @@ Provides endpoints for submitting student deactivation requests and fetching rol
 }
 ```
 
+---
+
+## 3. Update Department Approval Status
+
+* **API Name:** Update Department Approval Status
+* **HTTP Method:** `PATCH`
+* **Endpoint:** `/student-deactive-requests/:id/approval`
+* **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, or `FEES_TYPE`)
+* **Description:** Updates a department row in `student_deactive_request_approvals`.
+  * **`LIBRARIAN`**: Acts only on `LIBRARY` (`403` if passing `department: "FINANCE"`).
+  * **`ACCOUNTANT`**: Acts only on `FINANCE` (`403` if passing `department: "LIBRARY"`).
+  * **`ADMIN` / `CLIENT_ADMIN`**: Must specify `department` (`LIBRARY` or `FINANCE`).
+  * **Auto-Deactivation Rule:** When **both** `LIBRARY` and `FINANCE` become `APPROVED`, `student_deactive_requests.overall_status` updates to `APPROVED` (`completed_at`, `applied_at` set) and `students.student_status`, `cancel_date`, `cancel_reason` update automatically.
+  * **Rejection Rule:** If either department marks `REJECTED`, parent `overall_status` becomes `REJECTED` and `students.student_status` remains `active`.
+
+### Path Parameters
+
+| Name | Type | Required | Description |
+|---|---|---|---|
+| `id` | Integer | Yes | `student_deactive_requests.id` |
+
+### Request Body
+
+```json
+{
+  "status": "APPROVED",
+  "remarks": "All books returned and cleared",
+  "pendingCount": 0,
+  "dueAmount": 0,
+  "refundableAmount": 0,
+  "referenceNo": "LIB-CLR-001",
+  "settlementDataJson": {
+    "clearedBooks": 1
+  }
+}
+```
+
+### Field Documentation
+
+| Field | Type | Required | Nullable | Default | Description |
+|---|---|---|---|---|---|
+| `status` | Enum | Yes | No | — | `IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED` |
+| `department` | Enum | Conditional | No | Role-derived | `LIBRARY` or `FINANCE`. Required when caller is `ADMIN`; forbidden to mismatch for `LIBRARIAN`/`ACCOUNTANT` |
+| `remarks` | String | Conditional | Yes | `null` | **Required when `status` is `REJECTED`** |
+| `pendingCount` | Integer (`>= 0`) | No | No | Existing | Updated pending books or unpaid invoice count |
+| `dueAmount` | Number (`>= 0`) | No | No | Existing | Updated fine or fee due amount |
+| `refundableAmount` | Number (`>= 0`) | No | No | Existing | Updated refundable deposit amount |
+| `referenceNo` | String (max 150) | No | Yes | `null` | Clearance or settlement reference number |
+| `settlementDataJson` | Object / JSON string | No | Yes | `null` | Department-specific settlement or clearance payload |
+
+### Success Response (`200 OK`)
+
+```json
+{
+  "success": true,
+  "message": "Approval status updated to APPROVED successfully",
+  "data": {
+    "id": 1,
+    "studentId": 42,
+    "toStatus": "Left Student",
+    "overallStatus": "APPROVED",
+    "appliedAt": "2026-12-10T09:40:00.000Z",
+    "studentStatusApplied": true,
+    "myApproval": {
+      "id": 2,
+      "studentDeactiveRequestId": 1,
+      "department": "FINANCE",
+      "status": "APPROVED",
+      "pendingCount": 0,
+      "dueAmount": 0,
+      "refundableAmount": 12000,
+      "referenceNo": "FIN-REC-2026-42"
+    },
+    "approvals": [
+      {
+        "id": 2,
+        "studentDeactiveRequestId": 1,
+        "department": "FINANCE",
+        "status": "APPROVED",
+        "pendingCount": 0,
+        "dueAmount": 0,
+        "refundableAmount": 12000,
+        "referenceNo": "FIN-REC-2026-42"
+      }
+    ]
+  }
+}
+```
+
+---
+
 ### Error Codes
 
 | Status | Reason |
 |---|---|
-| `400` | Validation error / student already inactive / invalid `toStatus` |
+| `400` | Validation error / student already inactive / invalid `toStatus` / missing `remarks` on `REJECTED` / already finalized |
 | `401` | Unauthorized (missing or invalid `accessToken`) |
 | `403` | Forbidden (insufficient permissions or cross-department access attempt) |
-| `404` | Student not found |
+| `404` | Student or deactivation request not found |
 | `409` | Open deactivation request already exists for the student |
 | `500` | Internal Server Error |

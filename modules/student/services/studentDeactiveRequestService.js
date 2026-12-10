@@ -10,7 +10,10 @@ import {
   decimalSum,
   toMoneyNumber,
 } from "../../../utility/decimalMoney.js";
-import { STUDENT_STATUS_VALUES } from "../../../constant.js";
+import {
+  STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
+  STUDENT_STATUS_VALUES,
+} from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -484,3 +487,193 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
     },
   };
 }
+
+function resolveTargetDepartmentForAction(viewerProfile, requestedDepartment) {
+  if (viewerProfile.viewerRole === "ADMIN") {
+    if (!requestedDepartment || !STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS.includes(requestedDepartment)) {
+      throw httpError(
+        "department ('LIBRARY' or 'FINANCE') is required when updating approval as ADMIN",
+        400
+      );
+    }
+    return requestedDepartment;
+  }
+
+  const allowedDepartment = viewerProfile.visibleDepartments[0];
+  if (requestedDepartment && requestedDepartment !== allowedDepartment) {
+    throw httpError(
+      `Access denied: ${viewerProfile.viewerRole} role can only act on ${allowedDepartment} approval`,
+      403
+    );
+  }
+  return allowedDepartment;
+}
+
+/**
+ * Updates a department approval row (`IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`).
+ * Rejecting marks the parent request `REJECTED`; approving both LIBRARY and FINANCE
+ * marks the parent request `APPROVED` and updates `students.student_status`.
+ */
+export async function updateStudentDeactiveApprovalStatus({
+  requestId,
+  body,
+  authUser,
+}) {
+  const store = getTenantStore();
+  const actingUserId =
+    authUser?.userId ?? authUser?.dataValues?.userId ?? store.userId;
+
+  if (!actingUserId) {
+    throw httpError("Authenticated user context not found", 401);
+  }
+
+  if (body.status === "REJECTED" && !String(body.remarks || "").trim()) {
+    throw httpError("remarks is required when rejecting an approval request", 400);
+  }
+
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  const targetDepartment = resolveTargetDepartmentForAction(
+    viewerProfile,
+    body.department
+  );
+
+  return withAuditEvent(
+    AUDIT_EVENTS.STUDENT_DEACTIVE_APPROVAL_UPDATE,
+    async ({ transaction }) => {
+      const requestRow = await repo.findDeactiveRequestByIdForUpdate(requestId, {
+        transaction,
+      });
+
+      if (!requestRow) {
+        throw httpError(`Student deactivation request with ID ${requestId} not found`, 404);
+      }
+
+      if (requestRow.overallStatus !== "PENDING") {
+        throw httpError(
+          `Cannot update approval because request is already '${requestRow.overallStatus}'`,
+          400
+        );
+      }
+
+      const approvalRows = await repo.findApprovalsByRequestIdForUpdate(requestId, {
+        transaction,
+      });
+      const targetApproval = approvalRows.find(
+        (row) => row.department === targetDepartment
+      );
+
+      if (!targetApproval) {
+        throw httpError(
+          `${targetDepartment} approval record not found for request ID ${requestId}`,
+          404
+        );
+      }
+
+      if (["APPROVED", "REJECTED"].includes(targetApproval.status)) {
+        throw httpError(
+          `${targetDepartment} approval is already finalized as '${targetApproval.status}'`,
+          400
+        );
+      }
+
+      const now = new Date();
+      const approvalPatch = {
+        status: body.status,
+        actionBy: Number(actingUserId),
+        actionAt: now,
+        updatedBy: Number(actingUserId),
+      };
+
+      if (body.remarks !== undefined) approvalPatch.remarks = body.remarks;
+      if (body.pendingCount !== undefined) approvalPatch.pendingCount = body.pendingCount;
+      if (body.dueAmount !== undefined) approvalPatch.dueAmount = body.dueAmount;
+      if (body.refundableAmount !== undefined) {
+        approvalPatch.refundableAmount = body.refundableAmount;
+      }
+      if (body.referenceNo !== undefined) approvalPatch.referenceNo = body.referenceNo;
+      if (body.settlementDataJson !== undefined) {
+        approvalPatch.settlementDataJson = body.settlementDataJson;
+      }
+
+      await repo.updateApprovalRowById(targetApproval.id, approvalPatch, {
+        transaction,
+      });
+
+      let studentStatusApplied = false;
+
+      if (body.status === "REJECTED") {
+        await repo.updateDeactiveRequestById(
+          requestRow.id,
+          {
+            overallStatus: "REJECTED",
+            completedAt: now,
+            updatedBy: Number(actingUserId),
+          },
+          { transaction }
+        );
+      } else if (body.status === "APPROVED") {
+        const allApproved =
+          approvalRows.length === STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS.length &&
+          approvalRows.every((row) =>
+            row.id === targetApproval.id
+              ? body.status === "APPROVED"
+              : row.status === "APPROVED"
+          );
+
+        if (allApproved) {
+          await repo.updateDeactiveRequestById(
+            requestRow.id,
+            {
+              overallStatus: "APPROVED",
+              completedAt: now,
+              appliedAt: now,
+              updatedBy: Number(actingUserId),
+            },
+            { transaction }
+          );
+
+          const effectiveDateStr = formatDateOnly(requestRow.effectiveDate);
+          const studentPatch = {
+            studentStatus: requestRow.toStatus,
+            cancelDate: effectiveDateStr
+              ? new Date(`${effectiveDateStr}T00:00:00.000Z`)
+              : now,
+            cancelReason: requestRow.reason,
+          };
+          if (requestRow.remarks) {
+            studentPatch.generalRemark = requestRow.remarks;
+          }
+
+          await repo.applyStudentDeactivationStatus(
+            requestRow.studentId,
+            studentPatch,
+            { transaction }
+          );
+          studentStatusApplied = true;
+        }
+      }
+
+      const updatedRequest = await repo.findDeactiveRequestById(requestRow.id, {
+        transaction,
+      });
+      const plainUpdated = toPlain(updatedRequest);
+      const allApprovals = plainUpdated?.approvals || [];
+
+      if (viewerProfile.viewerRole !== "ADMIN") {
+        const ownApproval = allApprovals.filter(
+          (a) => a.department === targetDepartment
+        );
+        return {
+          ...formatRequestResponse(plainUpdated, ownApproval, true),
+          studentStatusApplied,
+        };
+      }
+
+      return {
+        ...formatRequestResponse(plainUpdated, allApprovals, false),
+        studentStatusApplied,
+      };
+    }
+  );
+}
+
