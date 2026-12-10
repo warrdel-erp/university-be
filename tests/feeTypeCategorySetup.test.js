@@ -205,4 +205,22 @@ describe("fee_type_categories default seeding on university setup", () => {
       { transaction: mockTx }
     );
   });
+
+  test("initialSetup seeds CLIENT_ADMIN, TEACHER, LIBRARIAN, and ACCOUNTANT system roles", async () => {
+    const { roleModel } = await import("../models/index.js");
+
+    await initialSetup({
+      universityName: "Test Roles University",
+      email: "roles-setup@test.edu",
+      password: "Password@123",
+    });
+
+    const createdCodes = roleModel.create.mock.calls.map(([payload]) => payload.code);
+    expect(createdCodes).toEqual([
+      "SYS_CLIENT_ADMIN",
+      "SYS_TEACHER",
+      "SYS_LIBRARIAN",
+      "SYS_ACCOUNTANT",
+    ]);
+  });
 });

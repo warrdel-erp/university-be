@@ -19,10 +19,8 @@ import jwt from "jsonwebtoken";
 import sendEmail from "../../../utility/sendEmail.js";
 import "dotenv/config";
 import * as model from "../../../models/index.js";
-import { PERMISSIONS } from "../../../const/permissions.js";
-import { SCOPES } from "../../../const/scopes.js";
 import * as userRoleService from "./userRoleService.js";
-import { SYSTEM_ROLE_CODES, ROLE_STATUSES } from "../../../const/roles.js";
+import { SYSTEM_ROLE_CODES, getSystemRoleSeeds } from "../../../const/roles.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 
@@ -603,10 +601,59 @@ async function assignNewRolesAndPermissions(userId, transaction) {
   // handled within seedLegacyRoleAndPermissions now
 }
 
-function getAllPermissionKeys() {
-  return Object.values(PERMISSIONS)
-    .filter((p) => p && p.value && p.value !== PERMISSIONS.ACCESS_INSTITUTE.value)
-    .map((p) => p.value);
+async function ensureSystemRoleForUniversity(spec, universityId, transaction) {
+  let roleRecord = await model.roleModel.findOne({
+    where: {
+      universityId,
+      [Op.or]: [
+        { code: spec.code },
+        { role: spec.roleName },
+      ],
+    },
+    transaction,
+  });
+
+  if (!roleRecord) {
+    roleRecord = await model.roleModel.create(
+      {
+        role: spec.roleName,
+        code: spec.code,
+        scope: spec.scope,
+        status: spec.status,
+        universityId,
+      },
+      { transaction },
+    );
+  } else if (
+    roleRecord.code !== spec.code ||
+    roleRecord.scope !== spec.scope ||
+    roleRecord.status !== spec.status
+  ) {
+    await roleRecord.update(
+      {
+        code: spec.code,
+        scope: spec.scope,
+        status: spec.status,
+      },
+      { transaction },
+    );
+  }
+
+  await model.rolePermissionsModel.destroy({
+    where: { roleId: roleRecord.roleId },
+    transaction,
+  });
+  if (spec.permissions.length > 0) {
+    await model.rolePermissionsModel.bulkCreate(
+      spec.permissions.map((permission) => ({
+        roleId: roleRecord.roleId,
+        permission,
+      })),
+      { transaction },
+    );
+  }
+
+  return roleRecord;
 }
 
 async function seedLegacyRoleAndPermissions(
@@ -615,127 +662,15 @@ async function seedLegacyRoleAndPermissions(
   instituteId,
   transaction,
 ) {
-  // 1. Find or create the CLIENT_ADMIN role
-  let clientAdminRole = await model.roleModel.findOne({
-    where: {
-      universityId,
-      [Op.or]: [
-        { code: SYSTEM_ROLE_CODES.CLIENT_ADMIN },
-        { role: "CLIENT_ADMIN" },
-      ],
-    },
-    transaction,
-  });
+  let clientAdminRole = null;
 
-  if (!clientAdminRole) {
-    clientAdminRole = await model.roleModel.create(
-      {
-        role: "CLIENT_ADMIN",
-        code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
-        scope: SCOPES.UNIVERSITY,
-        status: ROLE_STATUSES.PUBLISH,
-        universityId,
-      },
-      { transaction },
-    );
-  } else if (
-    !clientAdminRole.code ||
-    clientAdminRole.scope !== SCOPES.UNIVERSITY ||
-    clientAdminRole.status !== ROLE_STATUSES.PUBLISH
-  ) {
-    await clientAdminRole.update(
-      {
-        code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
-        scope: SCOPES.UNIVERSITY,
-        status: ROLE_STATUSES.PUBLISH,
-      },
-      { transaction },
-    );
+  for (const spec of getSystemRoleSeeds()) {
+    const roleRecord = await ensureSystemRoleForUniversity(spec, universityId, transaction);
+    if (spec.code === SYSTEM_ROLE_CODES.CLIENT_ADMIN) {
+      clientAdminRole = roleRecord;
+    }
   }
 
-  // 2. CLIENT_ADMIN holds every permission
-  await model.rolePermissionsModel.destroy({
-    where: { roleId: clientAdminRole.roleId },
-    transaction,
-  });
-  await model.rolePermissionsModel.bulkCreate(
-    getAllPermissionKeys().map((permission) => ({
-      roleId: clientAdminRole.roleId,
-      permission,
-    })),
-    { transaction },
-  );
-
-  // 4. Find or create the TEACHER role
-  let teacherRole = await model.roleModel.findOne({
-    where: {
-      universityId,
-      [Op.or]: [
-        { code: SYSTEM_ROLE_CODES.TEACHER },
-        { role: "TEACHER" },
-      ],
-    },
-    transaction,
-  });
-
-  if (!teacherRole) {
-    teacherRole = await model.roleModel.create(
-      {
-        role: "TEACHER",
-        code: SYSTEM_ROLE_CODES.TEACHER,
-        scope: SCOPES.MY,
-        status: ROLE_STATUSES.PUBLISH,
-        universityId,
-      },
-      { transaction },
-    );
-  } else if (
-    !teacherRole.code ||
-    teacherRole.scope !== SCOPES.MY ||
-    teacherRole.status !== ROLE_STATUSES.PUBLISH
-  ) {
-    await teacherRole.update(
-      {
-        code: SYSTEM_ROLE_CODES.TEACHER,
-        scope: SCOPES.MY,
-        status: ROLE_STATUSES.PUBLISH,
-      },
-      { transaction },
-    );
-  }
-
-  // 5. TEACHER permissions (MY-scoped default role; holds all personal/MY permissions)
-  const teacherPermissionKeys = [
-    "USER_CLASSES",
-    "USER_ROUTINE",
-    "USER_LECTURES",
-    "USER_QUESTION_BANK",
-    "USER_LESSON_PLAN_OVERVIEW",
-    "USER_LESSON_PLAN_CREATION",
-    "USER_QUESTION_PAPERS",
-    "USER_ISSUED_BOOKS",
-    "USER_INVIGILATION",
-    "USER_EVALUATION",
-    "USER_APPLY_LEAVE",
-    "USER_ASSET_ISSUES",
-    "USER_SERVICE_TICKETS",
-    "USER_INTERNAL_ASSESSMENT",
-  ];
-
-  // Sync role_permissions for TEACHER
-  await model.rolePermissionsModel.destroy({
-    where: { roleId: teacherRole.roleId },
-    transaction,
-  });
-  await model.rolePermissionsModel.bulkCreate(
-    teacherPermissionKeys.map((permission) => ({
-      roleId: teacherRole.roleId,
-      permission,
-    })),
-    { transaction },
-  );
-
-  // 6. Assign the CLIENT_ADMIN role to the user
   await userRoleService.assignRoleToUser(
     userId,
     clientAdminRole.roleId,
@@ -1146,55 +1081,15 @@ export async function giveFullAccess(info) {
   }
 
   return withAuditEvent(AUDIT_EVENTS.USER_FULL_ACCESS_GRANT, async ({ transaction }) => {
-    // 1. Find or create the CLIENT_ADMIN role
-    let clientAdminRole = await model.roleModel.findOne({
-      where: {
-        universityId,
-        [Op.or]: [
-          { code: SYSTEM_ROLE_CODES.CLIENT_ADMIN },
-          { role: "CLIENT_ADMIN" },
-        ],
-      },
-      transaction,
-    });
-
-    if (!clientAdminRole) {
-      clientAdminRole = await model.roleModel.create(
-        {
-          role: "CLIENT_ADMIN",
-          code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
-          scope: SCOPES.UNIVERSITY,
-          status: ROLE_STATUSES.PUBLISH,
-          universityId,
-        },
-        { transaction },
-      );
-    } else if (
-      !clientAdminRole.code ||
-      clientAdminRole.scope !== SCOPES.UNIVERSITY ||
-      clientAdminRole.status !== ROLE_STATUSES.PUBLISH
-    ) {
-      await clientAdminRole.update(
-        {
-          code: SYSTEM_ROLE_CODES.CLIENT_ADMIN,
-          scope: SCOPES.UNIVERSITY,
-          status: ROLE_STATUSES.PUBLISH,
-        },
-        { transaction },
-      );
-    }
-
-    const roleId = clientAdminRole.roleId;
-
-    // 2. CLIENT_ADMIN holds every permission
-    await model.rolePermissionsModel.destroy({
-      where: { roleId },
-      transaction,
-    });
-    await model.rolePermissionsModel.bulkCreate(
-      getAllPermissionKeys().map((permission) => ({ roleId, permission })),
-      { transaction },
+    const clientAdminSpec = getSystemRoleSeeds().find(
+      (spec) => spec.code === SYSTEM_ROLE_CODES.CLIENT_ADMIN,
     );
+    const clientAdminRole = await ensureSystemRoleForUniversity(
+      clientAdminSpec,
+      universityId,
+      transaction,
+    );
+    const roleId = clientAdminRole.roleId;
 
     // 4. Reset the user's roles, then assign CLIENT_ADMIN
     await model.userRolePermissionModel.destroy({
