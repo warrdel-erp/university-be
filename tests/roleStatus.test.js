@@ -2,10 +2,14 @@ import { jest } from "@jest/globals";
 import {
   ROLE_STATUSES,
   VALID_ROLE_STATUSES,
+  SYSTEM_ROLE_CODES,
   resolveRoleStatus,
   assertValidRoleStatusTransition,
   assertRoleDeletable,
+  isSystemRole,
+  getSystemRoleSeeds,
 } from "../const/roles.js";
+import { isPermissionAllowedForScope } from "../utility/permissionUtility.js";
 
 const mockRoleStore = new Map();
 let nextRoleId = 100;
@@ -138,10 +142,36 @@ describe("Role status constants and helpers", () => {
   });
 
   test("assertRoleDeletable only allows Draft", () => {
-    expect(() => assertRoleDeletable({ role: "Librarian", status: "Draft" })).not.toThrow();
-    expect(() => assertRoleDeletable({ role: "Librarian", status: "Publish" })).toThrow(
+    expect(() => assertRoleDeletable({ role: "Coordinator", status: "Draft" })).not.toThrow();
+    expect(() => assertRoleDeletable({ role: "Coordinator", status: "Publish" })).toThrow(
       /Only Draft roles can be deleted/
     );
+  });
+
+  test("treats LIBRARIAN, ACCOUNTANT, and COE as system roles with valid scoped permissions", () => {
+    expect(isSystemRole("Librarian")).toBe(true);
+    expect(isSystemRole("Accountant")).toBe(true);
+    expect(isSystemRole("COE")).toBe(true);
+    expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.LIBRARIAN })).toBe(true);
+    expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.ACCOUNTANT })).toBe(true);
+    expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.COE })).toBe(true);
+
+    const seeds = getSystemRoleSeeds();
+    expect(seeds.map((s) => s.code)).toEqual([
+      SYSTEM_ROLE_CODES.CLIENT_ADMIN,
+      SYSTEM_ROLE_CODES.TEACHER,
+      SYSTEM_ROLE_CODES.LIBRARIAN,
+      SYSTEM_ROLE_CODES.ACCOUNTANT,
+      SYSTEM_ROLE_CODES.COE,
+    ]);
+
+    for (const seed of seeds) {
+      expect(seed.status).toBe(ROLE_STATUSES.PUBLISH);
+      expect(seed.permissions.length).toBeGreaterThan(0);
+      for (const perm of seed.permissions) {
+        expect(isPermissionAllowedForScope(perm, seed.scope)).toBe(true);
+      }
+    }
   });
 });
 
@@ -153,7 +183,7 @@ describe("Role status lifecycle in service and controller", () => {
   });
 
   test("POST addRole defaults status to Draft", async () => {
-    const req = { body: { role: "Accountant", scope: "INSTITUTE" } };
+    const req = { body: { role: "Coordinator", scope: "INSTITUTE" } };
     const res = makeRes();
 
     await roleController.addRole(req, res);
@@ -162,8 +192,20 @@ describe("Role status lifecycle in service and controller", () => {
     expect(res.body.Role.status).toBe("Draft");
   });
 
+  test("POST addRole rejects reserved system role names including Librarian, Accountant, and COE", async () => {
+    for (const roleName of ["Librarian", "Accountant", "COE"]) {
+      const req = { body: { role: roleName, scope: "INSTITUTE" } };
+      const res = makeRes();
+
+      await roleController.addRole(req, res);
+
+      expect(res.statusCode).toBe(403);
+      expect(res.body.message).toMatch(/reserved system name/);
+    }
+  });
+
   test("POST addRole rejects invalid status", async () => {
-    const req = { body: { role: "Accountant", status: "Published" } };
+    const req = { body: { role: "Coordinator", status: "Published" } };
     const res = makeRes();
 
     await roleController.addRole(req, res);
