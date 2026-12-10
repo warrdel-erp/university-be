@@ -148,11 +148,13 @@ describe("Role status constants and helpers", () => {
     );
   });
 
-  test("treats LIBRARIAN and ACCOUNTANT as system roles with valid scoped permissions", () => {
+  test("treats LIBRARIAN, ACCOUNTANT, and COE as system roles with valid scoped permissions", () => {
     expect(isSystemRole("Librarian")).toBe(true);
     expect(isSystemRole("Accountant")).toBe(true);
+    expect(isSystemRole("COE")).toBe(true);
     expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.LIBRARIAN })).toBe(true);
     expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.ACCOUNTANT })).toBe(true);
+    expect(isSystemRole({ role: "Custom", code: SYSTEM_ROLE_CODES.COE })).toBe(true);
 
     const seeds = getSystemRoleSeeds();
     expect(seeds.map((s) => s.code)).toEqual([
@@ -160,6 +162,7 @@ describe("Role status constants and helpers", () => {
       SYSTEM_ROLE_CODES.TEACHER,
       SYSTEM_ROLE_CODES.LIBRARIAN,
       SYSTEM_ROLE_CODES.ACCOUNTANT,
+      SYSTEM_ROLE_CODES.COE,
     ]);
 
     for (const seed of seeds) {
@@ -189,8 +192,8 @@ describe("Role status lifecycle in service and controller", () => {
     expect(res.body.Role.status).toBe("Draft");
   });
 
-  test("POST addRole rejects reserved system role names including Librarian and Accountant", async () => {
-    for (const roleName of ["Librarian", "Accountant"]) {
+  test("POST addRole rejects reserved system role names including Librarian, Accountant, and COE", async () => {
+    for (const roleName of ["Librarian", "Accountant", "COE"]) {
       const req = { body: { role: roleName, scope: "INSTITUTE" } };
       const res = makeRes();
 

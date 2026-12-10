@@ -206,7 +206,7 @@ describe("fee_type_categories default seeding on university setup", () => {
     );
   });
 
-  test("initialSetup seeds CLIENT_ADMIN, TEACHER, LIBRARIAN, and ACCOUNTANT system roles", async () => {
+  test("initialSetup seeds CLIENT_ADMIN, TEACHER, LIBRARIAN, ACCOUNTANT, and COE system roles", async () => {
     const { roleModel } = await import("../models/index.js");
 
     await initialSetup({
@@ -221,6 +221,7 @@ describe("fee_type_categories default seeding on university setup", () => {
       "SYS_TEACHER",
       "SYS_LIBRARIAN",
       "SYS_ACCOUNTANT",
+      "SYS_COE",
     ]);
   });
 });
