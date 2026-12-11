@@ -33,7 +33,19 @@ const FINANCE_PERMISSION_KEYS = [
   "STUDENT_FEE_PLANS",
 ];
 
-const STUDENT_ADMIN_PERMISSION_KEYS = ["STUDENT_LIST_EDIT", "ADD_STUDENT"];
+const STUDENT_ADMIN_PERMISSION_KEYS = [
+  "STUDENT_LIST_EDIT",
+  "ADD_STUDENT",
+  "STATUS_CHANGE_REQUESTS_PENALTY_DECISION",
+  "STATUS_CHANGE_REQUESTS_FINAL_DECISION",
+];
+
+const STATUS_CHANGE_ACCESS_PERMISSION_KEYS = [
+  "STATUS_CHANGE_REQUESTS",
+  "STATUS_CHANGE_REQUESTS_SIDEBAR",
+  "STATUS_CHANGE_REQUESTS_VIEW",
+  "STATUS_CHANGE_REQUESTS_CREATE",
+];
 
 const STUDENT_SUMMARY_ATTRIBUTES = [
   "studentId",
@@ -420,6 +432,7 @@ export async function resolveUserRoleProfile(authUser, options = {}) {
     const hasStudentAdmin = hasPerm(STUDENT_ADMIN_PERMISSION_KEYS);
     const hasLibrary = hasPerm(LIBRARY_PERMISSION_KEYS);
     const hasFinance = hasPerm(FINANCE_PERMISSION_KEYS);
+    const hasStatusChangeAccess = hasPerm(STATUS_CHANGE_ACCESS_PERMISSION_KEYS);
 
     if (hasStudentAdmin || (hasLibrary && hasFinance)) {
       return {
@@ -442,6 +455,14 @@ export async function resolveUserRoleProfile(authUser, options = {}) {
         viewerRole: "ACCOUNTANT",
         visibleDepartments: ["FINANCE"],
         roleName: roleRecord?.role || roleName || "ACCOUNTANT",
+        roleCode: roleCode || null,
+      };
+    }
+    if (hasStatusChangeAccess) {
+      return {
+        viewerRole: "ADMIN",
+        visibleDepartments: [...STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS],
+        roleName: roleRecord?.role || roleName || "CUSTOM_LIFECYCLE",
         roleCode: roleCode || null,
       };
     }

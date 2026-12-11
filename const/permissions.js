@@ -276,6 +276,12 @@ export const PERMISSIONS = {
         resource: "studentPromote",
         possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"]
     },
+    STATUS_CHANGE_REQUESTS: {
+        value: "STATUS_CHANGE_REQUESTS",
+        resource: "statusChangeRequests",
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
+        dependentOn: ["STUDENT_LIST"],
+    },
     INCIDENT_LIST: {
         value: "INCIDENT_LIST",
         resource: "incidentList",
@@ -1523,6 +1529,33 @@ export const PERMISSIONS = {
         value: "STUDENT_PROMOTE_EXECUTE",
         parentPermission: 'STUDENT_PROMOTE',
         dependentOn: ["STUDENT_LIST", "COURSES", "ACADEMIC_YEAR"],
+    },
+    STATUS_CHANGE_REQUESTS_SIDEBAR: {
+        value: "STATUS_CHANGE_REQUESTS_SIDEBAR",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
+        dependentOn: ["STATUS_CHANGE_REQUESTS_VIEW", "STUDENT_LIST"],
+    },
+    STATUS_CHANGE_REQUESTS_VIEW: {
+        value: "STATUS_CHANGE_REQUESTS_VIEW",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
+        dependentOn: ["STUDENT_LIST"],
+    },
+    STATUS_CHANGE_REQUESTS_CREATE: {
+        value: "STATUS_CHANGE_REQUESTS_CREATE",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
+        dependentOn: ["STUDENT_LIST"],
+    },
+    STATUS_CHANGE_REQUESTS_APPROVAL: {
+        value: "STATUS_CHANGE_REQUESTS_APPROVAL",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
+    },
+    STATUS_CHANGE_REQUESTS_PENALTY_DECISION: {
+        value: "STATUS_CHANGE_REQUESTS_PENALTY_DECISION",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
+    },
+    STATUS_CHANGE_REQUESTS_FINAL_DECISION: {
+        value: "STATUS_CHANGE_REQUESTS_FINAL_DECISION",
+        parentPermission: 'STATUS_CHANGE_REQUESTS',
     },
     INCIDENT_LIST_SIDEBAR: {
         value: "INCIDENT_LIST_SIDEBAR",

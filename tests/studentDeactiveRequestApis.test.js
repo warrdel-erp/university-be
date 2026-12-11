@@ -123,6 +123,7 @@ const USERS_DATA = {
   2: { userId: 2, userName: "Librarian User", email: "lib@univ.test", defaultRoleId: 32, universityId: 4, defaultInstituteId: 10 },
   3: { userId: 3, userName: "Accountant User", email: "acc@univ.test", defaultRoleId: 33, universityId: 4, defaultInstituteId: 10 },
   4: { userId: 4, userName: "Teacher User", email: "teacher@univ.test", defaultRoleId: 31, universityId: 4, defaultInstituteId: 10 },
+  5: { userId: 5, userName: "Lifecycle Officer", email: "lifecycle@univ.test", defaultRoleId: 50, universityId: 4, defaultInstituteId: 10 },
 };
 
 const ROLES_DATA = {
@@ -130,6 +131,7 @@ const ROLES_DATA = {
   32: { roleId: 32, role: "LIBRARIAN", code: "SYS_LIBRARIAN", scope: "INSTITUTE" },
   33: { roleId: 33, role: "ACCOUNTANT", code: "SYS_ACCOUNTANT", scope: "INSTITUTE" },
   31: { roleId: 31, role: "TEACHER", code: "SYS_TEACHER", scope: "MY" },
+  50: { roleId: 50, role: "LIFECYCLE_OFFICER", code: null, scope: "INSTITUTE" },
 };
 
 const ROLE_PERMISSIONS_DATA = {
@@ -149,6 +151,13 @@ const ROLE_PERMISSIONS_DATA = {
     { permission: "FEES_PLAN" },
   ],
   31: [{ permission: "USER_APPLY_LEAVE" }],
+  50: [
+    { permission: "STATUS_CHANGE_REQUESTS_SIDEBAR" },
+    { permission: "STATUS_CHANGE_REQUESTS_VIEW" },
+    { permission: "STATUS_CHANGE_REQUESTS_CREATE" },
+    { permission: "STATUS_CHANGE_REQUESTS_APPROVAL" },
+    { permission: "STATUS_CHANGE_REQUESTS_PENALTY_DECISION" },
+  ],
 };
 
 function wrapPlain(obj) {
@@ -470,6 +479,7 @@ jest.unstable_mockModule("../middleware/authUser.js", () => ({
       LIBRARIAN: USERS_DATA[2],
       ACCOUNTANT: USERS_DATA[3],
       TEACHER: USERS_DATA[4],
+      LIFECYCLE_OFFICER: USERS_DATA[5],
     };
     const activeUser = userByRole[roleHeader];
     if (!activeUser) {
@@ -1140,5 +1150,43 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .set("x-test-role", "ADMIN")
       .send({ decision: "APPROVED", remarks: "Retry" });
     expect(repeatFinal.statusCode).toBe(400);
+  });
+
+  test("Custom INSTITUTE role with STATUS_CHANGE_REQUESTS_* permissions can submit/view/decide penalties, while final-decision stays blocked without FINAL_DECISION", async () => {
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "LIFECYCLE_OFFICER")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      });
+    expect(createRes.statusCode).toBe(201);
+
+    const listRes = await request(app)
+      .get("/student-deactive-requests")
+      .set("x-test-role", "LIFECYCLE_OFFICER");
+    expect(listRes.statusCode).toBe(200);
+    expect(listRes.body.data.requests).toHaveLength(1);
+
+    await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", dueAmount: 500, remarks: "Book damage" })
+      .expect(200);
+
+    const penaltyRes = await request(app)
+      .patch("/student-deactive-requests/1/penalty-decision")
+      .set("x-test-role", "LIFECYCLE_OFFICER")
+      .send({ department: "LIBRARY", decision: "APPROVED", remarks: "Verified" });
+    expect(penaltyRes.statusCode).toBe(200);
+
+    const finalForbidden = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "LIFECYCLE_OFFICER")
+      .send({ decision: "APPROVED", remarks: "No final permission" });
+    expect(finalForbidden.statusCode).toBe(403);
   });
 });

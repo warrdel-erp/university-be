@@ -49,6 +49,7 @@ import { getScopeFilter as studentListPolicy } from './studentList.policy.js';
 import { getScopeFilter as missingEnrollmentsPolicy } from './missingEnrollments.policy.js';
 import { getScopeFilter as missingStudentFeePlanPolicy } from './missingStudentFeePlan.policy.js';
 import { getScopeFilter as studentPromotePolicy } from './studentPromote.policy.js';
+import { getScopeFilter as statusChangeRequestsPolicy } from './statusChangeRequests.policy.js';
 import { getScopeFilter as incidentListPolicy } from './incidentList.policy.js';
 import { getScopeFilter as studentWiseIncidentListPolicy } from './studentWiseIncidentList.policy.js';
 import { getScopeFilter as libraryCreationPolicy } from './libraryCreation.policy.js';
@@ -130,6 +131,7 @@ export const policies = {
     missingEnrollments: missingEnrollmentsPolicy,
     missingStudentFeePlan: missingStudentFeePlanPolicy,
     studentPromote: studentPromotePolicy,
+    statusChangeRequests: statusChangeRequestsPolicy,
     incidentList: incidentListPolicy,
     studentWiseIncidentList: studentWiseIncidentListPolicy,
     libraryCreation: libraryCreationPolicy,

@@ -15,7 +15,10 @@ const mockRoleStore = new Map();
 let nextRoleId = 100;
 
 function matchWhere(row, where = {}) {
-  return Object.entries(where).every(([key, value]) => row[key] === value);
+  return Object.entries(where).every(([key, value]) => {
+    const normalizedKey = key === "role_id" ? "roleId" : key;
+    return row[normalizedKey] === value;
+  });
 }
 
 const mockRoleModel = {
@@ -292,5 +295,64 @@ describe("Role status lifecycle in service and controller", () => {
     const badRes = makeRes();
     await roleController.getAllRole({ query: { status: "Invalid" } }, badRes);
     expect(badRes.statusCode).toBe(400);
+  });
+
+  test("POST assignRolePermissions allows STATUS_CHANGE_REQUESTS_* on INSTITUTE role and returns 400 on unknown or out-of-scope permissions", async () => {
+    const created = await roleServices.addRole({
+      role: "Lifecycle Officer",
+      scope: "INSTITUTE",
+      code: null,
+    });
+
+    const assignReq = {
+      body: {
+        roleId: created.roleId,
+        permissions: [
+          "STATUS_CHANGE_REQUESTS_SIDEBAR",
+          "STATUS_CHANGE_REQUESTS_VIEW",
+          "STATUS_CHANGE_REQUESTS_CREATE",
+          "STATUS_CHANGE_REQUESTS_APPROVAL",
+          "STATUS_CHANGE_REQUESTS_PENALTY_DECISION",
+          "STATUS_CHANGE_REQUESTS_FINAL_DECISION",
+        ],
+      },
+    };
+    const assignRes = makeRes();
+    await roleController.assignRolePermissions(assignReq, assignRes);
+
+    expect(assignRes.statusCode).toBe(200);
+    expect(mockRolePermissionsModel.bulkCreate).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_SIDEBAR" },
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_VIEW" },
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_CREATE" },
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_APPROVAL" },
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_PENALTY_DECISION" },
+        { roleId: created.roleId, permission: "STATUS_CHANGE_REQUESTS_FINAL_DECISION" },
+      ]),
+      expect.any(Object)
+    );
+
+    const unknownReq = {
+      body: {
+        roleId: created.roleId,
+        permissions: ["NON_EXISTENT_PERMISSION"],
+      },
+    };
+    const unknownRes = makeRes();
+    await roleController.assignRolePermissions(unknownReq, unknownRes);
+    expect(unknownRes.statusCode).toBe(400);
+    expect(unknownRes.body.message).toMatch(/Unknown permission key\(s\): NON_EXISTENT_PERMISSION/);
+
+    const outOfScopeReq = {
+      body: {
+        roleId: created.roleId,
+        permissions: ["ROLES_ACCESS_CONTROL"],
+      },
+    };
+    const outOfScopeRes = makeRes();
+    await roleController.assignRolePermissions(outOfScopeReq, outOfScopeRes);
+    expect(outOfScopeRes.statusCode).toBe(400);
+    expect(outOfScopeRes.body.message).toMatch(/Permissions not allowed for a INSTITUTE role: ROLES_ACCESS_CONTROL/);
   });
 });

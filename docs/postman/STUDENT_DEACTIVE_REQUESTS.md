@@ -25,7 +25,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 * **API Name:** Submit Student Deactivation Request
 * **HTTP Method:** `POST`
 * **Endpoint:** `/student-deactive-requests`
-* **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT` or `ADD_STUDENT`)
+* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS_CREATE`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`)
 * **Description:** Creates a new student deactivation request in `student_deactive_requests` (`overallStatus = "PENDING"`) along with two independent rows in `student_deactive_request_approvals` (`LIBRARY` and `FINANCE`). Captures live snapshots of issued/overdue library books and generated fee invoices / future unposted billing schedules without immediately modifying `students.student_status`.
 
 ### Request Body (`application/json` or `multipart/form-data`)
@@ -152,7 +152,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 * **API Name:** Get Student Deactive Requests (Role-Based)
 * **HTTP Method:** `GET`
 * **Endpoint:** `/student-deactive-requests`
-* **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
+* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS`, `STATUS_CHANGE_REQUESTS_SIDEBAR`, `STATUS_CHANGE_REQUESTS_VIEW`, `STATUS_CHANGE_REQUESTS_CREATE`, `STATUS_CHANGE_REQUESTS_APPROVAL`, `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
 * **Description:** Fetches deactivation requests tailored to the caller's active role:
   * **`LIBRARIAN` (`SYS_LIBRARIAN`)**: Sees only `LIBRARY` approval items (`visibleDepartments: ["LIBRARY"]`, `myApproval` populated, `FINANCE` details hidden).
   * **`ACCOUNTANT` (`SYS_ACCOUNTANT`)**: Sees only `FINANCE` approval items (`visibleDepartments: ["FINANCE"]`, `myApproval` populated, `LIBRARY` book snapshots hidden) plus `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared`) indicating whether Library clearance is finished so Finance can finalize.
@@ -233,7 +233,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 * **API Name:** Update Department Approval Status
 * **HTTP Method:** `PATCH`
 * **Endpoint:** `/student-deactive-requests/:id/approval`
-* **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, or `FEES_TYPE`)
+* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS_APPROVAL`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, or `FEES_TYPE`)
 * **Description:** Updates a department row in `student_deactive_request_approvals`.
   * **`LIBRARIAN`**: Acts only on `LIBRARY` (`403` if passing `department: "FINANCE"`).
   * **`ACCOUNTANT`**: Acts only on `FINANCE` (`403` if passing `department: "LIBRARY"`).
@@ -352,7 +352,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 * **Endpoints:**
   * `/student-deactive-requests/:id`
   * `/student-deactive-requests/single?id=:id`
-* **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
+* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS`, `STATUS_CHANGE_REQUESTS_SIDEBAR`, `STATUS_CHANGE_REQUESTS_VIEW`, `STATUS_CHANGE_REQUESTS_CREATE`, `STATUS_CHANGE_REQUESTS_APPROVAL`, `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
 * **Description:** Returns the 4-tab Review payload (`requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`) strictly scoped to the caller's role, including **`liveCheck`** (re-queried from live DB tables `library_book_inventory`, `student_fee_invoice`, and `billing_schedule_items` while preserving the submit-time snapshot inside `cycleSnapshotJson`):
   * **`ADMIN` / `CLIENT_ADMIN`**: Full 4 tabs (both `LIBRARY` & `FINANCE`, `liveCheck.library` + `liveCheck.finance`, `financialReview.liveFinanceSnapshot`, penalty approval controls `canDecide`, `canFinalApprove`, `readyForFinalApproval`, `hasPendingPenalty`, `operationalReadiness`, and all audit logs).
   * **`LIBRARIAN`**: `requestDetails` + `LIBRARY` row + `liveCheck.library` only (`allBooksReturned`, `activeBooksCount`, `overdueBooksCount`, `books`) + request/Library `activityHistory` (`financialReview: null`, `FINANCE` details, `liveCheck.finance`, and `operationalReadiness` omitted).
@@ -464,7 +464,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 * **API Name:** Decide Department Penalty
 * **HTTP Method:** `PATCH`
 * **Endpoint:** `/student-deactive-requests/:id/penalty-decision`
-* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STUDENT_LIST_EDIT` or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
+* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
 * **Description:** Approves or rejects/waives a department's proposed penalty inside `settlement_data_json` when `overallStatus === "PENDING"`, `FINANCE.status !== "APPROVED"`, and target department's `penaltyApprovalStatus === "PENDING"`.
   * **`APPROVED`**: Sets `penaltyApprovalStatus = "APPROVED"`, locks `approvedPenaltyTotal = totalProposedPenalty` and `dueAmount = approvedPenaltyTotal`.
   * **`REJECTED`**: Waives the penalty (`penaltyApprovalStatus = "REJECTED"`, `approvedPenaltyTotal = 0`, `dueAmount = 0`).
@@ -500,7 +500,7 @@ Returns `{ success: true, message: "Department penalty APPROVED successfully", d
 * **API Name:** Finalize Deactivation Request
 * **HTTP Method:** `PATCH`
 * **Endpoint:** `/student-deactive-requests/:id/final-decision`
-* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STUDENT_LIST_EDIT` or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
+* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
 * **Description:** Executes the final Admin decision on `student_deactive_requests`.
   * **`APPROVED`**: Validates that `overallStatus === "PENDING"`, `LIBRARY.status === "APPROVED"`, no `LIBRARY` penalty decision is `PENDING`, `FINANCE.status === "APPROVED"`, and the student is currently `active`. Updates `overallStatus = "APPROVED"`, sets `completedAt` & `appliedAt`, stores `additionalDetails.finalDecision`, and updates `students.student_status = toStatus`, `cancel_date = effectiveDate`, `cancel_reason = reason`, and `general_remark = remarks`.
   * **`REJECTED`**: Requires `remarks`. Sets `overallStatus = "REJECTED"`, sets `completedAt`, stores `additionalDetails.finalDecision`, and keeps `students.student_status = "active"`.
