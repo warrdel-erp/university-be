@@ -1,0 +1,771 @@
+import { Op, fn, col } from "sequelize";
+import * as model from "../../../models/index.js";
+import { buildScope, scoped } from "../../../utility/scoped.js";
+import { requestContext } from "../../../utility/requestContext.js";
+import { getUserPermissions } from "../../../utility/authEngine.js";
+import {
+  STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
+  STUDENT_DEACTIVE_APPROVAL_STATUSES,
+  STUDENT_DEACTIVE_REQUEST_STATUSES,
+} from "../../../constant.js";
+
+const ADMIN_ROLE_TOKENS = new Set([
+  "ADMIN",
+  "CLIENT_ADMIN",
+  "SYS_CLIENT_ADMIN",
+  "SUPERADMIN",
+]);
+
+const LIBRARY_PERMISSION_KEYS = [
+  "BOOK_ISSUE",
+  "RETURN_BOOK",
+  "LIBRARY_CREATION",
+  "CATALOGUE",
+  "CREATE_LIBRARY",
+  "ISSUE_RETURN_BOOKS",
+];
+
+const FINANCE_PERMISSION_KEYS = [
+  "FEES_INVOICE",
+  "STUDENT_FEE_PAYMENTS",
+  "FEES_PLAN",
+  "FEES_TYPE",
+  "STUDENT_FEE_PLANS",
+];
+
+const STUDENT_ADMIN_PERMISSION_KEYS = ["STUDENT_LIST_EDIT", "ADD_STUDENT"];
+
+const STUDENT_SUMMARY_ATTRIBUTES = [
+  "studentId",
+  "firstName",
+  "middleName",
+  "lastName",
+  "scholarNumber",
+  "enrollNumber",
+  "admissionNumber",
+  "studentStatus",
+  "batchId",
+  "courseId",
+  "sessionId",
+  "campusId",
+  "instituteId",
+  "universityId",
+];
+
+const APPROVAL_ATTRIBUTES = [
+  "id",
+  "studentDeactiveRequestId",
+  "universityId",
+  "instituteId",
+  "campusId",
+  "studentId",
+  "department",
+  "status",
+  "pendingCount",
+  "dueAmount",
+  "refundableAmount",
+  "cycleSnapshotJson",
+  "settlementDataJson",
+  "referenceNo",
+  "actionBy",
+  "actionAt",
+  "remarks",
+  "createdBy",
+  "updatedBy",
+  "createdAt",
+  "updatedAt",
+];
+
+const REQUEST_ATTRIBUTES = [
+  "id",
+  "universityId",
+  "instituteId",
+  "campusId",
+  "studentId",
+  "actionType",
+  "fromStatus",
+  "toStatus",
+  "reason",
+  "requestDate",
+  "effectiveDate",
+  "referenceDateType",
+  "referenceDate",
+  "remarks",
+  "additionalDetails",
+  "supportingDocuments",
+  "impactAcknowledged",
+  "overallStatus",
+  "requestedBy",
+  "completedAt",
+  "appliedAt",
+  "createdBy",
+  "updatedBy",
+  "createdAt",
+  "updatedAt",
+];
+
+function studentInclude(studentWhere = undefined) {
+  return {
+    model: model.studentModel,
+    as: "student",
+    attributes: STUDENT_SUMMARY_ATTRIBUTES,
+    ...(studentWhere ? { where: studentWhere, required: true } : { required: false }),
+    include: [
+      {
+        model: model.courseModel,
+        as: "course",
+        attributes: ["courseId", "courseName", "courseCode"],
+        required: false,
+      },
+      {
+        model: model.batchModel,
+        as: "batch",
+        attributes: ["batchId", "batch"],
+        required: false,
+      },
+    ],
+  };
+}
+
+function userInclude(as, required = false) {
+  return {
+    model: model.userModel,
+    as,
+    attributes: ["userId", "userName", "email"],
+    required,
+  };
+}
+
+function buildStatusCountMap(keys, rows, statusKey) {
+  const counts = {};
+  for (const key of keys) {
+    counts[key] = 0;
+  }
+  for (const row of rows) {
+    const label = row[statusKey];
+    if (label && label in counts) {
+      counts[label] = Number(row.count || 0);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Fetches an active/scoped student row with row-level lock for deactivation request submission.
+ */
+export async function findStudentForDeactiveRequest(studentId, options = {}) {
+  return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findOne({
+    where: { studentId: Number(studentId) },
+    attributes: [...STUDENT_SUMMARY_ATTRIBUTES, "admisssionDate"],
+    lock: options.lock ? options.transaction?.LOCK.UPDATE : undefined,
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Checks whether the student already has an open (PENDING/RETURNED) deactivation request.
+ */
+export async function findOpenRequestForStudent(studentId, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).findOne({
+    where: {
+      studentId: Number(studentId),
+      overallStatus: { [Op.in]: ["PENDING", "RETURNED"] },
+    },
+    attributes: ["id", "overallStatus", "actionType", "toStatus", "createdAt"],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Queries currently issued library book inventory items for a student within tenant scope.
+ */
+export async function findIssuedBooksForStudent(studentId, options = {}) {
+  return scoped(model.libraryBookInventoryModel).findAll({
+    where: {
+      studentId: Number(studentId),
+      status: "issued",
+    },
+    attributes: [
+      "inventoryId",
+      "libraryBookId",
+      "accessionNumber",
+      "issueDate",
+      "dueDate",
+      "status",
+    ],
+    include: [
+      {
+        model: model.libraryBookModel,
+        as: "bookDetails",
+        attributes: ["libraryBookId", "title", "isbn"],
+        required: true,
+        include: [
+          {
+            model: model.libraryCreationModel,
+            as: "library",
+            attributes: ["libraryCreationId", "instituteId"],
+            where: buildScope(model.libraryCreationModel),
+            required: true,
+          },
+        ],
+      },
+    ],
+    order: [["dueDate", "ASC"], ["inventoryId", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Queries generated fee invoices and line items for a student within tenant scope.
+ */
+export async function findGeneratedInvoicesForStudent(studentId, options = {}) {
+  return scoped(model.studentFeeInvoiceModel).findAll({
+    where: {
+      studentId: Number(studentId),
+      status: "generated",
+    },
+    attributes: [
+      "studentFeeInvoiceId",
+      "feePlanItemId",
+      "billingScheduleItemId",
+      "baseAmount",
+      "discountAmount",
+      "total",
+      "createDate",
+      "dueDate",
+      "status",
+      "paymentStatus",
+      "paidAmount",
+    ],
+    include: [
+      {
+        model: model.feePlanItemModel,
+        as: "feePlanItem",
+        attributes: ["feePlanItemId", "name", "year", "term"],
+        required: false,
+      },
+      {
+        model: model.studentFeeInvoiceItemsModel,
+        as: "feeInvoiceItems",
+        attributes: ["studentFeeInvoiceItemsId", "feeTypeId", "amount", "waiver", "isMainItem"],
+        required: false,
+        include: [
+          {
+            model: model.feeTypeCatalogModel,
+            as: "feeTypeCatalog",
+            attributes: ["feeTypeCatalogId", "name", "ledgerType", "refundable"],
+            required: false,
+          },
+        ],
+      },
+    ],
+    order: [["studentFeeInvoiceId", "DESC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Queries pending/scheduled billing schedule items on the student's batch not yet billed to the student.
+ */
+export async function findUnbilledSchedulesForBatch(batchId, billedScheduleIds = [], options = {}) {
+  if (!batchId) return [];
+
+  const where = {
+    status: { [Op.in]: ["pending", "scheduled"] },
+  };
+  if (billedScheduleIds.length > 0) {
+    where.billingScheduleItemId = { [Op.notIn]: billedScheduleIds };
+  }
+
+  return scoped(model.billingScheduleItemsModel).findAll({
+    where,
+    attributes: ["billingScheduleItemId", "feePlanItemId", "name", "amount", "plannedDate", "status"],
+    include: [
+      {
+        model: model.feePlanItemModel,
+        as: "feePlanItem",
+        attributes: ["feePlanItemId", "name", "batchId", "year", "term", "publishStatus"],
+        where: {
+          ...buildScope(model.feePlanItemModel),
+          batchId: Number(batchId),
+          publishStatus: "published",
+        },
+        required: true,
+      },
+    ],
+    order: [["plannedDate", "ASC"], ["billingScheduleItemId", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Creates a student deactivation request and its LIBRARY/FINANCE approval rows atomically.
+ */
+export async function createDeactiveRequestWithApprovals(
+  requestPayload,
+  approvalPayloads,
+  options = {}
+) {
+  const createdRequest = await scoped(model.studentDeactiveRequestModel).create(requestPayload, {
+    transaction: options.transaction,
+  });
+
+  const rowsToInsert = approvalPayloads.map((item) => ({
+    ...item,
+    studentDeactiveRequestId: createdRequest.id,
+  }));
+
+  await scoped(model.studentDeactiveRequestApprovalModel).bulkCreate(rowsToInsert, {
+    transaction: options.transaction,
+  });
+
+  return findDeactiveRequestById(createdRequest.id, { transaction: options.transaction });
+}
+
+/**
+ * Loads a single deactivation request by ID along with student, requester, and department approvals.
+ */
+export async function findDeactiveRequestById(requestId, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).findOne({
+    where: { id: Number(requestId) },
+    attributes: REQUEST_ATTRIBUTES,
+    include: [
+      studentInclude(),
+      userInclude("requester"),
+      {
+        model: model.studentDeactiveRequestApprovalModel,
+        as: "approvals",
+        attributes: APPROVAL_ATTRIBUTES,
+        where: buildScope(model.studentDeactiveRequestApprovalModel),
+        required: false,
+        include: [userInclude("actionUser")],
+      },
+    ],
+    order: [[{ model: model.studentDeactiveRequestApprovalModel, as: "approvals" }, "department", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Resolves whether the active user role views ADMIN (all), LIBRARIAN (LIBRARY), or ACCOUNTANT (FINANCE).
+ */
+export async function resolveUserRoleProfile(authUser, options = {}) {
+  const store = requestContext.getStore() ?? {};
+  const userId = authUser?.userId ?? authUser?.dataValues?.userId ?? store.userId;
+  const defaultRoleId =
+    authUser?.defaultRoleId ?? authUser?.dataValues?.defaultRoleId ?? null;
+
+  let roleRecord = null;
+  if (defaultRoleId) {
+    roleRecord = await model.roleModel.findByPk(Number(defaultRoleId), {
+      attributes: ["roleId", "role", "code", "scope"],
+      transaction: options.transaction,
+    });
+  }
+
+  const roleRef = authUser?.defaultRoleRef || authUser?.dataValues?.defaultRoleRef;
+  const roleName = String(
+    roleRecord?.role ||
+      roleRef?.role ||
+      authUser?.defaultRole ||
+      authUser?.dataValues?.defaultRole ||
+      store.defaultRole ||
+      ""
+  )
+    .trim()
+    .toUpperCase();
+  const roleCode = String(roleRecord?.code || roleRef?.code || "")
+    .trim()
+    .toUpperCase();
+  const roleScope = String(roleRecord?.scope || roleRef?.scope || "")
+    .trim()
+    .toUpperCase();
+
+  if (
+    ADMIN_ROLE_TOKENS.has(roleName) ||
+    roleCode === "SYS_CLIENT_ADMIN" ||
+    roleScope === "UNIVERSITY"
+  ) {
+    return {
+      viewerRole: "ADMIN",
+      visibleDepartments: [...STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS],
+      roleName: roleRecord?.role || roleName || "ADMIN",
+      roleCode: roleCode || null,
+    };
+  }
+
+  if (roleName === "LIBRARIAN" || roleCode === "SYS_LIBRARIAN") {
+    return {
+      viewerRole: "LIBRARIAN",
+      visibleDepartments: ["LIBRARY"],
+      roleName: roleRecord?.role || "LIBRARIAN",
+      roleCode: roleCode || null,
+    };
+  }
+
+  if (roleName === "ACCOUNTANT" || roleCode === "SYS_ACCOUNTANT") {
+    return {
+      viewerRole: "ACCOUNTANT",
+      visibleDepartments: ["FINANCE"],
+      roleName: roleRecord?.role || "ACCOUNTANT",
+      roleCode: roleCode || null,
+    };
+  }
+
+  // Fallback for custom roles based on assigned permissions
+  if (userId && defaultRoleId) {
+    const permissions = await getUserPermissions(userId, Number(defaultRoleId));
+    const hasPerm = (keys) => keys.some((k) => Boolean(permissions?.[k]));
+
+    const hasStudentAdmin = hasPerm(STUDENT_ADMIN_PERMISSION_KEYS);
+    const hasLibrary = hasPerm(LIBRARY_PERMISSION_KEYS);
+    const hasFinance = hasPerm(FINANCE_PERMISSION_KEYS);
+
+    if (hasStudentAdmin || (hasLibrary && hasFinance)) {
+      return {
+        viewerRole: "ADMIN",
+        visibleDepartments: [...STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS],
+        roleName: roleRecord?.role || roleName || "CUSTOM_ADMIN",
+        roleCode: roleCode || null,
+      };
+    }
+    if (hasLibrary) {
+      return {
+        viewerRole: "LIBRARIAN",
+        visibleDepartments: ["LIBRARY"],
+        roleName: roleRecord?.role || roleName || "LIBRARIAN",
+        roleCode: roleCode || null,
+      };
+    }
+    if (hasFinance) {
+      return {
+        viewerRole: "ACCOUNTANT",
+        visibleDepartments: ["FINANCE"],
+        roleName: roleRecord?.role || roleName || "ACCOUNTANT",
+        roleCode: roleCode || null,
+      };
+    }
+  }
+
+  const error = new Error(
+    "Access denied: Active role is not authorized to view student deactivation requests"
+  );
+  error.statusCode = 403;
+  throw error;
+}
+
+async function resolveMatchingStudentIds(search, options = {}) {
+  const term = String(search || "").trim();
+  if (!term) return null;
+
+  const pattern = { [Op.like]: `%${term}%` };
+  const rows = await scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findAll({
+    where: {
+      [Op.or]: [
+        { firstName: pattern },
+        { middleName: pattern },
+        { lastName: pattern },
+        { scholarNumber: pattern },
+        { enrollNumber: pattern },
+        { admissionNumber: pattern },
+      ],
+    },
+    attributes: ["studentId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+
+  return rows.map((row) => row.studentId);
+}
+
+function buildRequestFilters(filters = {}, matchedStudentIds = null) {
+  const where = {};
+
+  if (filters.studentId != null) {
+    where.studentId = Number(filters.studentId);
+  }
+  if (filters.actionType) {
+    where.actionType = filters.actionType;
+  }
+  if (filters.overallStatus) {
+    where.overallStatus = filters.overallStatus;
+  }
+  if (filters.fromDate || filters.toDate) {
+    where.effectiveDate = {};
+    if (filters.fromDate) where.effectiveDate[Op.gte] = filters.fromDate;
+    if (filters.toDate) where.effectiveDate[Op.lte] = filters.toDate;
+  }
+
+  const term = String(filters.search || "").trim();
+  if (term) {
+    const pattern = { [Op.like]: `%${term}%` };
+    const orConditions = [{ reason: pattern }, { actionType: pattern }, { toStatus: pattern }];
+    if (matchedStudentIds && matchedStudentIds.length > 0) {
+      orConditions.push({ studentId: { [Op.in]: matchedStudentIds } });
+    }
+    const numericId = Number(term);
+    if (Number.isInteger(numericId) && numericId > 0) {
+      orConditions.push({ id: numericId });
+    }
+    where[Op.and] = [...(where[Op.and] || []), { [Op.or]: orConditions }];
+  }
+
+  return where;
+}
+
+/**
+ * Fetches department-scoped deactivation requests for LIBRARIAN or ACCOUNTANT.
+ */
+export async function findDepartmentScopedRequests(
+  department,
+  filters = {},
+  pagination = { page: 1, limit: 20 },
+  options = {}
+) {
+  const page = Math.max(1, Number(pagination.page) || 1);
+  const limit = Math.max(1, Number(pagination.limit) || 20);
+  const offset = (page - 1) * limit;
+
+  const matchedStudentIds = await resolveMatchingStudentIds(filters.search, options);
+  const statusIsRequestOnly =
+    filters.status &&
+    STUDENT_DEACTIVE_REQUEST_STATUSES.includes(filters.status) &&
+    !STUDENT_DEACTIVE_APPROVAL_STATUSES.includes(filters.status);
+  const effectiveOverallStatus =
+    filters.overallStatus || (statusIsRequestOnly ? filters.status : undefined);
+
+  const requestWhere = buildRequestFilters(
+    {
+      studentId: filters.studentId,
+      actionType: filters.actionType,
+      overallStatus: effectiveOverallStatus,
+      fromDate: filters.fromDate,
+      toDate: filters.toDate,
+      search: filters.search,
+    },
+    matchedStudentIds
+  );
+
+  const baseApprovalWhere = { department };
+  if (filters.studentId != null) {
+    baseApprovalWhere.studentId = Number(filters.studentId);
+  }
+
+  const approvalWhere = { ...baseApprovalWhere };
+  const targetApprovalStatus =
+    filters.approvalStatus || (!statusIsRequestOnly ? filters.status : undefined);
+  if (targetApprovalStatus) {
+    approvalWhere.status = targetApprovalStatus;
+  }
+
+  const [result, rawCounts] = await Promise.all([
+    scoped(model.studentDeactiveRequestApprovalModel).findAndCountAll({
+      where: approvalWhere,
+      attributes: APPROVAL_ATTRIBUTES,
+      include: [
+        {
+          model: model.studentDeactiveRequestModel,
+          as: "deactiveRequest",
+          attributes: REQUEST_ATTRIBUTES,
+          where: { ...buildScope(model.studentDeactiveRequestModel), ...requestWhere },
+          required: true,
+          include: [studentInclude(), userInclude("requester")],
+        },
+        userInclude("actionUser"),
+      ],
+      order: [["createdAt", "DESC"], ["id", "DESC"]],
+      limit,
+      offset,
+      transaction: options.transaction,
+    }),
+    scoped(model.studentDeactiveRequestApprovalModel).findAll({
+      where: baseApprovalWhere,
+      attributes: [
+        "status",
+        [fn("COUNT", col("student_deactive_request_approvals.id")), "count"],
+      ],
+      include: [
+        {
+          model: model.studentDeactiveRequestModel,
+          as: "deactiveRequest",
+          attributes: [],
+          where: { ...buildScope(model.studentDeactiveRequestModel), ...requestWhere },
+          required: true,
+        },
+      ],
+      group: ["student_deactive_request_approvals.status"],
+      raw: true,
+      transaction: options.transaction,
+    }),
+  ]);
+
+  return {
+    rows: result.rows,
+    total: result.count,
+    page,
+    limit,
+    counts: buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, rawCounts, "status"),
+  };
+}
+
+/**
+ * Fetches all deactivation requests with both LIBRARY and FINANCE approvals for ADMIN.
+ */
+export async function findAllRequestsForAdmin(
+  filters = {},
+  pagination = { page: 1, limit: 20 },
+  options = {}
+) {
+  const page = Math.max(1, Number(pagination.page) || 1);
+  const limit = Math.max(1, Number(pagination.limit) || 20);
+  const offset = (page - 1) * limit;
+
+  const matchedStudentIds = await resolveMatchingStudentIds(filters.search, options);
+  const baseRequestWhere = buildRequestFilters(
+    {
+      studentId: filters.studentId,
+      actionType: filters.actionType,
+      fromDate: filters.fromDate,
+      toDate: filters.toDate,
+      search: filters.search,
+    },
+    matchedStudentIds
+  );
+
+  const statusIsApprovalOnly =
+    filters.status &&
+    STUDENT_DEACTIVE_APPROVAL_STATUSES.includes(filters.status) &&
+    !STUDENT_DEACTIVE_REQUEST_STATUSES.includes(filters.status);
+
+  const requestWhere = { ...baseRequestWhere };
+  const targetOverallStatus =
+    filters.overallStatus ||
+    (!filters.department && !statusIsApprovalOnly ? filters.status : undefined);
+  if (targetOverallStatus) {
+    requestWhere.overallStatus = targetOverallStatus;
+  }
+
+  const approvalFilterWhere = { ...buildScope(model.studentDeactiveRequestApprovalModel) };
+  let hasApprovalFilter = false;
+  if (filters.department) {
+    approvalFilterWhere.department = filters.department;
+    hasApprovalFilter = true;
+  }
+  const deptApprovalStatus =
+    filters.approvalStatus ||
+    (filters.department || statusIsApprovalOnly ? filters.status : undefined);
+  if (deptApprovalStatus) {
+    approvalFilterWhere.status = deptApprovalStatus;
+    hasApprovalFilter = true;
+  }
+
+  const queryInclude = [studentInclude(), userInclude("requester")];
+  if (hasApprovalFilter) {
+    queryInclude.push({
+      model: model.studentDeactiveRequestApprovalModel,
+      as: "approvals",
+      attributes: ["id"],
+      where: approvalFilterWhere,
+      required: true,
+    });
+  }
+
+  const [result, rawCounts] = await Promise.all([
+    scoped(model.studentDeactiveRequestModel).findAndCountAll({
+      where: requestWhere,
+      attributes: REQUEST_ATTRIBUTES,
+      include: queryInclude,
+      distinct: true,
+      order: [["createdAt", "DESC"], ["id", "DESC"]],
+      limit,
+      offset,
+      transaction: options.transaction,
+    }),
+    scoped(model.studentDeactiveRequestModel).findAll({
+      where: baseRequestWhere,
+      attributes: ["overallStatus", [fn("COUNT", col("id")), "count"]],
+      group: ["overallStatus"],
+      raw: true,
+      transaction: options.transaction,
+    }),
+  ]);
+
+  const requestIds = result.rows.map((row) => row.id);
+  const approvals = requestIds.length
+    ? await scoped(model.studentDeactiveRequestApprovalModel).findAll({
+        where: { studentDeactiveRequestId: { [Op.in]: requestIds } },
+        attributes: APPROVAL_ATTRIBUTES,
+        include: [userInclude("actionUser")],
+        order: [["department", "ASC"]],
+        transaction: options.transaction,
+      })
+    : [];
+
+  return {
+    rows: result.rows,
+    approvals,
+    total: result.count,
+    page,
+    limit,
+    counts: buildStatusCountMap(STUDENT_DEACTIVE_REQUEST_STATUSES, rawCounts, "overallStatus"),
+  };
+}
+
+/**
+ * Fetches a deactivation request with an exclusive row lock for concurrent approval updates.
+ */
+export async function findDeactiveRequestByIdForUpdate(requestId, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).findOne({
+    where: { id: Number(requestId) },
+    attributes: REQUEST_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches all department approval rows for a request with row locks.
+ */
+export async function findApprovalsByRequestIdForUpdate(requestId, options = {}) {
+  return scoped(model.studentDeactiveRequestApprovalModel).findAll({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    attributes: APPROVAL_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    order: [["department", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Updates a department approval row within an active transaction.
+ */
+export async function updateApprovalRowById(approvalId, patchData, options = {}) {
+  return scoped(model.studentDeactiveRequestApprovalModel).update(patchData, {
+    where: { id: Number(approvalId) },
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Updates parent student_deactive_requests row within an active transaction.
+ */
+export async function updateDeactiveRequestById(requestId, patchData, options = {}) {
+  return scoped(model.studentDeactiveRequestModel).update(patchData, {
+    where: { id: Number(requestId) },
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Applies finalized deactivation status fields to the student record.
+ */
+export async function applyStudentDeactivationStatus(studentId, patchData, options = {}) {
+  return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).update(
+    patchData,
+    {
+      where: { studentId: Number(studentId) },
+      transaction: options.transaction,
+    }
+  );
+}
+
