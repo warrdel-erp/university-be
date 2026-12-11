@@ -163,6 +163,53 @@ function buildFinanceCycleSnapshot(invoiceRows = [], scheduleRows = []) {
   };
 }
 
+/**
+ * Queries live LIBRARY (issued books) and/or FINANCE (generated invoices + future schedules)
+ * snapshots for a student. Shared by submit and role-scoped Review endpoints.
+ */
+async function fetchStudentDepartmentSnapshots(
+  studentId,
+  batchId,
+  {
+    includeLibrary = true,
+    includeFinance = true,
+    referenceDate = todayDateString(),
+    transaction = undefined,
+  } = {}
+) {
+  const [issuedBooks, generatedInvoices] = await Promise.all([
+    includeLibrary
+      ? repo.findIssuedBooksForStudent(studentId, { transaction })
+      : Promise.resolve([]),
+    includeFinance
+      ? repo.findGeneratedInvoicesForStudent(studentId, { transaction })
+      : Promise.resolve([]),
+  ]);
+
+  let financeSnapshot = null;
+  if (includeFinance) {
+    const billedScheduleIds = generatedInvoices
+      .map((inv) => inv.billingScheduleItemId)
+      .filter((id) => id != null);
+
+    const unbilledSchedules = await repo.findUnbilledSchedulesForBatch(
+      batchId,
+      billedScheduleIds,
+      { transaction }
+    );
+    const { billedScheduleIds: _omitted, ...restFinance } =
+      buildFinanceCycleSnapshot(generatedInvoices, unbilledSchedules);
+    financeSnapshot = restFinance;
+  }
+
+  return {
+    librarySnapshot: includeLibrary
+      ? buildLibraryCycleSnapshot(issuedBooks, referenceDate)
+      : null,
+    financeSnapshot,
+  };
+}
+
 async function resolveSupportingDocuments(existingDocs = [], files = null) {
   const docs = Array.isArray(existingDocs) ? [...existingDocs] : [];
   if (!files || typeof files !== "object") {
@@ -412,28 +459,14 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
         );
       }
 
-      const [issuedBooks, generatedInvoices] = await Promise.all([
-        repo.findIssuedBooksForStudent(student.studentId, { transaction }),
-        repo.findGeneratedInvoicesForStudent(student.studentId, { transaction }),
-      ]);
-
-      const billedScheduleIds = generatedInvoices
-        .map((inv) => inv.billingScheduleItemId)
-        .filter((id) => id != null);
-
-      const unbilledSchedules = await repo.findUnbilledSchedulesForBatch(
-        student.batchId,
-        billedScheduleIds,
-        { transaction }
-      );
-
       const requestDate = body.requestDate || todayDateString();
-      const librarySnapshot = buildLibraryCycleSnapshot(issuedBooks, requestDate);
-      const financeSnapshotFull = buildFinanceCycleSnapshot(
-        generatedInvoices,
-        unbilledSchedules
-      );
-      const { billedScheduleIds: _omitted, ...financeSnapshot } = financeSnapshotFull;
+      const { librarySnapshot, financeSnapshot } =
+        await fetchStudentDepartmentSnapshots(student.studentId, student.batchId, {
+          includeLibrary: true,
+          includeFinance: true,
+          referenceDate: requestDate,
+          transaction,
+        });
 
       const resolvedCampusId = student.campusId ?? store.campusId ?? null;
       const requestPayload = {
@@ -945,7 +978,12 @@ function buildSynthesizedActivityHistory(plainRequest, visibleApprovals = []) {
   return history.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 }
 
-function buildFinancialReviewSection(plainRequest, allApprovals, viewerRole) {
+function buildFinancialReviewSection(
+  plainRequest,
+  allApprovals,
+  viewerRole,
+  liveFinanceSnapshot = null
+) {
   if (viewerRole === "LIBRARIAN") {
     return null;
   }
@@ -975,6 +1013,7 @@ function buildFinancialReviewSection(plainRequest, allApprovals, viewerRole) {
     departmentPenalties,
     approvedRecoveriesTotal: libMeta.approvedPenaltyTotal,
     financeSnapshot: formattedFin?.cycleSnapshotJson ?? null,
+    liveFinanceSnapshot,
     financeSettlement: formattedFin
       ? {
           id: formattedFin.id,
@@ -993,7 +1032,31 @@ function buildFinancialReviewSection(plainRequest, allApprovals, viewerRole) {
   };
 }
 
-function formatReviewPayload(plainRequest, viewerProfile, rawLogs = [], transaction = null) {
+function buildRoleScopedLiveCheck(snapshots = {}) {
+  return {
+    checkedAt: new Date().toISOString(),
+    ...(snapshots.librarySnapshot
+      ? {
+          library: {
+            ...snapshots.librarySnapshot,
+            allBooksReturned: snapshots.librarySnapshot.activeBooksCount === 0,
+          },
+        }
+      : {}),
+    ...(snapshots.financeSnapshot
+      ? {
+          finance: {
+            ...snapshots.financeSnapshot,
+            allDuesCleared:
+              snapshots.financeSnapshot.pendingDueAmount === 0 &&
+              snapshots.financeSnapshot.unpaidInvoicesCount === 0,
+          },
+        }
+      : {}),
+  };
+}
+
+function formatReviewPayload(plainRequest, viewerProfile, rawLogs = [], liveCheck = null) {
   const allApprovals = plainRequest.approvals || [];
   const visibleApprovals =
     viewerProfile.viewerRole === "ADMIN"
@@ -1072,15 +1135,40 @@ function formatReviewPayload(plainRequest, viewerProfile, rawLogs = [], transact
     },
     departmentalClearance: {
       ...(operationalReadiness ? { operationalReadiness } : {}),
+      ...(liveCheck ? { liveCheck } : {}),
       approvals: formattedVisibleApprovals,
     },
     financialReview: buildFinancialReviewSection(
       plainRequest,
       allApprovals,
-      viewerProfile.viewerRole
+      viewerProfile.viewerRole,
+      liveCheck?.finance ?? null
     ),
     activityHistory,
   };
+}
+
+async function buildReviewResponse(plainRequest, viewerProfile, options = {}) {
+  const visibleApprovalIds = (plainRequest.approvals || [])
+    .filter((a) => viewerProfile.visibleDepartments.includes(a.department))
+    .map((a) => a.id);
+
+  const includeLibrary = viewerProfile.visibleDepartments.includes("LIBRARY");
+  const includeFinance = viewerProfile.visibleDepartments.includes("FINANCE");
+  const studentBatchId =
+    plainRequest.student?.batchId ?? plainRequest.student?.batch?.batchId ?? null;
+
+  const [rawLogs, liveSnapshots] = await Promise.all([
+    repo.findActivityLogsForDeactiveRequest(plainRequest.id, visibleApprovalIds, options),
+    fetchStudentDepartmentSnapshots(plainRequest.studentId, studentBatchId, {
+      includeLibrary,
+      includeFinance,
+      transaction: options.transaction,
+    }),
+  ]);
+
+  const liveCheck = buildRoleScopedLiveCheck(liveSnapshots);
+  return formatReviewPayload(plainRequest, viewerProfile, rawLogs, liveCheck);
 }
 
 /**
@@ -1094,17 +1182,7 @@ export async function getStudentDeactiveRequestReview({ requestId, authUser }) {
     throw httpError(`Student deactivation request with ID ${requestId} not found`, 404);
   }
 
-  const plainRequest = toPlain(requestRow);
-  const visibleApprovalIds = (plainRequest.approvals || [])
-    .filter((a) => viewerProfile.visibleDepartments.includes(a.department))
-    .map((a) => a.id);
-
-  const rawLogs = await repo.findActivityLogsForDeactiveRequest(
-    plainRequest.id,
-    visibleApprovalIds
-  );
-
-  return formatReviewPayload(plainRequest, viewerProfile, rawLogs);
+  return buildReviewResponse(toPlain(requestRow), viewerProfile);
 }
 
 /**
@@ -1218,15 +1296,9 @@ export async function decideStudentDeactivePenalty({
       const updatedRequest = await repo.findDeactiveRequestById(requestRow.id, {
         transaction,
       });
-      const plainUpdated = toPlain(updatedRequest);
-      const visibleApprovalIds = (plainUpdated.approvals || []).map((a) => a.id);
-      const rawLogs = await repo.findActivityLogsForDeactiveRequest(
-        plainUpdated.id,
-        visibleApprovalIds,
-        { transaction }
-      );
-
-      return formatReviewPayload(plainUpdated, viewerProfile, rawLogs, transaction);
+      return buildReviewResponse(toPlain(updatedRequest), viewerProfile, {
+        transaction,
+      });
     }
   );
 }

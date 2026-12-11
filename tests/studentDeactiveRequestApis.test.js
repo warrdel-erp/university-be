@@ -54,6 +54,70 @@ const createInitialStudents = () => ({
 
 let STUDENTS_DATA = createInitialStudents();
 
+const createInitialIssuedBooks = () => [
+  {
+    inventoryId: 501,
+    libraryBookId: 77,
+    accessionNumber: "LIB-501",
+    issueDate: "2026-11-01",
+    dueDate: "2026-11-15",
+    status: "issued",
+    bookDetails: {
+      libraryBookId: 77,
+      title: "Architectural Structures",
+      isbn: "978-0001",
+    },
+  },
+];
+
+const createInitialInvoices = () => [
+  {
+    studentFeeInvoiceId: 901,
+    feePlanItemId: 12,
+    billingScheduleItemId: 701,
+    total: "100000.00",
+    paidAmount: "60000.00",
+    dueDate: "2026-12-01",
+    status: "generated",
+    paymentStatus: "partial",
+    feePlanItem: { feePlanItemId: 12, name: "Semester 1 Fee" },
+    feeInvoiceItems: [
+      {
+        studentFeeInvoiceItemsId: 1,
+        feeTypeId: 10,
+        amount: "80000.00",
+        waiver: "0.00",
+        isMainItem: true,
+        feeTypeCatalog: { feeTypeCatalogId: 10, name: "Tuition", refundable: false },
+      },
+      {
+        studentFeeInvoiceItemsId: 2,
+        feeTypeId: 11,
+        amount: "20000.00",
+        waiver: "0.00",
+        isMainItem: false,
+        feeTypeCatalog: { feeTypeCatalogId: 11, name: "Caution Deposit", refundable: true },
+      },
+    ],
+  },
+];
+
+const createInitialSchedules = () => [
+  {
+    billingScheduleItemId: 702,
+    feePlanItemId: 12,
+    name: "Semester 2 Installment",
+    amount: "50000.00",
+    plannedDate: "2027-01-15",
+    status: "scheduled",
+    feePlanItem: { feePlanItemId: 12, name: "Semester 2 Fee" },
+  },
+];
+
+let LIVE_ISSUED_BOOKS = createInitialIssuedBooks();
+let LIVE_INVOICES = createInitialInvoices();
+let LIVE_SCHEDULES = createInitialSchedules();
+
 const USERS_DATA = {
   1: { userId: 1, userName: "Admin User", email: "admin@univ.test", defaultRoleId: 15, universityId: 4, defaultInstituteId: 10 },
   2: { userId: 2, userName: "Librarian User", email: "lib@univ.test", defaultRoleId: 32, universityId: 4, defaultInstituteId: 10 },
@@ -344,21 +408,7 @@ jest.unstable_mockModule("../models/index.js", () => ({
     scopeConfig: { university: false, institute: false, academicYear: false },
     findAll: jest.fn(async ({ where } = {}) => {
       if (Number(where?.studentId) !== 42) return [];
-      return [
-        wrapPlain({
-          inventoryId: 501,
-          libraryBookId: 77,
-          accessionNumber: "LIB-501",
-          issueDate: "2026-11-01",
-          dueDate: "2026-11-15",
-          status: "issued",
-          bookDetails: {
-            libraryBookId: 77,
-            title: "Architectural Structures",
-            isbn: "978-0001",
-          },
-        }),
-      ];
+      return LIVE_ISSUED_BOOKS.map(wrapPlain);
     }),
   },
   libraryBookModel: { name: "library_book" },
@@ -373,37 +423,7 @@ jest.unstable_mockModule("../models/index.js", () => ({
     scopeConfig: { university: true, institute: true, academicYear: false },
     findAll: jest.fn(async ({ where } = {}) => {
       if (Number(where?.studentId) !== 42) return [];
-      return [
-        wrapPlain({
-          studentFeeInvoiceId: 901,
-          feePlanItemId: 12,
-          billingScheduleItemId: 701,
-          total: "100000.00",
-          paidAmount: "60000.00",
-          dueDate: "2026-12-01",
-          status: "generated",
-          paymentStatus: "partial",
-          feePlanItem: { feePlanItemId: 12, name: "Semester 1 Fee" },
-          feeInvoiceItems: [
-            {
-              studentFeeInvoiceItemsId: 1,
-              feeTypeId: 10,
-              amount: "80000.00",
-              waiver: "0.00",
-              isMainItem: true,
-              feeTypeCatalog: { feeTypeCatalogId: 10, name: "Tuition", refundable: false },
-            },
-            {
-              studentFeeInvoiceItemsId: 2,
-              feeTypeId: 11,
-              amount: "20000.00",
-              waiver: "0.00",
-              isMainItem: false,
-              feeTypeCatalog: { feeTypeCatalogId: 11, name: "Caution Deposit", refundable: true },
-            },
-          ],
-        }),
-      ];
+      return LIVE_INVOICES.map(wrapPlain);
     }),
   },
   feePlanItemModel: {
@@ -417,17 +437,7 @@ jest.unstable_mockModule("../models/index.js", () => ({
     name: "billing_schedule_items",
     rawAttributes: { billingScheduleItemId: {}, status: {}, universityId: {}, instituteId: {} },
     scopeConfig: { university: true, institute: true, academicYear: false },
-    findAll: jest.fn(async () => [
-      wrapPlain({
-        billingScheduleItemId: 702,
-        feePlanItemId: 12,
-        name: "Semester 2 Installment",
-        amount: "50000.00",
-        plannedDate: "2027-01-15",
-        status: "scheduled",
-        feePlanItem: { feePlanItemId: 12, name: "Semester 2 Fee" },
-      }),
-    ]),
+    findAll: jest.fn(async () => LIVE_SCHEDULES.map(wrapPlain)),
   },
   roleModel: {
     findByPk: jest.fn(async (id) => wrapPlain(ROLES_DATA[Number(id)])),
@@ -502,6 +512,9 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     nextRequestId = 1;
     nextApprovalId = 1;
     STUDENTS_DATA = createInitialStudents();
+    LIVE_ISSUED_BOOKS = createInitialIssuedBooks();
+    LIVE_INVOICES = createInitialInvoices();
+    LIVE_SCHEDULES = createInitialSchedules();
   });
 
   test("POST /student-deactive-requests creates 1 request + 2 department approvals with live snapshots", async () => {
@@ -991,11 +1004,38 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       "WD-2026-200"
     );
     expect(adminById.body.data.departmentalClearance.approvals).toHaveLength(2);
+    expect(adminById.body.data.departmentalClearance.liveCheck.library.activeBooksCount).toBe(1);
+    expect(adminById.body.data.departmentalClearance.liveCheck.library.allBooksReturned).toBe(false);
+    expect(adminById.body.data.departmentalClearance.liveCheck.finance.pendingDueAmount).toBe(40000);
+    expect(adminById.body.data.departmentalClearance.liveCheck.finance.allDuesCleared).toBe(false);
     expect(adminById.body.data.financialReview).toBeTruthy();
+    expect(adminById.body.data.financialReview.liveFinanceSnapshot.allDuesCleared).toBe(false);
     expect(adminById.body.data.financialReview.departmentPenalties[0].canDecide).toBe(true);
     expect(adminById.body.data.activityHistory.length).toBeGreaterThanOrEqual(2);
 
-    // 2. LIBRARIAN scoped review (only LIBRARY, financialReview null)
+    // Simulate student returning the book & paying fees after request creation -> liveCheck updates while frozen snapshot remains
+    LIVE_ISSUED_BOOKS = [];
+    LIVE_INVOICES = [
+      {
+        ...createInitialInvoices()[0],
+        paidAmount: "100000.00",
+        paymentStatus: "paid",
+      },
+    ];
+    LIVE_SCHEDULES = [];
+
+    const adminAfterSettle = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "ADMIN");
+    expect(adminAfterSettle.statusCode).toBe(200);
+    expect(adminAfterSettle.body.data.departmentalClearance.approvals[0].cycleSnapshotJson.activeBooksCount).toBe(1);
+    expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.library.activeBooksCount).toBe(0);
+    expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.library.allBooksReturned).toBe(true);
+    expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.pendingDueAmount).toBe(0);
+    expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.unpaidInvoicesCount).toBe(0);
+    expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.allDuesCleared).toBe(true);
+
+    // 2. LIBRARIAN scoped review (only LIBRARY + liveCheck.library only, financialReview null)
     const libReview = await request(app)
       .get("/student-deactive-requests/1")
       .set("x-test-role", "LIBRARIAN");
@@ -1004,10 +1044,12 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(libReview.body.data.visibleDepartments).toEqual(["LIBRARY"]);
     expect(libReview.body.data.departmentalClearance.approvals).toHaveLength(1);
     expect(libReview.body.data.departmentalClearance.approvals[0].department).toBe("LIBRARY");
+    expect(libReview.body.data.departmentalClearance.liveCheck.library.allBooksReturned).toBe(true);
+    expect(libReview.body.data.departmentalClearance.liveCheck.finance).toBeUndefined();
     expect(libReview.body.data.departmentalClearance.operationalReadiness).toBeUndefined();
     expect(libReview.body.data.financialReview).toBeNull();
 
-    // 3. ACCOUNTANT scoped review (only FINANCE + operationalReadiness + financialReview without admin controls)
+    // 3. ACCOUNTANT scoped review (only FINANCE + liveCheck.finance only + operationalReadiness + financialReview without admin controls)
     const accReview = await request(app)
       .get("/student-deactive-requests/1")
       .set("x-test-role", "ACCOUNTANT");
@@ -1016,6 +1058,8 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(accReview.body.data.visibleDepartments).toEqual(["FINANCE"]);
     expect(accReview.body.data.departmentalClearance.approvals).toHaveLength(1);
     expect(accReview.body.data.departmentalClearance.approvals[0].department).toBe("FINANCE");
+    expect(accReview.body.data.departmentalClearance.liveCheck.library).toBeUndefined();
+    expect(accReview.body.data.departmentalClearance.liveCheck.finance.allDuesCleared).toBe(true);
     expect(accReview.body.data.departmentalClearance.operationalReadiness).toEqual({
       libraryStatus: "APPROVED",
       penaltyApprovalStatus: "PENDING",
@@ -1023,6 +1067,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       operationalCleared: false,
     });
     expect(accReview.body.data.financialReview).toBeTruthy();
+    expect(accReview.body.data.financialReview.liveFinanceSnapshot.allDuesCleared).toBe(true);
     expect(accReview.body.data.financialReview.departmentPenalties[0].canDecide).toBe(false);
     expect(accReview.body.data.requestDetails.canFinalApprove).toBeUndefined();
 

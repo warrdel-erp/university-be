@@ -353,10 +353,10 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
   * `/student-deactive-requests/:id`
   * `/student-deactive-requests/single?id=:id`
 * **Authentication:** Cookie `accessToken` Required (`STUDENT_LIST_EDIT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
-* **Description:** Returns the 4-tab Review payload (`requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`) strictly scoped to the caller's role:
-  * **`ADMIN` / `CLIENT_ADMIN`**: Full 4 tabs (both `LIBRARY` & `FINANCE`, penalty approval controls `canDecide`, `canFinalApprove`, `readyForFinalApproval`, `hasPendingPenalty`, `operationalReadiness`, and all audit logs).
-  * **`LIBRARIAN`**: `requestDetails` + `LIBRARY` row only + request/Library `activityHistory` (`financialReview: null`, `FINANCE` details and `operationalReadiness` omitted).
-  * **`ACCOUNTANT`**: `requestDetails` + `FINANCE` row only + `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared` — without exposing Library book lists) + `financialReview` (read-only, `canDecide: false`) + `activityHistory`.
+* **Description:** Returns the 4-tab Review payload (`requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`) strictly scoped to the caller's role, including **`liveCheck`** (re-queried from live DB tables `library_book_inventory`, `student_fee_invoice`, and `billing_schedule_items` while preserving the submit-time snapshot inside `cycleSnapshotJson`):
+  * **`ADMIN` / `CLIENT_ADMIN`**: Full 4 tabs (both `LIBRARY` & `FINANCE`, `liveCheck.library` + `liveCheck.finance`, `financialReview.liveFinanceSnapshot`, penalty approval controls `canDecide`, `canFinalApprove`, `readyForFinalApproval`, `hasPendingPenalty`, `operationalReadiness`, and all audit logs).
+  * **`LIBRARIAN`**: `requestDetails` + `LIBRARY` row + `liveCheck.library` only (`allBooksReturned`, `activeBooksCount`, `overdueBooksCount`, `books`) + request/Library `activityHistory` (`financialReview: null`, `FINANCE` details, `liveCheck.finance`, and `operationalReadiness` omitted).
+  * **`ACCOUNTANT`**: `requestDetails` + `FINANCE` row + `liveCheck.finance` (`allDuesCleared`, `pendingDueAmount`, `unpaidInvoicesCount`, `invoices`, `futureSchedules`) + `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared` — without exposing Library book lists) + `financialReview` (including `liveFinanceSnapshot`, `canDecide: false`) + `activityHistory`.
 
 ### Parameters
 
@@ -393,6 +393,28 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
         "approvedPenaltyTotal": 0,
         "operationalCleared": false
       },
+      "liveCheck": {
+        "checkedAt": "2026-12-10T10:15:00.000Z",
+        "library": {
+          "activeBooksCount": 0,
+          "overdueBooksCount": 0,
+          "allBooksReturned": true,
+          "books": []
+        },
+        "finance": {
+          "postedTotal": 100000,
+          "paidTotal": 100000,
+          "pendingDueAmount": 0,
+          "unpaidInvoicesCount": 0,
+          "refundableDepositTotal": 20000,
+          "refundableDepositPaid": 20000,
+          "futureUnpostedCount": 0,
+          "futureUnpostedTotal": 0,
+          "allDuesCleared": true,
+          "invoices": [],
+          "futureSchedules": []
+        }
+      },
       "approvals": [
         { "id": 1, "department": "LIBRARY", "status": "APPROVED", "dueAmount": 1500 },
         { "id": 2, "department": "FINANCE", "status": "PENDING", "dueAmount": 40000, "refundableAmount": 12000 }
@@ -418,6 +440,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
       ],
       "approvedRecoveriesTotal": 0,
       "financeSnapshot": { "pendingDueAmount": 40000, "refundableDepositPaid": 12000 },
+      "liveFinanceSnapshot": { "pendingDueAmount": 0, "unpaidInvoicesCount": 0, "allDuesCleared": true },
       "financeSettlement": { "id": 2, "status": "PENDING", "dueAmount": 40000, "refundableAmount": 12000 }
     },
     "activityHistory": [
