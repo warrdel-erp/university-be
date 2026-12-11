@@ -217,6 +217,8 @@ import previousAcademicUploadLogModel from "./previousAcademicUploadLogModel.js"
 import eventModel from "./eventModel.js";
 import eventLogModel from "./eventLogModel.js";
 import subjectZScoreCalculationModel from "./subjectZScoreCalculationModel.js";
+import studentDeactiveRequestModel from "./studentDeactiveRequestModel.js";
+import studentDeactiveRequestApprovalModel from "./studentDeactiveRequestApprovalModel.js";
 
 // Student Result Item associations
 studentResultItemModel.belongsTo(studentModel, { foreignKey: "studentId", as: "student" });
@@ -4572,6 +4574,8 @@ export {
   billingScheduleSubItemsModel,
   billingSchedulePaymentTermsModel,
   refreshTokenModel,
+  studentDeactiveRequestModel,
+  studentDeactiveRequestApprovalModel,
   sequelize,
 };
 
@@ -4751,6 +4755,84 @@ attendancePolicyModel.belongsTo(userModel, {
 });
 attendancePolicyModel.belongsTo(userModel, {
   foreignKey: "updated_by",
+  as: "updater",
+});
+
+// Student Deactive Request & Department Approval Associations
+studentDeactiveRequestModel.hasMany(studentDeactiveRequestApprovalModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "approvals",
+});
+studentDeactiveRequestApprovalModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+
+studentDeactiveRequestModel.belongsTo(studentModel, {
+  foreignKey: "studentId",
+  as: "student",
+});
+studentModel.hasMany(studentDeactiveRequestModel, {
+  foreignKey: "studentId",
+  as: "deactiveRequests",
+});
+
+studentDeactiveRequestApprovalModel.belongsTo(studentModel, {
+  foreignKey: "studentId",
+  as: "student",
+});
+studentModel.hasMany(studentDeactiveRequestApprovalModel, {
+  foreignKey: "studentId",
+  as: "deactiveRequestApprovals",
+});
+
+studentDeactiveRequestModel.belongsTo(universityModel, {
+  foreignKey: "universityId",
+  as: "university",
+});
+studentDeactiveRequestModel.belongsTo(instituteModel, {
+  foreignKey: "instituteId",
+  as: "institute",
+});
+studentDeactiveRequestModel.belongsTo(campusModel, {
+  foreignKey: "campusId",
+  as: "campus",
+});
+studentDeactiveRequestModel.belongsTo(userModel, {
+  foreignKey: "requestedBy",
+  as: "requester",
+});
+studentDeactiveRequestModel.belongsTo(userModel, {
+  foreignKey: "createdBy",
+  as: "creator",
+});
+studentDeactiveRequestModel.belongsTo(userModel, {
+  foreignKey: "updatedBy",
+  as: "updater",
+});
+
+studentDeactiveRequestApprovalModel.belongsTo(universityModel, {
+  foreignKey: "universityId",
+  as: "university",
+});
+studentDeactiveRequestApprovalModel.belongsTo(instituteModel, {
+  foreignKey: "instituteId",
+  as: "institute",
+});
+studentDeactiveRequestApprovalModel.belongsTo(campusModel, {
+  foreignKey: "campusId",
+  as: "campus",
+});
+studentDeactiveRequestApprovalModel.belongsTo(userModel, {
+  foreignKey: "actionBy",
+  as: "actionUser",
+});
+studentDeactiveRequestApprovalModel.belongsTo(userModel, {
+  foreignKey: "createdBy",
+  as: "creator",
+});
+studentDeactiveRequestApprovalModel.belongsTo(userModel, {
+  foreignKey: "updatedBy",
   as: "updater",
 });
 

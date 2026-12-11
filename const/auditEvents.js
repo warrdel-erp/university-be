@@ -646,6 +646,10 @@ export const AUDIT_EVENTS = Object.freeze({
     SUB_ACCOUNT_CREATE                           : "Sub Account Create",
     SUB_ACCOUNT_UPDATE                           : "Sub Account Update",
     SUB_ACCOUNT_DELETE                           : "Sub Account Delete",
+
+    // ─── Student Deactive Requests ──────────────────────────────────────────
+    STUDENT_DEACTIVE_REQUEST_CREATE              : "Student Deactive Request Create",
+    STUDENT_DEACTIVE_APPROVAL_UPDATE             : "Student Deactive Approval Update",
 });
 
 export const AUDIT_LOG_ACTIONS = Object.freeze([

@@ -766,17 +766,13 @@ export async function updateBook(libraryBookId, data, transaction) {
       throw new Error(`No book found with ID ${libraryBookId}`);
     }
 
-    const result = await scoped(model.libraryBookModel).update(data, {
+    // Existence is already verified by assertScopedLibraryBook; Sequelize with
+    // individualHooks returns [0] when no column values changed.
+    return await scoped(model.libraryBookModel).update(data, {
       where: { libraryBookId },
       individualHooks: true,
       transaction,
     });
-
-    if (result[0] === 0) {
-      throw new Error(`No book found with ID ${libraryBookId}`);
-    }
-
-    return result;
   } catch (error) {
     console.error(`Error updating book (ID: ${libraryBookId}):`, error);
     throw new Error("Failed to update book. " + error.message);
@@ -790,17 +786,13 @@ export async function updateInventory(inventoryId, data, transaction) {
       throw new Error(`No inventory copy found with ID ${inventoryId}`);
     }
 
-    const result = await scoped(model.libraryBookInventoryModel).update(data, {
+    // Existence is already verified by assertScopedInventory; Sequelize with
+    // individualHooks returns [0] when no column values changed.
+    return await scoped(model.libraryBookInventoryModel).update(data, {
       where: { inventoryId },
       individualHooks: true,
       transaction,
     });
-
-    if (result[0] === 0) {
-      throw new Error(`No inventory copy found with ID ${inventoryId}`);
-    }
-
-    return result;
   } catch (error) {
     console.error(`Error updating inventory (ID: ${inventoryId}):`, error);
     throw new Error("Failed to update inventory. " + error.message);
