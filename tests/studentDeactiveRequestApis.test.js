@@ -532,6 +532,9 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(res.body.data.fromStatus).toBe("active");
     expect(res.body.data.toStatus).toBe("Left Student");
     expect(res.body.data.overallStatus).toBe("PENDING");
+    expect(res.body.data.readyForFinalApproval).toBe(false);
+    expect(res.body.data.hasPendingPenalty).toBe(false);
+    expect(res.body.data.studentStatusApplied).toBe(false);
     expect(res.body.data.approvals).toHaveLength(2);
 
     const libApproval = res.body.data.approvals.find((a) => a.department === "LIBRARY");
@@ -602,7 +605,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(activeTargetRes.statusCode).toBe(400);
   });
 
-  test("GET /student-deactive-requests shows only LIBRARY to LIBRARIAN, only FINANCE to ACCOUNTANT, and all to ADMIN", async () => {
+  test("GET /student-deactive-requests shows only LIBRARY to LIBRARIAN, only FINANCE + operationalReadiness to ACCOUNTANT, and all to ADMIN", async () => {
     await request(app)
       .post("/student-deactive-requests")
       .set("x-test-role", "ADMIN")
@@ -626,6 +629,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(libRes.body.data.requests[0].approvals).toHaveLength(1);
     expect(libRes.body.data.requests[0].approvals[0].department).toBe("LIBRARY");
     expect(libRes.body.data.requests[0].myApproval.department).toBe("LIBRARY");
+    expect(libRes.body.data.requests[0].operationalReadiness).toBeUndefined();
 
     // Librarian cannot query FINANCE
     const libForbidden = await request(app)
@@ -644,6 +648,12 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(accRes.body.data.requests[0].approvals).toHaveLength(1);
     expect(accRes.body.data.requests[0].approvals[0].department).toBe("FINANCE");
     expect(accRes.body.data.requests[0].myApproval.department).toBe("FINANCE");
+    expect(accRes.body.data.requests[0].operationalReadiness).toEqual({
+      libraryStatus: "PENDING",
+      penaltyApprovalStatus: "NONE",
+      approvedPenaltyTotal: 0,
+      operationalCleared: false,
+    });
 
     // Accountant cannot query LIBRARY
     const accForbidden = await request(app)
@@ -661,6 +671,9 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(adminRes.body.data.requests).toHaveLength(1);
     expect(adminRes.body.data.requests[0].approvals).toHaveLength(2);
     expect(adminRes.body.data.requests[0].myApproval).toBeUndefined();
+    expect(adminRes.body.data.requests[0].readyForFinalApproval).toBe(false);
+    expect(adminRes.body.data.requests[0].hasPendingPenalty).toBe(false);
+    expect(adminRes.body.data.requests[0].studentStatusApplied).toBe(false);
     expect(adminRes.body.data.counts.PENDING).toBe(1);
 
     // Unauthorized role blocked
@@ -670,7 +683,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(teacherRes.statusCode).toBe(403);
   });
 
-  test("PATCH /student-deactive-requests/:id/approval handles LIBRARIAN -> ACCOUNTANT sequential approval and updates student status when both approve", async () => {
+  test("Enforces Finance-last clearance and Option B (ADMIN final-decision required before deactivating student)", async () => {
     await request(app)
       .post("/student-deactive-requests")
       .set("x-test-role", "ADMIN")
@@ -691,7 +704,22 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .send({ status: "APPROVED", department: "FINANCE" });
     expect(crossDeptRes.statusCode).toBe(403);
 
-    // 2. Librarian marks IN_PROGRESS first
+    // 2. Finance cannot APPROVE before Library approves (400), though IN_PROGRESS is allowed
+    const finEarlyApproveRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", remarks: "Trying early finance clearance" });
+    expect(finEarlyApproveRes.statusCode).toBe(400);
+    expect(finEarlyApproveRes.body.message).toMatch(/LIBRARY/i);
+
+    const finProgressRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "IN_PROGRESS", remarks: "Reviewing tuition ledger" });
+    expect(finProgressRes.statusCode).toBe(200);
+    expect(finProgressRes.body.data.myApproval.status).toBe("IN_PROGRESS");
+
+    // 3. Librarian marks IN_PROGRESS then APPROVES LIBRARY
     const libProgressRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
@@ -706,7 +734,6 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(libProgressRes.body.data.studentStatusApplied).toBe(false);
     expect(STUDENTS_DATA[42].studentStatus).toBe("active");
 
-    // 3. Librarian approves LIBRARY
     const libApproveRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
@@ -731,7 +758,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .send({ status: "APPROVED" });
     expect(dupLibApproveRes.statusCode).toBe(400);
 
-    // 5. Accountant approves FINANCE -> both approved -> student deactivated
+    // 5. Accountant approves FINANCE -> still PENDING until ADMIN executes final-decision (Option B)
     const accApproveRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "ACCOUNTANT")
@@ -747,16 +774,266 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(accApproveRes.statusCode).toBe(200);
     expect(accApproveRes.body.data.myApproval.department).toBe("FINANCE");
     expect(accApproveRes.body.data.myApproval.status).toBe("APPROVED");
-    expect(accApproveRes.body.data.overallStatus).toBe("APPROVED");
-    expect(accApproveRes.body.data.studentStatusApplied).toBe(true);
-    expect(accApproveRes.body.data.appliedAt).toBeTruthy();
+    expect(accApproveRes.body.data.overallStatus).toBe("PENDING");
+    expect(accApproveRes.body.data.studentStatusApplied).toBe(false);
+    expect(accApproveRes.body.data.appliedAt).toBeNull();
+    expect(accApproveRes.body.data.operationalReadiness.operationalCleared).toBe(true);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // 6. Non-ADMIN cannot execute final-decision
+    const accFinalForbidden = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ decision: "APPROVED", remarks: "Unauthorized attempt" });
+    expect(accFinalForbidden.statusCode).toBe(403);
+
+    // 7. ADMIN executes PATCH /:id/final-decision -> student deactivated
+    const adminFinalRes = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "All clearances verified; withdraw student" });
+    expect(adminFinalRes.statusCode).toBe(200);
+    expect(adminFinalRes.body.data.overallStatus).toBe("APPROVED");
+    expect(adminFinalRes.body.data.studentStatusApplied).toBe(true);
+    expect(adminFinalRes.body.data.appliedAt).toBeTruthy();
+    expect(adminFinalRes.body.data.additionalDetails.finalDecision.decision).toBe("APPROVED");
 
     expect(STUDENTS_DATA[42].studentStatus).toBe("Left Student");
     expect(STUDENTS_DATA[42].cancelReason).toBe("Personal reasons");
     expect(STUDENTS_DATA[42].cancelDate).toEqual(new Date("2026-12-15T00:00:00.000Z"));
   });
 
-  test("PATCH /student-deactive-requests/:id/approval requires remarks on REJECTED, rejects parent request without changing student status, and requires department for ADMIN", async () => {
+  test("Handles Library penalty proposal, blocks Finance until ADMIN penalty-decision, and supports REJECTED penalty path", async () => {
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    // Librarian proposes penalty alongside LIBRARY APPROVED
+    const libPenaltyRes = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        remarks: "1 book lost; fine proposed for admin review",
+        pendingCount: 1,
+        settlementDataJson: {
+          penalties: [
+            { category: "Lost Book", reason: "Architectural Structures lost", amount: 1500 },
+          ],
+        },
+      });
+    expect(libPenaltyRes.statusCode).toBe(200);
+    expect(libPenaltyRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(libPenaltyRes.body.data.myApproval.dueAmount).toBe(1500);
+    expect(libPenaltyRes.body.data.myApproval.settlementDataJson.penaltyApprovalStatus).toBe("PENDING");
+    expect(libPenaltyRes.body.data.myApproval.settlementDataJson.totalProposedPenalty).toBe(1500);
+
+    // Finance cannot APPROVE while Library penalty decision is PENDING
+    const finBlockedByPenalty = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", remarks: "Trying while penalty pending" });
+    expect(finBlockedByPenalty.statusCode).toBe(400);
+    expect(finBlockedByPenalty.body.message).toMatch(/penalty/i);
+
+    // Non-ADMIN blocked on penalty-decision
+    const libPenaltyForbidden = await request(app)
+      .patch("/student-deactive-requests/1/penalty-decision")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ decision: "APPROVED", remarks: "Self approval attempt" });
+    expect(libPenaltyForbidden.statusCode).toBe(403);
+
+    // Invalid decision value rejected
+    const invalidDecisionRes = await request(app)
+      .patch("/student-deactive-requests/1/penalty-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ department: "LIBRARY", decision: "PENDING" });
+    expect(invalidDecisionRes.statusCode).toBe(400);
+
+    // ADMIN approves proposed penalty
+    const adminApprovePenaltyRes = await request(app)
+      .patch("/student-deactive-requests/1/penalty-decision")
+      .set("x-test-role", "ADMIN")
+      .send({
+        department: "LIBRARY",
+        decision: "APPROVED",
+        remarks: "Approved fine to deduct from deposit",
+      });
+    expect(adminApprovePenaltyRes.statusCode).toBe(200);
+    expect(
+      adminApprovePenaltyRes.body.data.financialReview.departmentPenalties[0].approvalStatus
+    ).toBe("APPROVED");
+    expect(
+      adminApprovePenaltyRes.body.data.financialReview.departmentPenalties[0].approvedPenaltyTotal
+    ).toBe(1500);
+    expect(adminApprovePenaltyRes.body.data.financialReview.approvedRecoveriesTotal).toBe(1500);
+
+    // Duplicate penalty decision rejected
+    const dupPenaltyRes = await request(app)
+      .patch("/student-deactive-requests/1/penalty-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ department: "LIBRARY", decision: "APPROVED" });
+    expect(dupPenaltyRes.statusCode).toBe(400);
+
+    // Now ACCOUNTANT can approve FINANCE
+    const finApproveAfterPenalty = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        remarks: "Deducted 1500 library fine + cleared tuition",
+        dueAmount: 0,
+        refundableAmount: 10500,
+      });
+    expect(finApproveAfterPenalty.statusCode).toBe(200);
+    expect(finApproveAfterPenalty.body.data.myApproval.status).toBe("APPROVED");
+
+    // ADMIN completes final decision
+    const finalRes = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Finalized" });
+    expect(finalRes.statusCode).toBe(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("Left Student");
+
+    // Verify REJECTED penalty path on student 99's peer/re-activated test: reactivate 42 for second cycle
+    STUDENTS_DATA[42].studentStatus = "active";
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Second request",
+        effectiveDate: "2026-12-20",
+      })
+      .expect(201);
+
+    await request(app)
+      .patch("/student-deactive-requests/2/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", dueAmount: 800, remarks: "Late fee fine" })
+      .expect(200);
+
+    const rejectPenaltyRes = await request(app)
+      .patch("/student-deactive-requests/2/penalty-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ department: "LIBRARY", decision: "REJECTED", remarks: "Waived by principal" });
+    expect(rejectPenaltyRes.statusCode).toBe(200);
+    expect(
+      rejectPenaltyRes.body.data.financialReview.departmentPenalties[0].approvalStatus
+    ).toBe("REJECTED");
+    expect(
+      rejectPenaltyRes.body.data.financialReview.departmentPenalties[0].approvedPenaltyTotal
+    ).toBe(0);
+    expect(rejectPenaltyRes.body.data.financialReview.approvedRecoveriesTotal).toBe(0);
+
+    // ACCOUNTANT can proceed once ADMIN rejects/waives the penalty
+    const finAfterWaiverRes = await request(app)
+      .patch("/student-deactive-requests/2/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", remarks: "Penalty waived; dues cleared", dueAmount: 0 });
+    expect(finAfterWaiverRes.statusCode).toBe(200);
+  });
+
+  test("GET /student-deactive-requests/:id and /single return role-scoped 4-tab review payloads", async () => {
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Left Student",
+        reason: "Personal reasons",
+        requestDate: "2026-12-10",
+        effectiveDate: "2026-12-15",
+        referenceDateType: "LAST_ATTENDANCE_DATE",
+        referenceDate: "2026-12-09",
+        remarks: "Submitted withdrawal form",
+        additionalDetails: { applicationReference: "WD-2026-200" },
+        supportingDocuments: [{ fileName: "form.pdf", fileUrl: "https://s3.test/f.pdf" }],
+        impactAcknowledged: true,
+      })
+      .expect(201);
+
+    await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        remarks: "Cleared with damaged-book fine",
+        dueAmount: 500,
+      })
+      .expect(200);
+
+    // 1. ADMIN full 4-tab view (via /:id and /single?id=)
+    const adminById = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "ADMIN");
+    const adminSingle = await request(app)
+      .get("/student-deactive-requests/single?id=1")
+      .set("x-test-role", "ADMIN");
+
+    expect(adminById.statusCode).toBe(200);
+    expect(adminSingle.statusCode).toBe(200);
+    expect(adminById.body.data.viewerRole).toBe("ADMIN");
+    expect(adminById.body.data.visibleDepartments).toEqual(["LIBRARY", "FINANCE"]);
+    expect(adminById.body.data.requestDetails.additionalDetails.applicationReference).toBe(
+      "WD-2026-200"
+    );
+    expect(adminById.body.data.departmentalClearance.approvals).toHaveLength(2);
+    expect(adminById.body.data.financialReview).toBeTruthy();
+    expect(adminById.body.data.financialReview.departmentPenalties[0].canDecide).toBe(true);
+    expect(adminById.body.data.activityHistory.length).toBeGreaterThanOrEqual(2);
+
+    // 2. LIBRARIAN scoped review (only LIBRARY, financialReview null)
+    const libReview = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "LIBRARIAN");
+    expect(libReview.statusCode).toBe(200);
+    expect(libReview.body.data.viewerRole).toBe("LIBRARIAN");
+    expect(libReview.body.data.visibleDepartments).toEqual(["LIBRARY"]);
+    expect(libReview.body.data.departmentalClearance.approvals).toHaveLength(1);
+    expect(libReview.body.data.departmentalClearance.approvals[0].department).toBe("LIBRARY");
+    expect(libReview.body.data.departmentalClearance.operationalReadiness).toBeUndefined();
+    expect(libReview.body.data.financialReview).toBeNull();
+
+    // 3. ACCOUNTANT scoped review (only FINANCE + operationalReadiness + financialReview without admin controls)
+    const accReview = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "ACCOUNTANT");
+    expect(accReview.statusCode).toBe(200);
+    expect(accReview.body.data.viewerRole).toBe("ACCOUNTANT");
+    expect(accReview.body.data.visibleDepartments).toEqual(["FINANCE"]);
+    expect(accReview.body.data.departmentalClearance.approvals).toHaveLength(1);
+    expect(accReview.body.data.departmentalClearance.approvals[0].department).toBe("FINANCE");
+    expect(accReview.body.data.departmentalClearance.operationalReadiness).toEqual({
+      libraryStatus: "APPROVED",
+      penaltyApprovalStatus: "PENDING",
+      approvedPenaltyTotal: 0,
+      operationalCleared: false,
+    });
+    expect(accReview.body.data.financialReview).toBeTruthy();
+    expect(accReview.body.data.financialReview.departmentPenalties[0].canDecide).toBe(false);
+    expect(accReview.body.data.requestDetails.canFinalApprove).toBeUndefined();
+
+    // 4. Unauthorized role -> 403
+    const teacherReview = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "TEACHER");
+    expect(teacherReview.statusCode).toBe(403);
+  });
+
+  test("PATCH /student-deactive-requests/:id/approval and /final-decision enforce validation and REJECTED paths without deactivating student", async () => {
     await request(app)
       .post("/student-deactive-requests")
       .set("x-test-role", "ADMIN")
@@ -776,31 +1053,47 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .send({ status: "APPROVED" });
     expect(adminNoDept.statusCode).toBe(400);
 
-    // REJECTED without remarks -> 400
+    // ADMIN final APPROVED before departments approve -> 400
+    const earlyFinalApprove = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Too early" });
+    expect(earlyFinalApprove.statusCode).toBe(400);
+
+    // REJECTED without remarks -> 400 (department approval and admin final-decision)
     const rejectNoRemarks = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "ACCOUNTANT")
       .send({ status: "REJECTED" });
     expect(rejectNoRemarks.statusCode).toBe(400);
 
-    // ACCOUNTANT rejects -> overallStatus REJECTED, student remains active
-    const rejectRes = await request(app)
-      .patch("/student-deactive-requests/1/approval")
-      .set("x-test-role", "ACCOUNTANT")
-      .send({
-        status: "REJECTED",
-        remarks: "Pending tuition balance not cleared",
-      });
-    expect(rejectRes.statusCode).toBe(200);
-    expect(rejectRes.body.data.overallStatus).toBe("REJECTED");
-    expect(rejectRes.body.data.studentStatusApplied).toBe(false);
+    const finalRejectNoRemarks = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "REJECTED" });
+    expect(finalRejectNoRemarks.statusCode).toBe(400);
+
+    // ADMIN rejects overall request at final-decision -> REJECTED, student remains active
+    const finalRejectRes = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "REJECTED", remarks: "Dean placed request on hold" });
+    expect(finalRejectRes.statusCode).toBe(200);
+    expect(finalRejectRes.body.data.overallStatus).toBe("REJECTED");
+    expect(finalRejectRes.body.data.studentStatusApplied).toBe(false);
     expect(STUDENTS_DATA[42].studentStatus).toBe("active");
 
-    // Subsequent LIBRARIAN approval blocked because parent request is already REJECTED
+    // Subsequent LIBRARIAN approval or repeat final-decision blocked because parent request is already REJECTED
     const libAfterReject = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
       .send({ status: "APPROVED", remarks: "Cleared" });
     expect(libAfterReject.statusCode).toBe(400);
+
+    const repeatFinal = await request(app)
+      .patch("/student-deactive-requests/1/final-decision")
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Retry" });
+    expect(repeatFinal.statusCode).toBe(400);
   });
 });

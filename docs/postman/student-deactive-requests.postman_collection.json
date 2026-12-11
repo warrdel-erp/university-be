@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "a4f8b921-6c3e-4b78-9d12-7f5e1a0c9001",
     "name": "Student Deactive Requests APIs",
-    "description": "Student Deactivation Request & Role-Based Department Inbox APIs (Admin, Librarian, Accountant).\n\nCovers:\n1. Submit Student Deactivation Request (`POST /student-deactive-requests`)\n2. Get Student Deactive Requests Role-Based (`GET /student-deactive-requests`)\n3. Update Department Approval Status (`PATCH /student-deactive-requests/:id/approval`)\n\nBase path: `/student-deactive-requests`",
+    "description": "Student Deactivation Request, Clearance Queue, 4-Tab Role-Scoped Review, Penalty Decision, and Final Admin Decision APIs (Admin, Librarian, Accountant).\n\nCovers:\n1. Submit Student Deactivation Request (`POST /student-deactive-requests`)\n2. Get Student Deactive Requests Role-Based (`GET /student-deactive-requests`)\n3. Update Department Approval Status (`PATCH /student-deactive-requests/:id/approval`)\n4. Get Deactivation Request Review By ID (`GET /student-deactive-requests/:id`)\n5. Get Deactivation Request Review Single Query (`GET /student-deactive-requests/single?id=:id`)\n6. Decide Department Penalty (`PATCH /student-deactive-requests/:id/penalty-decision`)\n7. Finalize Deactivation Request - Option B (`PATCH /student-deactive-requests/:id/final-decision`)\n\nBase path: `/student-deactive-requests`",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -234,7 +234,7 @@
             }
           ]
         },
-        "description": "Returns student deactivation requests scoped by the logged-in user's active role:\n- LIBRARIAN (`SYS_LIBRARIAN`): sees only `LIBRARY` requests & approval row (`myApproval` included, `FINANCE` hidden).\n- ACCOUNTANT (`SYS_ACCOUNTANT`): sees only `FINANCE` requests & approval row (`myApproval` included, `LIBRARY` hidden).\n- ADMIN / CLIENT_ADMIN (`SYS_CLIENT_ADMIN`): sees all requests with both `LIBRARY` and `FINANCE` approval rows."
+        "description": "Returns student deactivation requests scoped by the logged-in user's active role:\n- LIBRARIAN (`SYS_LIBRARIAN`): sees only `LIBRARY` requests & approval row (`myApproval` included, `FINANCE` hidden).\n- ACCOUNTANT (`SYS_ACCOUNTANT`): sees only `FINANCE` requests & approval row (`myApproval` included, `LIBRARY` book lists hidden) plus `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared`).\n- ADMIN / CLIENT_ADMIN (`SYS_CLIENT_ADMIN`): sees all requests with both `LIBRARY` and `FINANCE` approval rows, plus `readyForFinalApproval`, `hasPendingPenalty`, and `studentStatusApplied`."
       },
       "response": [
         {
@@ -317,7 +317,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation requests fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ACCOUNTANT\",\n    \"visibleDepartments\": [\"FINANCE\"],\n    \"counts\": {\n      \"PENDING\": 1,\n      \"IN_PROGRESS\": 0,\n      \"BLOCKED\": 0,\n      \"APPROVED\": 0,\n      \"REJECTED\": 0\n    },\n    \"requests\": [\n      {\n        \"id\": 1,\n        \"studentId\": 42,\n        \"actionType\": \"WITHDRAW\",\n        \"fromStatus\": \"active\",\n        \"toStatus\": \"Left Student\",\n        \"reason\": \"Personal reasons\",\n        \"overallStatus\": \"PENDING\",\n        \"myApproval\": {\n          \"id\": 2,\n          \"studentDeactiveRequestId\": 1,\n          \"department\": \"FINANCE\",\n          \"status\": \"PENDING\",\n          \"pendingCount\": 1,\n          \"dueAmount\": 40000,\n          \"refundableAmount\": 12000\n        },\n        \"approvals\": [\n          {\n            \"id\": 2,\n            \"studentDeactiveRequestId\": 1,\n            \"department\": \"FINANCE\",\n            \"status\": \"PENDING\",\n            \"pendingCount\": 1,\n            \"dueAmount\": 40000,\n            \"refundableAmount\": 12000\n          }\n        ]\n      }\n    ]\n  },\n  \"paginationData\": {\n    \"total\": 1,\n    \"page\": 1,\n    \"limit\": 20,\n    \"totalPages\": 1\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation requests fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ACCOUNTANT\",\n    \"visibleDepartments\": [\"FINANCE\"],\n    \"counts\": {\n      \"PENDING\": 1,\n      \"IN_PROGRESS\": 0,\n      \"BLOCKED\": 0,\n      \"APPROVED\": 0,\n      \"REJECTED\": 0\n    },\n    \"requests\": [\n      {\n        \"id\": 1,\n        \"studentId\": 42,\n        \"actionType\": \"WITHDRAW\",\n        \"fromStatus\": \"active\",\n        \"toStatus\": \"Left Student\",\n        \"reason\": \"Personal reasons\",\n        \"overallStatus\": \"PENDING\",\n        \"operationalReadiness\": {\n          \"libraryStatus\": \"PENDING\",\n          \"penaltyApprovalStatus\": \"NONE\",\n          \"approvedPenaltyTotal\": 0,\n          \"operationalCleared\": false\n        },\n        \"myApproval\": {\n          \"id\": 2,\n          \"studentDeactiveRequestId\": 1,\n          \"department\": \"FINANCE\",\n          \"status\": \"PENDING\",\n          \"pendingCount\": 1,\n          \"dueAmount\": 40000,\n          \"refundableAmount\": 12000\n        },\n        \"approvals\": [\n          {\n            \"id\": 2,\n            \"studentDeactiveRequestId\": 1,\n            \"department\": \"FINANCE\",\n            \"status\": \"PENDING\",\n            \"pendingCount\": 1,\n            \"dueAmount\": 40000,\n            \"refundableAmount\": 12000\n          }\n        ]\n      }\n    ]\n  },\n  \"paginationData\": {\n    \"total\": 1,\n    \"page\": 1,\n    \"limit\": 20,\n    \"totalPages\": 1\n  }\n}"
         },
         {
           "name": "200 OK — Admin View (All Departments)",
@@ -358,7 +358,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation requests fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ADMIN\",\n    \"visibleDepartments\": [\"LIBRARY\", \"FINANCE\"],\n    \"counts\": {\n      \"PENDING\": 1,\n      \"RETURNED\": 0,\n      \"APPROVED\": 0,\n      \"REJECTED\": 0,\n      \"CANCELLED\": 0\n    },\n    \"requests\": [\n      {\n        \"id\": 1,\n        \"studentId\": 42,\n        \"actionType\": \"WITHDRAW\",\n        \"fromStatus\": \"active\",\n        \"toStatus\": \"Left Student\",\n        \"reason\": \"Personal reasons\",\n        \"overallStatus\": \"PENDING\",\n        \"approvals\": [\n          { \"id\": 1, \"department\": \"LIBRARY\", \"status\": \"PENDING\", \"pendingCount\": 1, \"dueAmount\": 0 },\n          { \"id\": 2, \"department\": \"FINANCE\", \"status\": \"PENDING\", \"pendingCount\": 1, \"dueAmount\": 40000, \"refundableAmount\": 12000 }\n        ]\n      }\n    ]\n  },\n  \"paginationData\": {\n    \"total\": 1,\n    \"page\": 1,\n    \"limit\": 20,\n    \"totalPages\": 1\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation requests fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ADMIN\",\n    \"visibleDepartments\": [\"LIBRARY\", \"FINANCE\"],\n    \"counts\": {\n      \"PENDING\": 1,\n      \"RETURNED\": 0,\n      \"APPROVED\": 0,\n      \"REJECTED\": 0,\n      \"CANCELLED\": 0\n    },\n    \"requests\": [\n      {\n        \"id\": 1,\n        \"studentId\": 42,\n        \"actionType\": \"WITHDRAW\",\n        \"fromStatus\": \"active\",\n        \"toStatus\": \"Left Student\",\n        \"reason\": \"Personal reasons\",\n        \"overallStatus\": \"PENDING\",\n        \"readyForFinalApproval\": false,\n        \"hasPendingPenalty\": false,\n        \"studentStatusApplied\": false,\n        \"approvals\": [\n          { \"id\": 1, \"department\": \"LIBRARY\", \"status\": \"PENDING\", \"pendingCount\": 1, \"dueAmount\": 0 },\n          { \"id\": 2, \"department\": \"FINANCE\", \"status\": \"PENDING\", \"pendingCount\": 1, \"dueAmount\": 40000, \"refundableAmount\": 12000 }\n        ]\n      }\n    ]\n  },\n  \"paginationData\": {\n    \"total\": 1,\n    \"page\": 1,\n    \"limit\": 20,\n    \"totalPages\": 1\n  }\n}"
         },
         {
           "name": "403 Forbidden — Cross-Department Access Blocked",
@@ -438,11 +438,11 @@
             "approval"
           ]
         },
-        "description": "Updates a department row in `student_deactive_request_approvals` (`IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`).\n\n- LIBRARIAN automatically updates `LIBRARY` (403 if passing `FINANCE`).\n- ACCOUNTANT automatically updates `FINANCE` (403 if passing `LIBRARY`).\n- ADMIN must pass `department` (`LIBRARY` or `FINANCE`).\n- When both `LIBRARY` and `FINANCE` are `APPROVED`, parent `overallStatus` becomes `APPROVED` and `students.student_status`, `cancel_date`, `cancel_reason` update automatically.\n- `remarks` is required when `status` is `REJECTED`."
+        "description": "Updates a department row in `student_deactive_request_approvals` (`IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`).\n\n- LIBRARIAN automatically updates `LIBRARY` (403 if passing `FINANCE`). Can include `settlementDataJson.penalties` (`[{ category, reason, amount }]`) or `dueAmount > 0` to propose a Library penalty for Admin review.\n- ACCOUNTANT automatically updates `FINANCE` (403 if passing `LIBRARY`). May set `IN_PROGRESS`/`BLOCKED`/`REJECTED` anytime, but **cannot** mark `FINANCE` as `APPROVED` (`400`) until `LIBRARY` is `APPROVED` and no `LIBRARY` penalty decision is `PENDING`.\n- ADMIN must pass `department` (`LIBRARY` or `FINANCE`).\n- Option B: Even when both `LIBRARY` and `FINANCE` are `APPROVED`, parent `overallStatus` remains `PENDING` (`studentStatusApplied: false`, `appliedAt: null`) until ADMIN executes `PATCH /student-deactive-requests/:id/final-decision`.\n- `remarks` is required when `status` is `REJECTED`."
       },
       "response": [
         {
-          "name": "200 OK — First Department Approved (Parent Still PENDING)",
+          "name": "200 OK — Library Approved Cleanly (Parent Still PENDING)",
           "originalRequest": {
             "method": "PATCH",
             "header": [
@@ -483,7 +483,48 @@
           "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"PENDING\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"myApproval\": {\n      \"id\": 1,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"LIBRARY\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 0,\n      \"dueAmount\": 0,\n      \"referenceNo\": \"LIB-CLR-001\",\n      \"remarks\": \"All books returned and cleared\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 1,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"LIBRARY\",\n        \"status\": \"APPROVED\",\n        \"pendingCount\": 0,\n        \"dueAmount\": 0,\n        \"referenceNo\": \"LIB-CLR-001\",\n        \"remarks\": \"All books returned and cleared\"\n      }\n    ]\n  }\n}"
         },
         {
-          "name": "200 OK — Both Departments Approved (Student Deactivated)",
+          "name": "200 OK — Library Approved With Proposed Penalty (Pending Admin Decision)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"APPROVED\",\n  \"remarks\": \"1 damaged book; fine proposed\",\n  \"pendingCount\": 1,\n  \"referenceNo\": \"LIB-PEN-001\",\n  \"settlementDataJson\": {\n    \"penalties\": [\n      {\n        \"category\": \"Damaged Book\",\n        \"reason\": \"Water damage on cover\",\n        \"amount\": 1500\n      }\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/approval",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "approval"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"PENDING\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"myApproval\": {\n      \"id\": 1,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"LIBRARY\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 1,\n      \"dueAmount\": 1500,\n      \"referenceNo\": \"LIB-PEN-001\",\n      \"settlementDataJson\": {\n        \"penaltyApprovalStatus\": \"PENDING\",\n        \"totalProposedPenalty\": 1500,\n        \"approvedPenaltyTotal\": 0\n      }\n    }\n  }\n}"
+        },
+        {
+          "name": "200 OK — Finance Approved (Ready For Admin Final Decision)",
           "originalRequest": {
             "method": "PATCH",
             "header": [
@@ -521,7 +562,7 @@
               "value": "application/json"
             }
           ],
-          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"APPROVED\",\n    \"appliedAt\": \"2026-12-10T09:40:00.000Z\",\n    \"studentStatusApplied\": true,\n    \"myApproval\": {\n      \"id\": 2,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"FINANCE\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 0,\n      \"dueAmount\": 0,\n      \"refundableAmount\": 12000,\n      \"referenceNo\": \"FIN-REC-2026-42\",\n      \"remarks\": \"Dues settled & deposit adjusted\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 2,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"FINANCE\",\n        \"status\": \"APPROVED\",\n        \"pendingCount\": 0,\n        \"dueAmount\": 0,\n        \"refundableAmount\": 12000,\n        \"referenceNo\": \"FIN-REC-2026-42\",\n        \"remarks\": \"Dues settled & deposit adjusted\"\n      }\n    ]\n  }\n}"
+          "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"PENDING\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"operationalReadiness\": {\n      \"libraryStatus\": \"APPROVED\",\n      \"penaltyApprovalStatus\": \"NONE\",\n      \"approvedPenaltyTotal\": 0,\n      \"operationalCleared\": true\n    },\n    \"myApproval\": {\n      \"id\": 2,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"FINANCE\",\n      \"status\": \"APPROVED\",\n      \"pendingCount\": 0,\n      \"dueAmount\": 0,\n      \"refundableAmount\": 12000,\n      \"referenceNo\": \"FIN-REC-2026-42\",\n      \"remarks\": \"Dues settled & deposit adjusted\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 2,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"FINANCE\",\n        \"status\": \"APPROVED\",\n        \"pendingCount\": 0,\n        \"dueAmount\": 0,\n        \"refundableAmount\": 12000,\n        \"referenceNo\": \"FIN-REC-2026-42\",\n        \"remarks\": \"Dues settled & deposit adjusted\"\n      }\n    ]\n  }\n}"
         },
         {
           "name": "200 OK — Department Rejected (Remarks Required)",
@@ -568,6 +609,427 @@
             }
           ],
           "body": "{\n  \"success\": true,\n  \"message\": \"Approval status updated to REJECTED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"REJECTED\",\n    \"appliedAt\": null,\n    \"studentStatusApplied\": false,\n    \"myApproval\": {\n      \"id\": 2,\n      \"studentDeactiveRequestId\": 1,\n      \"department\": \"FINANCE\",\n      \"status\": \"REJECTED\",\n      \"remarks\": \"Pending tuition balance not cleared\"\n    },\n    \"approvals\": [\n      {\n        \"id\": 2,\n        \"studentDeactiveRequestId\": 1,\n        \"department\": \"FINANCE\",\n        \"status\": \"REJECTED\",\n        \"remarks\": \"Pending tuition balance not cleared\"\n      }\n    ]\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "4. Get Deactivation Request Review (By ID)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "accessToken={{token}}",
+            "description": "JWT accessToken cookie"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/student-deactive-requests/{{requestId}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "student-deactive-requests",
+            "{{requestId}}"
+          ]
+        },
+        "description": "Returns the 4-tab Review payload (`requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`) scoped by caller's role:\n- ADMIN: full 4 tabs (both `LIBRARY` and `FINANCE`, penalty approval controls, `canFinalApprove`, audit logs).\n- LIBRARIAN: `requestDetails` + `LIBRARY` row only + request/Library `activityHistory` (`financialReview: null`, `FINANCE` hidden).\n- ACCOUNTANT: `requestDetails` + `FINANCE` row + `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared` — without Library book lists) + `financialReview` (`canDecide: false`) + `activityHistory`."
+      },
+      "response": [
+        {
+          "name": "200 OK — Admin Full 4-Tab Review",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation request review fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ADMIN\",\n    \"visibleDepartments\": [\"LIBRARY\", \"FINANCE\"],\n    \"requestDetails\": {\n      \"id\": 1,\n      \"studentId\": 42,\n      \"actionType\": \"WITHDRAW\",\n      \"fromStatus\": \"active\",\n      \"toStatus\": \"Left Student\",\n      \"reason\": \"Personal reasons\",\n      \"overallStatus\": \"PENDING\",\n      \"readyForFinalApproval\": false,\n      \"hasPendingPenalty\": true,\n      \"studentStatusApplied\": false,\n      \"canFinalApprove\": false\n    },\n    \"departmentalClearance\": {\n      \"operationalReadiness\": {\n        \"libraryStatus\": \"APPROVED\",\n        \"penaltyApprovalStatus\": \"PENDING\",\n        \"approvedPenaltyTotal\": 0,\n        \"operationalCleared\": false\n      },\n      \"approvals\": [\n        { \"id\": 1, \"department\": \"LIBRARY\", \"status\": \"APPROVED\", \"dueAmount\": 1500 },\n        { \"id\": 2, \"department\": \"FINANCE\", \"status\": \"PENDING\", \"dueAmount\": 40000, \"refundableAmount\": 12000 }\n      ]\n    },\n    \"financialReview\": {\n      \"departmentPenalties\": [\n        {\n          \"department\": \"LIBRARY\",\n          \"approvalStatus\": \"PENDING\",\n          \"totalProposedPenalty\": 1500,\n          \"approvedPenaltyTotal\": 0,\n          \"canDecide\": true,\n          \"penalties\": [\n            { \"category\": \"Damaged Book\", \"reason\": \"Water damage on cover\", \"amount\": 1500, \"status\": \"PENDING\" }\n          ]\n        }\n      ],\n      \"approvedRecoveriesTotal\": 0,\n      \"financeSnapshot\": { \"pendingDueAmount\": 40000, \"refundableDepositPaid\": 12000 },\n      \"financeSettlement\": { \"id\": 2, \"status\": \"PENDING\", \"dueAmount\": 40000, \"refundableAmount\": 12000 }\n    },\n    \"activityHistory\": [\n      {\n        \"eventLogId\": null,\n        \"eventType\": \"STUDENT_DEACTIVE_REQUEST_CREATE\",\n        \"action\": \"CREATE\",\n        \"entity\": \"student_deactive_requests\",\n        \"entityId\": \"1\",\n        \"timestamp\": \"2026-12-10T09:00:00.000Z\"\n      }\n    ]\n  }\n}"
+        },
+        {
+          "name": "200 OK — Librarian Scoped Review",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation request review fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"LIBRARIAN\",\n    \"visibleDepartments\": [\"LIBRARY\"],\n    \"requestDetails\": {\n      \"id\": 1,\n      \"studentId\": 42,\n      \"overallStatus\": \"PENDING\",\n      \"studentStatusApplied\": false\n    },\n    \"departmentalClearance\": {\n      \"approvals\": [\n        { \"id\": 1, \"department\": \"LIBRARY\", \"status\": \"APPROVED\", \"dueAmount\": 1500 }\n      ]\n    },\n    \"financialReview\": null,\n    \"activityHistory\": []\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "5. Get Deactivation Request Review (Single Query)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "accessToken={{token}}",
+            "description": "JWT accessToken cookie"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/student-deactive-requests/single?id={{requestId}}",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "student-deactive-requests",
+            "single"
+          ],
+          "query": [
+            {
+              "key": "id",
+              "value": "{{requestId}}",
+              "description": "student_deactive_requests.id"
+            }
+          ]
+        },
+        "description": "Query-parameter alias of `GET /student-deactive-requests/:id` returning the same role-scoped 4-tab Review payload."
+      },
+      "response": [
+        {
+          "name": "200 OK — Accountant Scoped Review",
+          "originalRequest": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/single?id=1",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "single"
+              ],
+              "query": [
+                {
+                  "key": "id",
+                  "value": "1"
+                }
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation request review fetched successfully\",\n  \"data\": {\n    \"viewerRole\": \"ACCOUNTANT\",\n    \"visibleDepartments\": [\"FINANCE\"],\n    \"requestDetails\": {\n      \"id\": 1,\n      \"studentId\": 42,\n      \"overallStatus\": \"PENDING\",\n      \"studentStatusApplied\": false\n    },\n    \"departmentalClearance\": {\n      \"operationalReadiness\": {\n        \"libraryStatus\": \"APPROVED\",\n        \"penaltyApprovalStatus\": \"PENDING\",\n        \"approvedPenaltyTotal\": 0,\n        \"operationalCleared\": false\n      },\n      \"approvals\": [\n        { \"id\": 2, \"department\": \"FINANCE\", \"status\": \"PENDING\", \"dueAmount\": 40000, \"refundableAmount\": 12000 }\n      ]\n    },\n    \"financialReview\": {\n      \"departmentPenalties\": [\n        {\n          \"department\": \"LIBRARY\",\n          \"approvalStatus\": \"PENDING\",\n          \"totalProposedPenalty\": 1500,\n          \"approvedPenaltyTotal\": 0,\n          \"canDecide\": false,\n          \"penalties\": []\n        }\n      ],\n      \"approvedRecoveriesTotal\": 0\n    },\n    \"activityHistory\": []\n  }\n}"
+        }
+      ]
+    },
+    {
+      "name": "6. Decide Department Penalty (Admin)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "accessToken={{token}}",
+            "description": "JWT accessToken cookie (ADMIN / CLIENT_ADMIN only)"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"department\": \"LIBRARY\",\n  \"decision\": \"APPROVED\",\n  \"remarks\": \"Approved damaged-book recovery for Finance deduction\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/student-deactive-requests/{{requestId}}/penalty-decision",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "student-deactive-requests",
+            "{{requestId}}",
+            "penalty-decision"
+          ]
+        },
+        "description": "Admin-only endpoint to approve or reject/waive a department's proposed penalty.\n\n- Allowed only for `ADMIN` / `CLIENT_ADMIN` (non-Admin gets `403`).\n- `department`: `LIBRARY` (default) or `FINANCE`.\n- `decision`: `APPROVED` (sets `approvedPenaltyTotal = totalProposedPenalty` & `dueAmount`) or `REJECTED` (waives penalty to `0`).\n- Blocked (`400`) if `overallStatus !== \"PENDING\"`, `FINANCE` is already `APPROVED`, or no `PENDING` penalty exists.\n- Returns the updated Admin 4-Tab Review payload."
+      },
+      "response": [
+        {
+          "name": "200 OK — Penalty Approved",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"department\": \"LIBRARY\",\n  \"decision\": \"APPROVED\",\n  \"remarks\": \"Approved damaged-book recovery for Finance deduction\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/penalty-decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "penalty-decision"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Department penalty APPROVED successfully\",\n  \"data\": {\n    \"viewerRole\": \"ADMIN\",\n    \"visibleDepartments\": [\"LIBRARY\", \"FINANCE\"],\n    \"departmentalClearance\": {\n      \"operationalReadiness\": {\n        \"libraryStatus\": \"APPROVED\",\n        \"penaltyApprovalStatus\": \"APPROVED\",\n        \"approvedPenaltyTotal\": 1500,\n        \"operationalCleared\": true\n      }\n    },\n    \"financialReview\": {\n      \"departmentPenalties\": [\n        {\n          \"department\": \"LIBRARY\",\n          \"approvalStatus\": \"APPROVED\",\n          \"totalProposedPenalty\": 1500,\n          \"approvedPenaltyTotal\": 1500,\n          \"canDecide\": false\n        }\n      ],\n      \"approvedRecoveriesTotal\": 1500\n    }\n  }\n}"
+        },
+        {
+          "name": "403 Forbidden — Non-Admin Blocked",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"department\": \"LIBRARY\",\n  \"decision\": \"APPROVED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/penalty-decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "penalty-decision"
+              ]
+            }
+          },
+          "status": "Forbidden",
+          "code": 403,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": false,\n  \"message\": \"Access denied: Only ADMIN can approve or reject penalties\",\n  \"errors\": null\n}"
+        }
+      ]
+    },
+    {
+      "name": "7. Finalize Deactivation Request (Admin - Option B)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Accept",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "accessToken={{token}}",
+            "description": "JWT accessToken cookie (ADMIN / CLIENT_ADMIN only)"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"decision\": \"APPROVED\",\n  \"remarks\": \"All departmental clearances verified; withdraw student\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{base_url}}/student-deactive-requests/{{requestId}}/final-decision",
+          "host": [
+            "{{base_url}}"
+          ],
+          "path": [
+            "student-deactive-requests",
+            "{{requestId}}",
+            "final-decision"
+          ]
+        },
+        "description": "Admin-only final approval/rejection endpoint (Option B).\n\n- `APPROVED`: Requires `LIBRARY === \"APPROVED\"`, no `PENDING` penalty, `FINANCE === \"APPROVED\"`, and an active student. Updates `overallStatus = \"APPROVED\"`, sets `completedAt` & `appliedAt`, stores `additionalDetails.finalDecision`, and updates `students.student_status`, `cancel_date`, `cancel_reason`, and `general_remark`.\n- `REJECTED`: Requires `remarks`. Sets `overallStatus = \"REJECTED\"`, keeps `students.student_status` as `active`."
+      },
+      "response": [
+        {
+          "name": "200 OK — Final Approved (Student Deactivated)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"APPROVED\",\n  \"remarks\": \"All departmental clearances verified; withdraw student\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/final-decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "final-decision"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation request APPROVED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"APPROVED\",\n    \"completedAt\": \"2026-12-10T09:50:00.000Z\",\n    \"appliedAt\": \"2026-12-10T09:50:00.000Z\",\n    \"readyForFinalApproval\": false,\n    \"hasPendingPenalty\": false,\n    \"studentStatusApplied\": true,\n    \"additionalDetails\": {\n      \"finalDecision\": {\n        \"decision\": \"APPROVED\",\n        \"decidedBy\": 10,\n        \"decidedAt\": \"2026-12-10T09:50:00.000Z\",\n        \"remarks\": \"All departmental clearances verified; withdraw student\"\n      }\n    }\n  }\n}"
+        },
+        {
+          "name": "200 OK — Final Rejected (Student Kept Active)",
+          "originalRequest": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"REJECTED\",\n  \"remarks\": \"Dean placed request on hold\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/1/final-decision",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "1",
+                "final-decision"
+              ]
+            }
+          },
+          "status": "OK",
+          "code": 200,
+          "_postman_previewlanguage": "json",
+          "header": [
+            {
+              "key": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "body": "{\n  \"success\": true,\n  \"message\": \"Student deactivation request REJECTED successfully\",\n  \"data\": {\n    \"id\": 1,\n    \"studentId\": 42,\n    \"toStatus\": \"Left Student\",\n    \"overallStatus\": \"REJECTED\",\n    \"completedAt\": \"2026-12-10T09:50:00.000Z\",\n    \"appliedAt\": null,\n    \"readyForFinalApproval\": false,\n    \"hasPendingPenalty\": false,\n    \"studentStatusApplied\": false,\n    \"additionalDetails\": {\n      \"finalDecision\": {\n        \"decision\": \"REJECTED\",\n        \"decidedBy\": 10,\n        \"decidedAt\": \"2026-12-10T09:50:00.000Z\",\n        \"remarks\": \"Dean placed request on hold\"\n      }\n    }\n  }\n}"
         }
       ]
     }

@@ -214,9 +214,65 @@ function formatStudentSummary(student) {
   };
 }
 
+function extractPenaltyMeta(approvalRow) {
+  const plain = toPlain(approvalRow);
+  const settlement = plain?.settlementDataJson && typeof plain.settlementDataJson === "object"
+    ? plain.settlementDataJson
+    : {};
+  const penalties = Array.isArray(settlement.penalties) ? settlement.penalties : [];
+
+  let penaltyApprovalStatus = settlement.penaltyApprovalStatus || null;
+  if (!penaltyApprovalStatus) {
+    if (penalties.some((p) => p?.status === "PENDING")) {
+      penaltyApprovalStatus = "PENDING";
+    } else if (penalties.some((p) => p?.status === "APPROVED")) {
+      penaltyApprovalStatus = "APPROVED";
+    } else if (penalties.some((p) => p?.status === "REJECTED")) {
+      penaltyApprovalStatus = "REJECTED";
+    } else {
+      penaltyApprovalStatus = "NONE";
+    }
+  }
+
+  const totalProposedPenalty =
+    settlement.totalProposedPenalty != null
+      ? toMoneyNumber(settlement.totalProposedPenalty)
+      : decimalSum(penalties.map((p) => toMoneyNumber(p?.amount ?? 0)));
+
+  const approvedPenaltyTotal =
+    settlement.approvedPenaltyTotal != null
+      ? toMoneyNumber(settlement.approvedPenaltyTotal)
+      : decimalSum(
+          penalties
+            .filter((p) => p?.status === "APPROVED")
+            .map((p) => toMoneyNumber(p?.amount ?? 0))
+        );
+
+  return {
+    penaltyApprovalStatus,
+    totalProposedPenalty,
+    approvedPenaltyTotal,
+    penalties,
+  };
+}
+
+function buildOperationalReadiness(libraryApproval) {
+  const plain = toPlain(libraryApproval);
+  const libraryStatus = plain?.status || "PENDING";
+  const penaltyMeta = extractPenaltyMeta(plain);
+  return {
+    libraryStatus,
+    penaltyApprovalStatus: penaltyMeta.penaltyApprovalStatus,
+    approvedPenaltyTotal: penaltyMeta.approvedPenaltyTotal,
+    operationalCleared:
+      libraryStatus === "APPROVED" && penaltyMeta.penaltyApprovalStatus !== "PENDING",
+  };
+}
+
 function formatApprovalRow(row) {
   if (!row) return null;
   const plain = toPlain(row);
+  const penaltyMeta = extractPenaltyMeta(plain);
   return {
     id: plain.id,
     studentDeactiveRequestId: plain.studentDeactiveRequestId,
@@ -225,6 +281,9 @@ function formatApprovalRow(row) {
     pendingCount: Number(plain.pendingCount ?? 0),
     dueAmount: toMoneyNumber(plain.dueAmount ?? 0),
     refundableAmount: toMoneyNumber(plain.refundableAmount ?? 0),
+    penaltyApprovalStatus: penaltyMeta.penaltyApprovalStatus,
+    totalProposedPenalty: penaltyMeta.totalProposedPenalty,
+    approvedPenaltyTotal: penaltyMeta.approvedPenaltyTotal,
     cycleSnapshotJson: plain.cycleSnapshotJson ?? null,
     settlementDataJson: plain.settlementDataJson ?? null,
     referenceNo: plain.referenceNo ?? null,
@@ -237,9 +296,35 @@ function formatApprovalRow(row) {
   };
 }
 
-function formatRequestResponse(requestRow, approvals = [], includeMyApproval = false) {
+function computeAdminProgressFlags(plainRequest, approvals = []) {
+  const lib = approvals.find((a) => a.department === "LIBRARY");
+  const fin = approvals.find((a) => a.department === "FINANCE");
+  const readiness = buildOperationalReadiness(lib);
+  const hasPendingPenalty = readiness.penaltyApprovalStatus === "PENDING";
+  const readyForFinalApproval =
+    plainRequest.overallStatus === "PENDING" &&
+    readiness.operationalCleared &&
+    fin?.status === "APPROVED";
+
+  return {
+    readyForFinalApproval,
+    hasPendingPenalty,
+    studentStatusApplied: Boolean(plainRequest.appliedAt),
+  };
+}
+
+function formatRequestResponse(requestRow, approvals = [], options = {}) {
+  const {
+    includeMyApproval = false,
+    includeAdminFlags = false,
+    operationalReadiness = undefined,
+  } = typeof options === "boolean" ? { includeMyApproval: options } : options;
+
   const plain = toPlain(requestRow);
   const formattedApprovals = approvals.map(formatApprovalRow);
+  const adminFlags = includeAdminFlags
+    ? computeAdminProgressFlags(plain, formattedApprovals)
+    : {};
 
   return {
     id: plain.id,
@@ -267,6 +352,8 @@ function formatRequestResponse(requestRow, approvals = [], includeMyApproval = f
     appliedAt: plain.appliedAt ?? null,
     createdAt: plain.createdAt,
     updatedAt: plain.updatedAt,
+    ...adminFlags,
+    ...(operationalReadiness ? { operationalReadiness } : {}),
     ...(includeMyApproval ? { myApproval: formattedApprovals[0] || null } : {}),
     approvals: formattedApprovals,
   };
@@ -407,7 +494,9 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
       );
 
       const plainCreated = toPlain(created);
-      return formatRequestResponse(plainCreated, plainCreated.approvals || [], false);
+      return formatRequestResponse(plainCreated, plainCreated.approvals || [], {
+        includeAdminFlags: true,
+      });
     }
   );
 }
@@ -441,10 +530,28 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
     const department = viewerProfile.visibleDepartments[0];
     const result = await repo.findDepartmentScopedRequests(department, query, pagination);
 
+    const readinessByRequestId = new Map();
+    if (department === "FINANCE" && Array.isArray(result.libraryReadinessRows)) {
+      for (const libRow of result.libraryReadinessRows) {
+        const plainLib = toPlain(libRow);
+        readinessByRequestId.set(
+          plainLib.studentDeactiveRequestId,
+          buildOperationalReadiness(plainLib)
+        );
+      }
+    }
+
     const requests = result.rows.map((approvalRow) => {
       const plainApproval = toPlain(approvalRow);
       const { deactiveRequest, ...approvalOnly } = plainApproval;
-      return formatRequestResponse(deactiveRequest, [approvalOnly], true);
+      return formatRequestResponse(deactiveRequest, [approvalOnly], {
+        includeMyApproval: true,
+        operationalReadiness:
+          department === "FINANCE"
+            ? readinessByRequestId.get(deactiveRequest.id) ||
+              buildOperationalReadiness(null)
+            : undefined,
+      });
     });
 
     return {
@@ -472,7 +579,9 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
   const requests = result.rows.map((reqRow) => {
     const plainReq = toPlain(reqRow);
     const deptApprovals = approvalsByRequestId.get(plainReq.id) || [];
-    return formatRequestResponse(plainReq, deptApprovals, false);
+    return formatRequestResponse(plainReq, deptApprovals, {
+      includeAdminFlags: true,
+    });
   });
 
   return {
@@ -509,10 +618,112 @@ function resolveTargetDepartmentForAction(viewerProfile, requestedDepartment) {
   return allowedDepartment;
 }
 
+function mergeLibraryPenaltySettlement({
+  currentSettlementData,
+  incomingSettlementData,
+  dueAmount,
+  remarks,
+}) {
+  const existing =
+    currentSettlementData && typeof currentSettlementData === "object"
+      ? { ...currentSettlementData }
+      : {};
+  const hasIncomingSettlement = incomingSettlementData !== undefined;
+  const incoming =
+    incomingSettlementData && typeof incomingSettlementData === "object"
+      ? { ...incomingSettlementData }
+      : null;
+
+  if (incoming && Array.isArray(incoming.penalties)) {
+    if (existing.penaltyApprovalStatus === "APPROVED" || existing.penaltyApprovalStatus === "REJECTED") {
+      throw httpError(
+        `LIBRARY penalties are already decided as '${existing.penaltyApprovalStatus}' and cannot be modified`,
+        400
+      );
+    }
+
+    const normalizedPenalties = incoming.penalties.map((item, idx) => {
+      const amount = toMoneyNumber(item?.amount ?? 0);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw httpError("Each proposed penalty must have a positive amount", 400);
+      }
+      return {
+        ref: item?.ref || `PN-${String(idx + 1).padStart(3, "0")}`,
+        category: item?.category || "Library penalty",
+        reason: item?.reason || remarks || "Library recovery",
+        amount,
+        tx: item?.tx ?? null,
+        status: "PENDING",
+        decidedBy: null,
+        decidedAt: null,
+        decisionRemarks: null,
+      };
+    });
+
+    const totalProposedPenalty = decimalSum(normalizedPenalties.map((p) => p.amount));
+    return {
+      settlementDataJson: {
+        ...existing,
+        ...incoming,
+        penalties: normalizedPenalties,
+        penaltyApprovalStatus: normalizedPenalties.length > 0 ? "PENDING" : "NONE",
+        totalProposedPenalty,
+        approvedPenaltyTotal: 0,
+      },
+      resolvedDueAmount: normalizedPenalties.length > 0 ? totalProposedPenalty : 0,
+    };
+  }
+
+  if (dueAmount !== undefined && toMoneyNumber(dueAmount) > 0) {
+    const currentMeta = extractPenaltyMeta({ settlementDataJson: existing });
+    if (currentMeta.penaltyApprovalStatus === "NONE") {
+      const amt = toMoneyNumber(dueAmount);
+      return {
+        settlementDataJson: {
+          ...existing,
+          ...(incoming || {}),
+          penalties: [
+            {
+              ref: "PN-001",
+              category: "Library penalty",
+              reason: remarks || "Proposed library recovery",
+              amount: amt,
+              tx: null,
+              status: "PENDING",
+              decidedBy: null,
+              decidedAt: null,
+              decisionRemarks: null,
+            },
+          ],
+          penaltyApprovalStatus: "PENDING",
+          totalProposedPenalty: amt,
+          approvedPenaltyTotal: 0,
+        },
+        resolvedDueAmount: amt,
+      };
+    }
+  }
+
+  if (hasIncomingSettlement) {
+    return {
+      settlementDataJson: {
+        ...existing,
+        ...(incoming || {}),
+      },
+      resolvedDueAmount: dueAmount,
+    };
+  }
+
+  return {
+    settlementDataJson: undefined,
+    resolvedDueAmount: dueAmount,
+  };
+}
+
 /**
  * Updates a department approval row (`IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`).
- * Rejecting marks the parent request `REJECTED`; approving both LIBRARY and FINANCE
- * marks the parent request `APPROVED` and updates `students.student_status`.
+ * Enforces Fee & Finance as the last clearance and Option B (no auto-deactivation;
+ * ADMIN must execute final decision after both departments clear).
  */
 export async function updateStudentDeactiveApprovalStatus({
   requestId,
@@ -576,6 +787,23 @@ export async function updateStudentDeactiveApprovalStatus({
         );
       }
 
+      const libraryApproval = approvalRows.find((row) => row.department === "LIBRARY");
+      if (targetDepartment === "FINANCE" && body.status === "APPROVED") {
+        if (!libraryApproval || libraryApproval.status !== "APPROVED") {
+          throw httpError(
+            `Cannot finalize FINANCE approval until LIBRARY clearance is approved (current status: '${libraryApproval?.status || "PENDING"}')`,
+            400
+          );
+        }
+        const libPenaltyMeta = extractPenaltyMeta(libraryApproval);
+        if (libPenaltyMeta.penaltyApprovalStatus === "PENDING") {
+          throw httpError(
+            "Pending LIBRARY penalty must be approved or rejected by ADMIN before finalizing FINANCE clearance",
+            400
+          );
+        }
+      }
+
       const now = new Date();
       const approvalPatch = {
         status: body.status,
@@ -586,20 +814,34 @@ export async function updateStudentDeactiveApprovalStatus({
 
       if (body.remarks !== undefined) approvalPatch.remarks = body.remarks;
       if (body.pendingCount !== undefined) approvalPatch.pendingCount = body.pendingCount;
-      if (body.dueAmount !== undefined) approvalPatch.dueAmount = body.dueAmount;
       if (body.refundableAmount !== undefined) {
         approvalPatch.refundableAmount = body.refundableAmount;
       }
       if (body.referenceNo !== undefined) approvalPatch.referenceNo = body.referenceNo;
-      if (body.settlementDataJson !== undefined) {
-        approvalPatch.settlementDataJson = body.settlementDataJson;
+
+      if (targetDepartment === "LIBRARY") {
+        const merged = mergeLibraryPenaltySettlement({
+          currentSettlementData: targetApproval.settlementDataJson,
+          incomingSettlementData: body.settlementDataJson,
+          dueAmount: body.dueAmount,
+          remarks: body.remarks,
+        });
+        if (merged.settlementDataJson !== undefined) {
+          approvalPatch.settlementDataJson = merged.settlementDataJson;
+        }
+        if (merged.resolvedDueAmount !== undefined) {
+          approvalPatch.dueAmount = merged.resolvedDueAmount;
+        }
+      } else {
+        if (body.dueAmount !== undefined) approvalPatch.dueAmount = body.dueAmount;
+        if (body.settlementDataJson !== undefined) {
+          approvalPatch.settlementDataJson = body.settlementDataJson;
+        }
       }
 
       await repo.updateApprovalRowById(targetApproval.id, approvalPatch, {
         transaction,
       });
-
-      let studentStatusApplied = false;
 
       if (body.status === "REJECTED") {
         await repo.updateDeactiveRequestById(
@@ -611,46 +853,6 @@ export async function updateStudentDeactiveApprovalStatus({
           },
           { transaction }
         );
-      } else if (body.status === "APPROVED") {
-        const allApproved =
-          approvalRows.length === STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS.length &&
-          approvalRows.every((row) =>
-            row.id === targetApproval.id
-              ? body.status === "APPROVED"
-              : row.status === "APPROVED"
-          );
-
-        if (allApproved) {
-          await repo.updateDeactiveRequestById(
-            requestRow.id,
-            {
-              overallStatus: "APPROVED",
-              completedAt: now,
-              appliedAt: now,
-              updatedBy: Number(actingUserId),
-            },
-            { transaction }
-          );
-
-          const effectiveDateStr = formatDateOnly(requestRow.effectiveDate);
-          const studentPatch = {
-            studentStatus: requestRow.toStatus,
-            cancelDate: effectiveDateStr
-              ? new Date(`${effectiveDateStr}T00:00:00.000Z`)
-              : now,
-            cancelReason: requestRow.reason,
-          };
-          if (requestRow.remarks) {
-            studentPatch.generalRemark = requestRow.remarks;
-          }
-
-          await repo.applyStudentDeactivationStatus(
-            requestRow.studentId,
-            studentPatch,
-            { transaction }
-          );
-          studentStatusApplied = true;
-        }
       }
 
       const updatedRequest = await repo.findDeactiveRequestById(requestRow.id, {
@@ -663,17 +865,538 @@ export async function updateStudentDeactiveApprovalStatus({
         const ownApproval = allApprovals.filter(
           (a) => a.department === targetDepartment
         );
+        const latestLib = allApprovals.find((a) => a.department === "LIBRARY");
         return {
-          ...formatRequestResponse(plainUpdated, ownApproval, true),
-          studentStatusApplied,
+          ...formatRequestResponse(plainUpdated, ownApproval, {
+            includeMyApproval: true,
+            operationalReadiness:
+              targetDepartment === "FINANCE"
+                ? buildOperationalReadiness(latestLib)
+                : undefined,
+          }),
+          studentStatusApplied: false,
         };
       }
 
-      return {
-        ...formatRequestResponse(plainUpdated, allApprovals, false),
-        studentStatusApplied,
-      };
+      return formatRequestResponse(plainUpdated, allApprovals, {
+        includeAdminFlags: true,
+      });
     }
   );
 }
+
+function buildSynthesizedActivityHistory(plainRequest, visibleApprovals = []) {
+  const history = [
+    {
+      eventLogId: null,
+      eventType: AUDIT_EVENTS.STUDENT_DEACTIVE_REQUEST_CREATE,
+      action: "CREATE",
+      entity: "student_deactive_requests",
+      entityId: String(plainRequest.id),
+      title: `${plainRequest.actionType} requested`,
+      actor: plainRequest.requester ? toPlain(plainRequest.requester) : null,
+      timestamp: plainRequest.createdAt,
+      details: {
+        fromStatus: plainRequest.fromStatus,
+        toStatus: plainRequest.toStatus,
+        reason: plainRequest.reason,
+      },
+    },
+  ];
+
+  for (const approval of visibleApprovals) {
+    if (approval.actionAt) {
+      history.push({
+        eventLogId: null,
+        eventType: AUDIT_EVENTS.STUDENT_DEACTIVE_APPROVAL_UPDATE,
+        action: "UPDATE",
+        entity: "student_deactive_request_approvals",
+        entityId: String(approval.id),
+        title: `${approval.department} marked ${approval.status}`,
+        actor: approval.actionUser ? toPlain(approval.actionUser) : null,
+        timestamp: approval.actionAt,
+        details: {
+          department: approval.department,
+          status: approval.status,
+          referenceNo: approval.referenceNo ?? null,
+          remarks: approval.remarks ?? null,
+        },
+      });
+    }
+  }
+
+  if (plainRequest.completedAt && ["APPROVED", "REJECTED"].includes(plainRequest.overallStatus)) {
+    history.push({
+      eventLogId: null,
+      eventType: AUDIT_EVENTS.STUDENT_DEACTIVE_FINAL_DECISION,
+      action: "UPDATE",
+      entity: "student_deactive_requests",
+      entityId: String(plainRequest.id),
+      title: `Final decision ${plainRequest.overallStatus}`,
+      actor: null,
+      timestamp: plainRequest.completedAt,
+      details: {
+        overallStatus: plainRequest.overallStatus,
+        appliedAt: plainRequest.appliedAt ?? null,
+      },
+    });
+  }
+
+  return history.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+}
+
+function buildFinancialReviewSection(plainRequest, allApprovals, viewerRole) {
+  if (viewerRole === "LIBRARIAN") {
+    return null;
+  }
+
+  const libApproval = allApprovals.find((a) => a.department === "LIBRARY");
+  const finApproval = allApprovals.find((a) => a.department === "FINANCE");
+  const libMeta = extractPenaltyMeta(libApproval);
+
+  const departmentPenalties = [];
+  if (libMeta.penalties.length > 0 || libMeta.totalProposedPenalty > 0) {
+    departmentPenalties.push({
+      department: "LIBRARY",
+      approvalStatus: libMeta.penaltyApprovalStatus,
+      totalProposedPenalty: libMeta.totalProposedPenalty,
+      approvedPenaltyTotal: libMeta.approvedPenaltyTotal,
+      canDecide:
+        viewerRole === "ADMIN" &&
+        plainRequest.overallStatus === "PENDING" &&
+        libMeta.penaltyApprovalStatus === "PENDING" &&
+        finApproval?.status !== "APPROVED",
+      penalties: libMeta.penalties,
+    });
+  }
+
+  const formattedFin = formatApprovalRow(finApproval);
+  return {
+    departmentPenalties,
+    approvedRecoveriesTotal: libMeta.approvedPenaltyTotal,
+    financeSnapshot: formattedFin?.cycleSnapshotJson ?? null,
+    financeSettlement: formattedFin
+      ? {
+          id: formattedFin.id,
+          status: formattedFin.status,
+          pendingCount: formattedFin.pendingCount,
+          dueAmount: formattedFin.dueAmount,
+          refundableAmount: formattedFin.refundableAmount,
+          referenceNo: formattedFin.referenceNo,
+          settlementDataJson: formattedFin.settlementDataJson,
+          actionBy: formattedFin.actionBy,
+          actionUser: formattedFin.actionUser,
+          actionAt: formattedFin.actionAt,
+          remarks: formattedFin.remarks,
+        }
+      : null,
+  };
+}
+
+function formatReviewPayload(plainRequest, viewerProfile, rawLogs = [], transaction = null) {
+  const allApprovals = plainRequest.approvals || [];
+  const visibleApprovals =
+    viewerProfile.viewerRole === "ADMIN"
+      ? allApprovals
+      : allApprovals.filter((a) =>
+          viewerProfile.visibleDepartments.includes(a.department)
+        );
+
+  const formattedVisibleApprovals = visibleApprovals.map(formatApprovalRow);
+  const libApproval = allApprovals.find((a) => a.department === "LIBRARY");
+  const adminFlags = computeAdminProgressFlags(
+    plainRequest,
+    allApprovals.map(formatApprovalRow)
+  );
+  const operationalReadiness =
+    viewerProfile.viewerRole !== "LIBRARIAN"
+      ? buildOperationalReadiness(libApproval)
+      : undefined;
+
+  const activityHistory =
+    rawLogs.length > 0
+      ? rawLogs.map((log) => {
+          const plainLog = toPlain(log);
+          return {
+            eventLogId: plainLog.eventLogId,
+            eventId: plainLog.eventId,
+            eventType: plainLog.event?.eventType || null,
+            action: plainLog.action,
+            entity: plainLog.entity,
+            entityId: plainLog.entityId,
+            actor: plainLog.event?.user ? toPlain(plainLog.event.user) : null,
+            timestamp: plainLog.createdAt,
+            oldData: plainLog.oldData ?? null,
+            newData: plainLog.newData ?? null,
+          };
+        })
+      : buildSynthesizedActivityHistory(plainRequest, visibleApprovals);
+
+  return {
+    viewerRole: viewerProfile.viewerRole,
+    visibleDepartments: viewerProfile.visibleDepartments,
+    requestDetails: {
+      id: plainRequest.id,
+      universityId: plainRequest.universityId,
+      instituteId: plainRequest.instituteId,
+      campusId: plainRequest.campusId,
+      studentId: plainRequest.studentId,
+      student: formatStudentSummary(plainRequest.student),
+      actionType: plainRequest.actionType,
+      fromStatus: plainRequest.fromStatus,
+      toStatus: plainRequest.toStatus,
+      reason: plainRequest.reason,
+      requestDate: formatDateOnly(plainRequest.requestDate),
+      effectiveDate: formatDateOnly(plainRequest.effectiveDate),
+      referenceDateType: plainRequest.referenceDateType ?? null,
+      referenceDate: formatDateOnly(plainRequest.referenceDate),
+      remarks: plainRequest.remarks ?? null,
+      additionalDetails: plainRequest.additionalDetails ?? null,
+      supportingDocuments: plainRequest.supportingDocuments ?? null,
+      impactAcknowledged: Boolean(plainRequest.impactAcknowledged),
+      overallStatus: plainRequest.overallStatus,
+      requestedBy: plainRequest.requestedBy,
+      requester: plainRequest.requester ? toPlain(plainRequest.requester) : null,
+      completedAt: plainRequest.completedAt ?? null,
+      appliedAt: plainRequest.appliedAt ?? null,
+      createdAt: plainRequest.createdAt,
+      updatedAt: plainRequest.updatedAt,
+      ...(viewerProfile.viewerRole === "ADMIN"
+        ? {
+            ...adminFlags,
+            canFinalApprove: adminFlags.readyForFinalApproval,
+          }
+        : {
+            studentStatusApplied: adminFlags.studentStatusApplied,
+          }),
+    },
+    departmentalClearance: {
+      ...(operationalReadiness ? { operationalReadiness } : {}),
+      approvals: formattedVisibleApprovals,
+    },
+    financialReview: buildFinancialReviewSection(
+      plainRequest,
+      allApprovals,
+      viewerProfile.viewerRole
+    ),
+    activityHistory,
+  };
+}
+
+/**
+ * Fetches role-scoped 4-tab Review payload for Status Change Requests -> Review.
+ */
+export async function getStudentDeactiveRequestReview({ requestId, authUser }) {
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  const requestRow = await repo.findDeactiveRequestById(requestId);
+
+  if (!requestRow) {
+    throw httpError(`Student deactivation request with ID ${requestId} not found`, 404);
+  }
+
+  const plainRequest = toPlain(requestRow);
+  const visibleApprovalIds = (plainRequest.approvals || [])
+    .filter((a) => viewerProfile.visibleDepartments.includes(a.department))
+    .map((a) => a.id);
+
+  const rawLogs = await repo.findActivityLogsForDeactiveRequest(
+    plainRequest.id,
+    visibleApprovalIds
+  );
+
+  return formatReviewPayload(plainRequest, viewerProfile, rawLogs);
+}
+
+/**
+ * Admin decision for pending department penalty proposals in Financial Review (Tab 3).
+ */
+export async function decideStudentDeactivePenalty({
+  requestId,
+  body,
+  authUser,
+}) {
+  const store = getTenantStore();
+  const actingUserId =
+    authUser?.userId ?? authUser?.dataValues?.userId ?? store.userId;
+
+  if (!actingUserId) {
+    throw httpError("Authenticated user context not found", 401);
+  }
+
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  if (viewerProfile.viewerRole !== "ADMIN") {
+    throw httpError("Access denied: Only ADMIN can approve or reject penalties", 403);
+  }
+
+  const targetDepartment = body.department || "LIBRARY";
+
+  return withAuditEvent(
+    AUDIT_EVENTS.STUDENT_DEACTIVE_PENALTY_DECISION,
+    async ({ transaction }) => {
+      const requestRow = await repo.findDeactiveRequestByIdForUpdate(requestId, {
+        transaction,
+      });
+      if (!requestRow) {
+        throw httpError(`Student deactivation request with ID ${requestId} not found`, 404);
+      }
+      if (requestRow.overallStatus !== "PENDING") {
+        throw httpError(
+          `Cannot decide penalty because request is already '${requestRow.overallStatus}'`,
+          400
+        );
+      }
+
+      const approvalRows = await repo.findApprovalsByRequestIdForUpdate(requestId, {
+        transaction,
+      });
+      const targetApproval = approvalRows.find(
+        (row) => row.department === targetDepartment
+      );
+      const financeApproval = approvalRows.find(
+        (row) => row.department === "FINANCE"
+      );
+
+      if (!targetApproval) {
+        throw httpError(
+          `${targetDepartment} approval record not found for request ID ${requestId}`,
+          404
+        );
+      }
+
+      if (financeApproval?.status === "APPROVED") {
+        throw httpError(
+          "Cannot change penalty decision after FINANCE clearance is finalized",
+          400
+        );
+      }
+
+      const penaltyMeta = extractPenaltyMeta(targetApproval);
+      if (penaltyMeta.penaltyApprovalStatus !== "PENDING") {
+        throw httpError(
+          `No pending penalty found for ${targetDepartment} (current penalty status: '${penaltyMeta.penaltyApprovalStatus}')`,
+          400
+        );
+      }
+
+      const now = new Date();
+      const decidedPenalties = penaltyMeta.penalties.map((p) =>
+        p?.status === "PENDING"
+          ? {
+              ...p,
+              status: body.decision,
+              decidedBy: Number(actingUserId),
+              decidedAt: now.toISOString(),
+              decisionRemarks: body.remarks ?? null,
+            }
+          : p
+      );
+
+      const approvedPenaltyTotal =
+        body.decision === "APPROVED" ? penaltyMeta.totalProposedPenalty : 0;
+
+      const updatedSettlement = {
+        ...(targetApproval.settlementDataJson || {}),
+        penalties: decidedPenalties,
+        penaltyApprovalStatus: body.decision,
+        totalProposedPenalty: penaltyMeta.totalProposedPenalty,
+        approvedPenaltyTotal,
+        penaltyDecidedBy: Number(actingUserId),
+        penaltyDecidedAt: now.toISOString(),
+        penaltyDecisionRemarks: body.remarks ?? null,
+      };
+
+      await repo.updateApprovalRowById(
+        targetApproval.id,
+        {
+          settlementDataJson: updatedSettlement,
+          dueAmount: approvedPenaltyTotal,
+          updatedBy: Number(actingUserId),
+        },
+        { transaction }
+      );
+
+      const updatedRequest = await repo.findDeactiveRequestById(requestRow.id, {
+        transaction,
+      });
+      const plainUpdated = toPlain(updatedRequest);
+      const visibleApprovalIds = (plainUpdated.approvals || []).map((a) => a.id);
+      const rawLogs = await repo.findActivityLogsForDeactiveRequest(
+        plainUpdated.id,
+        visibleApprovalIds,
+        { transaction }
+      );
+
+      return formatReviewPayload(plainUpdated, viewerProfile, rawLogs, transaction);
+    }
+  );
+}
+
+/**
+ * Admin final deactivation decision (Option B).
+ * Approves the overall request and updates `students.student_status` only after
+ * both LIBRARY and FINANCE clearances are APPROVED and no pending penalties remain.
+ */
+export async function finalizeStudentDeactiveRequest({
+  requestId,
+  body,
+  authUser,
+}) {
+  const store = getTenantStore();
+  const actingUserId =
+    authUser?.userId ?? authUser?.dataValues?.userId ?? store.userId;
+
+  if (!actingUserId) {
+    throw httpError("Authenticated user context not found", 401);
+  }
+
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  if (viewerProfile.viewerRole !== "ADMIN") {
+    throw httpError(
+      "Access denied: Only ADMIN can perform final deactivation approval or rejection",
+      403
+    );
+  }
+
+  if (body.decision === "REJECTED" && !String(body.remarks || "").trim()) {
+    throw httpError("remarks is required when rejecting a deactivation request", 400);
+  }
+
+  return withAuditEvent(
+    AUDIT_EVENTS.STUDENT_DEACTIVE_FINAL_DECISION,
+    async ({ transaction }) => {
+      const requestRow = await repo.findDeactiveRequestByIdForUpdate(requestId, {
+        transaction,
+      });
+
+      if (!requestRow) {
+        throw httpError(`Student deactivation request with ID ${requestId} not found`, 404);
+      }
+
+      if (requestRow.overallStatus !== "PENDING") {
+        throw httpError(
+          `Cannot finalize request because overallStatus is already '${requestRow.overallStatus}'`,
+          400
+        );
+      }
+
+      const approvalRows = await repo.findApprovalsByRequestIdForUpdate(requestId, {
+        transaction,
+      });
+      const now = new Date();
+      const existingDetails =
+        requestRow.additionalDetails && typeof requestRow.additionalDetails === "object"
+          ? { ...requestRow.additionalDetails }
+          : {};
+
+      const nextAdditionalDetails = {
+        ...existingDetails,
+        finalDecision: {
+          decision: body.decision,
+          decidedBy: Number(actingUserId),
+          decidedAt: now.toISOString(),
+          remarks: body.remarks ?? null,
+        },
+      };
+
+      if (body.decision === "REJECTED") {
+        await repo.updateDeactiveRequestById(
+          requestRow.id,
+          {
+            overallStatus: "REJECTED",
+            completedAt: now,
+            additionalDetails: nextAdditionalDetails,
+            updatedBy: Number(actingUserId),
+          },
+          { transaction }
+        );
+
+        const updated = await repo.findDeactiveRequestById(requestRow.id, {
+          transaction,
+        });
+        const plainUpdated = toPlain(updated);
+        return formatRequestResponse(plainUpdated, plainUpdated.approvals || [], {
+          includeAdminFlags: true,
+        });
+      }
+
+      const libraryApproval = approvalRows.find((r) => r.department === "LIBRARY");
+      const financeApproval = approvalRows.find((r) => r.department === "FINANCE");
+
+      if (!libraryApproval || libraryApproval.status !== "APPROVED") {
+        throw httpError(
+          `Cannot approve deactivation until LIBRARY clearance is APPROVED (current status: '${libraryApproval?.status || "PENDING"}')`,
+          400
+        );
+      }
+
+      const libPenaltyMeta = extractPenaltyMeta(libraryApproval);
+      if (libPenaltyMeta.penaltyApprovalStatus === "PENDING") {
+        throw httpError(
+          "Cannot approve deactivation while LIBRARY penalty decision is still PENDING",
+          400
+        );
+      }
+
+      if (!financeApproval || financeApproval.status !== "APPROVED") {
+        throw httpError(
+          `Cannot approve deactivation until FINANCE clearance is APPROVED (current status: '${financeApproval?.status || "PENDING"}')`,
+          400
+        );
+      }
+
+      const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
+        lock: true,
+        transaction,
+      });
+      if (!student) {
+        throw httpError(`Student with ID ${requestRow.studentId} not found`, 404);
+      }
+      if (!isStudentCurrentlyActive(student.studentStatus)) {
+        throw httpError(
+          `Student is already inactive (current status: '${student.studentStatus}')`,
+          400
+        );
+      }
+
+      await repo.updateDeactiveRequestById(
+        requestRow.id,
+        {
+          overallStatus: "APPROVED",
+          completedAt: now,
+          appliedAt: now,
+          additionalDetails: nextAdditionalDetails,
+          updatedBy: Number(actingUserId),
+        },
+        { transaction }
+      );
+
+      const effectiveDateStr = formatDateOnly(requestRow.effectiveDate);
+      const studentPatch = {
+        studentStatus: requestRow.toStatus,
+        cancelDate: effectiveDateStr
+          ? new Date(`${effectiveDateStr}T00:00:00.000Z`)
+          : now,
+        cancelReason: requestRow.reason,
+      };
+      if (requestRow.remarks) {
+        studentPatch.generalRemark = requestRow.remarks;
+      }
+
+      await repo.applyStudentDeactivationStatus(
+        requestRow.studentId,
+        studentPatch,
+        { transaction }
+      );
+
+      const updated = await repo.findDeactiveRequestById(requestRow.id, {
+        transaction,
+      });
+      const plainUpdated = toPlain(updated);
+      return formatRequestResponse(plainUpdated, plainUpdated.approvals || [], {
+        includeAdminFlags: true,
+      });
+    }
+  );
+}
+
 

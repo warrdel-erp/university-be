@@ -599,13 +599,34 @@ export async function findDepartmentScopedRequests(
     }),
   ]);
 
+  const libraryReadinessRows =
+    department === "FINANCE" && result.rows.length > 0
+      ? await findLibraryReadinessForRequests(
+          result.rows.map((r) => r.studentDeactiveRequestId),
+          options
+        )
+      : [];
+
   return {
     rows: result.rows,
+    libraryReadinessRows,
     total: result.count,
     page,
     limit,
     counts: buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, rawCounts, "status"),
   };
+}
+
+async function findLibraryReadinessForRequests(requestIds = [], options = {}) {
+  if (!requestIds.length) return [];
+  return scoped(model.studentDeactiveRequestApprovalModel).findAll({
+    where: {
+      studentDeactiveRequestId: { [Op.in]: requestIds },
+      department: "LIBRARY",
+    },
+    attributes: ["studentDeactiveRequestId", "status", "settlementDataJson"],
+    transaction: options.transaction,
+  });
 }
 
 /**
@@ -732,6 +753,58 @@ export async function findApprovalsByRequestIdForUpdate(requestId, options = {})
     attributes: APPROVAL_ATTRIBUTES,
     lock: options.transaction?.LOCK.UPDATE,
     order: [["department", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches immutable audit trail entries from event_log + event for a request and its visible approvals.
+ */
+export async function findActivityLogsForDeactiveRequest(
+  requestId,
+  approvalIds = [],
+  options = {}
+) {
+  if (!model.eventLogModel || typeof model.eventLogModel.findAll !== "function") {
+    return [];
+  }
+
+  const entityFilters = [
+    {
+      entity: "student_deactive_requests",
+      entityId: String(requestId),
+    },
+  ];
+
+  if (approvalIds.length > 0) {
+    entityFilters.push({
+      entity: "student_deactive_request_approvals",
+      entityId: { [Op.in]: approvalIds.map((id) => String(id)) },
+    });
+  }
+
+  return scoped(model.eventLogModel).findAll({
+    where: { [Op.or]: entityFilters },
+    attributes: [
+      "eventLogId",
+      "eventId",
+      "entity",
+      "entityId",
+      "action",
+      "oldData",
+      "newData",
+      "createdAt",
+    ],
+    include: [
+      {
+        model: model.eventModel,
+        as: "event",
+        attributes: ["eventId", "eventType", "status", "userId", "createdAt"],
+        required: false,
+        include: [userInclude("user")],
+      },
+    ],
+    order: [["createdAt", "ASC"], ["eventLogId", "ASC"]],
     transaction: options.transaction,
   });
 }
