@@ -175,6 +175,13 @@ describe("Role status constants and helpers", () => {
         expect(isPermissionAllowedForScope(perm, seed.scope)).toBe(true);
       }
     }
+
+    const accountantSeed = seeds.find((s) => s.code === SYSTEM_ROLE_CODES.ACCOUNTANT);
+    const coeSeed = seeds.find((s) => s.code === SYSTEM_ROLE_CODES.COE);
+    for (const dashPerm of ["DASHBOARD", "DASHBOARD_SIDEBAR", "DASHBOARD_EXPORT", "DASHBOARD_PRINT"]) {
+      expect(accountantSeed.permissions).toContain(dashPerm);
+      expect(coeSeed.permissions).toContain(dashPerm);
+    }
   });
 });
 
