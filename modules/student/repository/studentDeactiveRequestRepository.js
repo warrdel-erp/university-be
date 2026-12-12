@@ -33,7 +33,19 @@ const FINANCE_PERMISSION_KEYS = [
   "STUDENT_FEE_PLANS",
 ];
 
-const STUDENT_ADMIN_PERMISSION_KEYS = ["STUDENT_LIST_EDIT", "ADD_STUDENT"];
+const STUDENT_ADMIN_PERMISSION_KEYS = [
+  "STUDENT_LIST_EDIT",
+  "ADD_STUDENT",
+  "STATUS_CHANGE_REQUESTS_PENALTY_DECISION",
+  "STATUS_CHANGE_REQUESTS_FINAL_DECISION",
+];
+
+const STATUS_CHANGE_ACCESS_PERMISSION_KEYS = [
+  "STATUS_CHANGE_REQUESTS",
+  "STATUS_CHANGE_REQUESTS_SIDEBAR",
+  "STATUS_CHANGE_REQUESTS_VIEW",
+  "STATUS_CHANGE_REQUESTS_CREATE",
+];
 
 const STUDENT_SUMMARY_ATTRIBUTES = [
   "studentId",
@@ -271,7 +283,7 @@ export async function findUnbilledSchedulesForBatch(batchId, billedScheduleIds =
   if (!batchId) return [];
 
   const where = {
-    status: { [Op.in]: ["pending", "scheduled"] },
+    status: { [Op.in]: ["pending", "scheduled", "published"] },
   };
   if (billedScheduleIds.length > 0) {
     where.billingScheduleItemId = { [Op.notIn]: billedScheduleIds };
@@ -420,6 +432,7 @@ export async function resolveUserRoleProfile(authUser, options = {}) {
     const hasStudentAdmin = hasPerm(STUDENT_ADMIN_PERMISSION_KEYS);
     const hasLibrary = hasPerm(LIBRARY_PERMISSION_KEYS);
     const hasFinance = hasPerm(FINANCE_PERMISSION_KEYS);
+    const hasStatusChangeAccess = hasPerm(STATUS_CHANGE_ACCESS_PERMISSION_KEYS);
 
     if (hasStudentAdmin || (hasLibrary && hasFinance)) {
       return {
@@ -442,6 +455,14 @@ export async function resolveUserRoleProfile(authUser, options = {}) {
         viewerRole: "ACCOUNTANT",
         visibleDepartments: ["FINANCE"],
         roleName: roleRecord?.role || roleName || "ACCOUNTANT",
+        roleCode: roleCode || null,
+      };
+    }
+    if (hasStatusChangeAccess) {
+      return {
+        viewerRole: "ADMIN",
+        visibleDepartments: [...STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS],
+        roleName: roleRecord?.role || roleName || "CUSTOM_LIFECYCLE",
         roleCode: roleCode || null,
       };
     }
@@ -599,13 +620,34 @@ export async function findDepartmentScopedRequests(
     }),
   ]);
 
+  const libraryReadinessRows =
+    department === "FINANCE" && result.rows.length > 0
+      ? await findLibraryReadinessForRequests(
+          result.rows.map((r) => r.studentDeactiveRequestId),
+          options
+        )
+      : [];
+
   return {
     rows: result.rows,
+    libraryReadinessRows,
     total: result.count,
     page,
     limit,
     counts: buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, rawCounts, "status"),
   };
+}
+
+async function findLibraryReadinessForRequests(requestIds = [], options = {}) {
+  if (!requestIds.length) return [];
+  return scoped(model.studentDeactiveRequestApprovalModel).findAll({
+    where: {
+      studentDeactiveRequestId: { [Op.in]: requestIds },
+      department: "LIBRARY",
+    },
+    attributes: ["studentDeactiveRequestId", "status", "settlementDataJson"],
+    transaction: options.transaction,
+  });
 }
 
 /**
@@ -732,6 +774,58 @@ export async function findApprovalsByRequestIdForUpdate(requestId, options = {})
     attributes: APPROVAL_ATTRIBUTES,
     lock: options.transaction?.LOCK.UPDATE,
     order: [["department", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches immutable audit trail entries from event_log + event for a request and its visible approvals.
+ */
+export async function findActivityLogsForDeactiveRequest(
+  requestId,
+  approvalIds = [],
+  options = {}
+) {
+  if (!model.eventLogModel || typeof model.eventLogModel.findAll !== "function") {
+    return [];
+  }
+
+  const entityFilters = [
+    {
+      entity: "student_deactive_requests",
+      entityId: String(requestId),
+    },
+  ];
+
+  if (approvalIds.length > 0) {
+    entityFilters.push({
+      entity: "student_deactive_request_approvals",
+      entityId: { [Op.in]: approvalIds.map((id) => String(id)) },
+    });
+  }
+
+  return scoped(model.eventLogModel).findAll({
+    where: { [Op.or]: entityFilters },
+    attributes: [
+      "eventLogId",
+      "eventId",
+      "entity",
+      "entityId",
+      "action",
+      "oldData",
+      "newData",
+      "createdAt",
+    ],
+    include: [
+      {
+        model: model.eventModel,
+        as: "event",
+        attributes: ["eventId", "eventType", "status", "userId", "createdAt"],
+        required: false,
+        include: [userInclude("user")],
+      },
+    ],
+    order: [["createdAt", "ASC"], ["eventLogId", "ASC"]],
     transaction: options.transaction,
   });
 }

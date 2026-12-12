@@ -77,3 +77,78 @@ export async function updateStudentDeactiveApproval(req, res) {
     );
   }
 }
+
+export async function getStudentDeactiveRequestReview(req, res) {
+  try {
+    const requestId = req.params.id ?? req.query.id;
+    const result =
+      await studentDeactiveRequestService.getStudentDeactiveRequestReview({
+        requestId,
+        authUser: req.user,
+      });
+
+    return SuccessResponse(
+      res,
+      200,
+      "Student deactivation request review fetched successfully",
+      result
+    );
+  } catch (error) {
+    console.error("Error in getStudentDeactiveRequestReview:", error);
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Internal Server Error"
+    );
+  }
+}
+
+export async function decideStudentDeactivePenalty(req, res) {
+  try {
+    const result =
+      await studentDeactiveRequestService.decideStudentDeactivePenalty({
+        requestId: req.params.id,
+        body: req.body,
+        authUser: req.user,
+      });
+
+    return SuccessResponse(
+      res,
+      200,
+      `Department penalty ${req.body.decision} successfully`,
+      result
+    );
+  } catch (error) {
+    console.error("Error in decideStudentDeactivePenalty:", error);
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Internal Server Error"
+    );
+  }
+}
+
+export async function finalizeStudentDeactiveRequest(req, res) {
+  try {
+    const result =
+      await studentDeactiveRequestService.finalizeStudentDeactiveRequest({
+        requestId: req.params.id,
+        body: req.body,
+        authUser: req.user,
+      });
+
+    return SuccessResponse(
+      res,
+      200,
+      `Student deactivation request ${req.body.decision} successfully`,
+      result
+    );
+  } catch (error) {
+    console.error("Error in finalizeStudentDeactiveRequest:", error);
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Internal Server Error"
+    );
+  }
+}
