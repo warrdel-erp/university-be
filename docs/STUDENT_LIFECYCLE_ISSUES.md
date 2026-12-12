@@ -117,7 +117,7 @@
   - **`ReviewLifecycleRequestDrawer.jsx` (L867 vs `studentDeactiveRequestService.js` L795 & L1347):** FE checks `["PENDING", "RETURNED"].includes(overallStatusUpper)`, whereas BE only permits updates/finalization when `overallStatus === "PENDING"` (`"RETURNED"` is rejected with 400).
 - **Solution Plan:**
   1. Pass `viewerRole` from `StatusChangeRequests` (or wait until `!isLoading("inline") && reviewData`) before rendering Admin footer/decision controls.
-  2. In `StatusChangeRequests.jsx`, render `row.myApproval?.status` badge alongside `overallStatus` for scoped department reviewers.
+  2. ~~In `StatusChangeRequests.jsx`, render `row.myApproval?.status` for scoped department reviewers.~~ *(Fixed & verified: `LIBRARIAN`/`ACCOUNTANT` now see their own department status in the inbox column.)*
   3. Align `"PENDING"` / `"RETURNED"` status handling cleanly between BE and FE.
 
 ---
