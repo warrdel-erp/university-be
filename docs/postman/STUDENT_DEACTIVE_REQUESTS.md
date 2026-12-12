@@ -75,7 +75,7 @@ Provides endpoints for submitting student deactivation requests, fetching role-f
 
 ### Enums
 
-* **`toStatus`**: `Cancel Student`, `Left Student`, `Long Absent`, `Non Attendant`, `deactive`, `transferred`, `graduated`
+* **`toStatus`**: `Cancel Student`, `Left Student`, `Long Absent`, `Non Attendant`, `deactive`, `transferred`, `graduated`, `Admission Cancelled`, `Withdrawn`, `Discontinued`, `Transferred Out`, `On Academic Break`, `Suspended`, `Terminated`, `Deceased`
 * **`referenceDateType`**: `LAST_ATTENDANCE_DATE`, `EXPECTED_RETURN_DATE`, `REVIEW_DATE`, `DATE_OF_DEATH`
 * **`overallStatus`**: `PENDING`, `RETURNED`, `APPROVED`, `REJECTED`, `CANCELLED`
 * **`department`**: `LIBRARY`, `FINANCE`

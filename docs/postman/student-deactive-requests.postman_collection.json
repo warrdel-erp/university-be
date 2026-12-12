@@ -61,7 +61,7 @@
             "student-deactive-requests"
           ]
         },
-        "description": "Submits a student deactivation request and automatically creates two independent approval records (LIBRARY and FINANCE) with live snapshots of issued books, fee invoices, and future billing schedules.\n\nAllowed `toStatus`: Cancel Student, Left Student, Long Absent, Non Attendant, deactive, transferred, graduated\nAllowed `referenceDateType`: LAST_ATTENDANCE_DATE, EXPECTED_RETURN_DATE, REVIEW_DATE, DATE_OF_DEATH\n\nAlso supports `multipart/form-data` if uploading files directly (pass `additionalDetails` and `supportingDocuments` as JSON strings)."
+        "description": "Submits a student deactivation request and automatically creates two independent approval records (LIBRARY and FINANCE) with live snapshots of issued books, fee invoices, and future billing schedules.\n\nAllowed `toStatus`: Cancel Student, Left Student, Long Absent, Non Attendant, deactive, transferred, graduated, Admission Cancelled, Withdrawn, Discontinued, Transferred Out, On Academic Break, Suspended, Terminated, Deceased\nAllowed `referenceDateType`: LAST_ATTENDANCE_DATE, EXPECTED_RETURN_DATE, REVIEW_DATE, DATE_OF_DEATH\n\nAlso supports `multipart/form-data` if uploading files directly (pass `additionalDetails` and `supportingDocuments` as JSON strings)."
       },
       "response": [
         {

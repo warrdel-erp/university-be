@@ -446,7 +446,16 @@ jest.unstable_mockModule("../models/index.js", () => ({
     name: "billing_schedule_items",
     rawAttributes: { billingScheduleItemId: {}, status: {}, universityId: {}, instituteId: {} },
     scopeConfig: { university: true, institute: true, academicYear: false },
-    findAll: jest.fn(async () => LIVE_SCHEDULES.map(wrapPlain)),
+    findAll: jest.fn(async ({ where } = {}) =>
+      LIVE_SCHEDULES.filter((s) =>
+        matchSimpleWhere(s, {
+          ...(where?.status ? { status: where.status } : {}),
+          ...(where?.billingScheduleItemId
+            ? { billingScheduleItemId: where.billingScheduleItemId }
+            : {}),
+        })
+      ).map(wrapPlain)
+    ),
   },
   roleModel: {
     findByPk: jest.fn(async (id) => wrapPlain(ROLES_DATA[Number(id)])),
@@ -742,7 +751,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(finProgressRes.statusCode).toBe(200);
     expect(finProgressRes.body.data.myApproval.status).toBe("IN_PROGRESS");
 
-    // 3. Librarian marks IN_PROGRESS then APPROVES LIBRARY
+    // 3. Librarian marks IN_PROGRESS while book is still issued -> APPROVED blocked (400) until book is returned
     const libProgressRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
@@ -757,6 +766,18 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(libProgressRes.body.data.studentStatusApplied).toBe(false);
     expect(STUDENTS_DATA[42].studentStatus).toBe("active");
 
+    const libBlockedWhileIssued = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        remarks: "Attempt clearance before book return",
+      });
+    expect(libBlockedWhileIssued.statusCode).toBe(400);
+    expect(libBlockedWhileIssued.body.message).toMatch(/active issued book/i);
+
+    // Book is returned -> Librarian can now APPROVE LIBRARY and snapshot/pendingCount syncs to 0
+    LIVE_ISSUED_BOOKS = [];
     const libApproveRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
@@ -770,6 +791,8 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(libApproveRes.statusCode).toBe(200);
     expect(libApproveRes.body.data.myApproval.department).toBe("LIBRARY");
     expect(libApproveRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(libApproveRes.body.data.myApproval.pendingCount).toBe(0);
+    expect(libApproveRes.body.data.myApproval.cycleSnapshotJson.activeBooksCount).toBe(0);
     expect(libApproveRes.body.data.overallStatus).toBe("PENDING");
     expect(libApproveRes.body.data.studentStatusApplied).toBe(false);
     expect(STUDENTS_DATA[42].studentStatus).toBe("active");
@@ -781,7 +804,26 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .send({ status: "APPROVED" });
     expect(dupLibApproveRes.statusCode).toBe(400);
 
-    // 5. Accountant approves FINANCE -> still PENDING until ADMIN executes final-decision (Option B)
+    // 5. Accountant cannot APPROVE FINANCE while invoice dues remain unpaid (400) -> once paid, APPROVES FINANCE (still PENDING Option B)
+    const finUnpaidBlocked = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        remarks: "Trying before dues paid",
+        referenceNo: "FIN-REC-2026-42",
+      });
+    expect(finUnpaidBlocked.statusCode).toBe(400);
+    expect(finUnpaidBlocked.body.message).toMatch(/unpaid invoice/i);
+
+    LIVE_INVOICES = [
+      {
+        ...createInitialInvoices()[0],
+        paidAmount: "100000.00",
+        paymentStatus: "paid",
+      },
+    ];
+
     const accApproveRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "ACCOUNTANT")
@@ -797,6 +839,8 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(accApproveRes.statusCode).toBe(200);
     expect(accApproveRes.body.data.myApproval.department).toBe("FINANCE");
     expect(accApproveRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(accApproveRes.body.data.myApproval.pendingCount).toBe(0);
+    expect(accApproveRes.body.data.myApproval.cycleSnapshotJson.pendingDueAmount).toBe(0);
     expect(accApproveRes.body.data.overallStatus).toBe("PENDING");
     expect(accApproveRes.body.data.studentStatusApplied).toBe(false);
     expect(accApproveRes.body.data.appliedAt).toBeNull();
@@ -839,17 +883,17 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       })
       .expect(201);
 
-    // Librarian proposes penalty alongside LIBRARY APPROVED
+    // Book is returned/recovered in Library inventory; Librarian proposes damage/lost penalty alongside LIBRARY APPROVED
+    LIVE_ISSUED_BOOKS = [];
     const libPenaltyRes = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
       .send({
         status: "APPROVED",
-        remarks: "1 book lost; fine proposed for admin review",
-        pendingCount: 1,
+        remarks: "1 book damaged on return; fine proposed for admin review",
         settlementDataJson: {
           penalties: [
-            { category: "Lost Book", reason: "Architectural Structures lost", amount: 1500 },
+            { category: "Lost Book", reason: "Architectural Structures damaged", amount: 1500 },
           ],
         },
       });
@@ -906,7 +950,27 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .send({ department: "LIBRARY", decision: "APPROVED" });
     expect(dupPenaltyRes.statusCode).toBe(400);
 
-    // Now ACCOUNTANT can approve FINANCE
+    // Student settles posted invoices; now ACCOUNTANT can approve FINANCE (referenceNo required when penalty/deposit applies)
+    LIVE_INVOICES = [
+      {
+        ...createInitialInvoices()[0],
+        paidAmount: "100000.00",
+        paymentStatus: "paid",
+      },
+    ];
+
+    const finMissingRef = await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        remarks: "Missing receipt reference",
+        dueAmount: 0,
+        refundableAmount: 10500,
+      });
+    expect(finMissingRef.statusCode).toBe(400);
+    expect(finMissingRef.body.message).toMatch(/referenceNo/i);
+
     const finApproveAfterPenalty = await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "ACCOUNTANT")
@@ -915,6 +979,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
         remarks: "Deducted 1500 library fine + cleared tuition",
         dueAmount: 0,
         refundableAmount: 10500,
+        referenceNo: "FIN-REC-PEN-01",
       });
     expect(finApproveAfterPenalty.statusCode).toBe(200);
     expect(finApproveAfterPenalty.body.data.myApproval.status).toBe("APPROVED");
@@ -960,11 +1025,16 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     ).toBe(0);
     expect(rejectPenaltyRes.body.data.financialReview.approvedRecoveriesTotal).toBe(0);
 
-    // ACCOUNTANT can proceed once ADMIN rejects/waives the penalty
+    // ACCOUNTANT can proceed once ADMIN rejects/waives the penalty (with referenceNo for deposit settlement)
     const finAfterWaiverRes = await request(app)
       .patch("/student-deactive-requests/2/approval")
       .set("x-test-role", "ACCOUNTANT")
-      .send({ status: "APPROVED", remarks: "Penalty waived; dues cleared", dueAmount: 0 });
+      .send({
+        status: "APPROVED",
+        remarks: "Penalty waived; dues cleared",
+        dueAmount: 0,
+        referenceNo: "FIN-REC-WAIVE-02",
+      });
     expect(finAfterWaiverRes.statusCode).toBe(200);
   });
 
@@ -992,8 +1062,8 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
       .send({
-        status: "APPROVED",
-        remarks: "Cleared with damaged-book fine",
+        status: "IN_PROGRESS",
+        remarks: "Proposed damaged-book fine while awaiting book return",
         dueAmount: 500,
       })
       .expect(200);
@@ -1044,6 +1114,16 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.pendingDueAmount).toBe(0);
     expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.unpaidInvoicesCount).toBe(0);
     expect(adminAfterSettle.body.data.departmentalClearance.liveCheck.finance.allDuesCleared).toBe(true);
+
+    // Check Librarian & Accountant scoped reviews after book return + Library APPROVED
+    await request(app)
+      .patch("/student-deactive-requests/1/approval")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        remarks: "Book returned; fine awaiting admin decision",
+      })
+      .expect(200);
 
     // 2. LIBRARIAN scoped review (only LIBRARY + liveCheck.library only, financialReview null)
     const libReview = await request(app)
@@ -1171,6 +1251,7 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
     expect(listRes.statusCode).toBe(200);
     expect(listRes.body.data.requests).toHaveLength(1);
 
+    LIVE_ISSUED_BOOKS = [];
     await request(app)
       .patch("/student-deactive-requests/1/approval")
       .set("x-test-role", "LIBRARIAN")
@@ -1188,5 +1269,489 @@ describe("Student Deactive Request APIs (POST & role-based GET)", () => {
       .set("x-test-role", "LIFECYCLE_OFFICER")
       .send({ decision: "APPROVED", remarks: "No final permission" });
     expect(finalForbidden.statusCode).toBe(403);
+  });
+
+  test("Accepts all 8 lifecycle deactivation toStatus values and applies them only after Library + Finance + Admin final decision", async () => {
+    const lifecycleCases = [
+      { actionType: "CANCEL_ADMISSION", toStatus: "Admission Cancelled" },
+      { actionType: "WITHDRAW", toStatus: "Withdrawn" },
+      { actionType: "DISCONTINUE", toStatus: "Discontinued" },
+      { actionType: "TRANSFER_OUT", toStatus: "Transferred Out" },
+      { actionType: "ACADEMIC_BREAK", toStatus: "On Academic Break" },
+      { actionType: "SUSPEND", toStatus: "Suspended" },
+      { actionType: "TERMINATE", toStatus: "Terminated" },
+      { actionType: "RECORD_DEATH", toStatus: "Deceased" },
+    ];
+
+    LIVE_ISSUED_BOOKS = [];
+    LIVE_INVOICES = [];
+    for (let i = 0; i < lifecycleCases.length; i += 1) {
+      STUDENTS_DATA[42].studentStatus = "active";
+      const { actionType, toStatus } = lifecycleCases[i];
+
+      const createRes = await request(app)
+        .post("/student-deactive-requests")
+        .set("x-test-role", "ADMIN")
+        .send({
+          studentId: 42,
+          actionType,
+          toStatus,
+          reason: `Reason for ${toStatus}`,
+          effectiveDate: "2026-12-15",
+          impactAcknowledged: true,
+        });
+      expect(createRes.statusCode).toBe(201);
+      expect(createRes.body.data.toStatus).toBe(toStatus);
+      expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+      const requestId = createRes.body.data.id;
+      await request(app)
+        .patch(`/student-deactive-requests/${requestId}/approval`)
+        .set("x-test-role", "LIBRARIAN")
+        .send({ status: "APPROVED", remarks: "Cleared" })
+        .expect(200);
+
+      await request(app)
+        .patch(`/student-deactive-requests/${requestId}/approval`)
+        .set("x-test-role", "ACCOUNTANT")
+        .send({ status: "APPROVED", remarks: "Cleared" })
+        .expect(200);
+
+      expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+      const finalRes = await request(app)
+        .patch(`/student-deactive-requests/${requestId}/final-decision`)
+        .set("x-test-role", "ADMIN")
+        .send({ decision: "APPROVED", remarks: "Finalized" });
+      expect(finalRes.statusCode).toBe(200);
+      expect(finalRes.body.data.overallStatus).toBe("APPROVED");
+      expect(STUDENTS_DATA[42].studentStatus).toBe(toStatus);
+    }
+  });
+
+  test("Issue #1 & #2: Blocks LIBRARY APPROVED when books are issued, syncs snapshot on save, and blocks final approval if book re-issued", async () => {
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Withdrawn",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    const requestId = createRes.body.data.id;
+
+    // 1. Live issued book blocks LIBRARY APPROVED even if client passes pendingCount: 0
+    const blockedLibRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", pendingCount: 0, remarks: "Trying to bypass" });
+    expect(blockedLibRes.statusCode).toBe(400);
+    expect(blockedLibRes.body.message).toMatch(/1 active issued book/i);
+
+    // 2. Book returned in DB -> IN_PROGRESS save updates cycleSnapshotJson & pendingCount, then APPROVED clears cleanly
+    LIVE_ISSUED_BOOKS = [];
+    const progressSyncRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "IN_PROGRESS", pendingCount: 99, remarks: "Verifying return" });
+    expect(progressSyncRes.statusCode).toBe(200);
+    expect(progressSyncRes.body.data.myApproval.pendingCount).toBe(0);
+    expect(progressSyncRes.body.data.myApproval.cycleSnapshotJson.activeBooksCount).toBe(0);
+
+    await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", remarks: "Cleared after return" })
+      .expect(200);
+
+    LIVE_INVOICES = [
+      {
+        ...createInitialInvoices()[0],
+        paidAmount: "100000.00",
+        paymentStatus: "paid",
+      },
+    ];
+    await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        remarks: "Finance cleared",
+        referenceNo: "FIN-ISSUE-2",
+      })
+      .expect(200);
+
+    // 3. Simulate a new book issued AFTER department clearances -> review disables canFinalApprove & final-decision rejects 400
+    LIVE_ISSUED_BOOKS = createInitialIssuedBooks();
+    const reviewAfterReissue = await request(app)
+      .get(`/student-deactive-requests/${requestId}`)
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    expect(reviewAfterReissue.body.data.departmentalClearance.liveCheck.library.activeBooksCount).toBe(1);
+    expect(reviewAfterReissue.body.data.requestDetails.canFinalApprove).toBe(false);
+
+    const blockedFinalRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Should block" });
+    expect(blockedFinalRes.statusCode).toBe(400);
+    expect(blockedFinalRes.body.message).toMatch(/active issued book/i);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // 4. Re-issued book returned -> final approval succeeds
+    LIVE_ISSUED_BOOKS = [];
+    const finalOkRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "All clear now" });
+    expect(finalOkRes.statusCode).toBe(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("Withdrawn");
+  });
+
+  test("Issue #3: Blocks FINANCE APPROVED when unpaid dues exist or referenceNo missing, syncs dues, and blocks final approval if new invoice arises", async () => {
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Withdrawn",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    const requestId = createRes.body.data.id;
+    LIVE_ISSUED_BOOKS = [];
+    await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", remarks: "Books clear" })
+      .expect(200);
+
+    // 1. IN_PROGRESS syncs live unpaid invoice counts & dueAmount even if client sends 0
+    const finProgressRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "IN_PROGRESS", pendingCount: 0, dueAmount: 0, remarks: "Waiting on fee payment" });
+    expect(finProgressRes.statusCode).toBe(200);
+    expect(finProgressRes.body.data.myApproval.pendingCount).toBe(1);
+    expect(finProgressRes.body.data.myApproval.dueAmount).toBe(40000);
+    expect(finProgressRes.body.data.myApproval.cycleSnapshotJson.pendingDueAmount).toBe(40000);
+
+    // 2. Attempting FINANCE APPROVED while unpaid invoices remain is rejected (400)
+    const finBlockedRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", dueAmount: 0, referenceNo: "FIN-FAKE" });
+    expect(finBlockedRes.statusCode).toBe(400);
+    expect(finBlockedRes.body.message).toMatch(/1 unpaid invoice/i);
+
+    // 3. Fee invoice paid in full -> missing referenceNo (because refundable deposit > 0) rejected (400), with referenceNo succeeds (200)
+    LIVE_INVOICES = [
+      {
+        ...createInitialInvoices()[0],
+        paidAmount: "100000.00",
+        paymentStatus: "paid",
+      },
+    ];
+
+    const finMissingRefRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", dueAmount: 0, refundableAmount: 12000 });
+    expect(finMissingRefRes.statusCode).toBe(400);
+    expect(finMissingRefRes.body.message).toMatch(/referenceNo/i);
+
+    const finClearedRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({
+        status: "APPROVED",
+        dueAmount: 0,
+        refundableAmount: 12000,
+        referenceNo: "FIN-REC-OK-99",
+        remarks: "Dues paid and caution deposit reconciled",
+      });
+    expect(finClearedRes.statusCode).toBe(200);
+    expect(finClearedRes.body.data.myApproval.pendingCount).toBe(0);
+    expect(finClearedRes.body.data.myApproval.dueAmount).toBe(0);
+    expect(finClearedRes.body.data.myApproval.cycleSnapshotJson.pendingDueAmount).toBe(0);
+
+    // 4. Simulate new unpaid invoice generated AFTER Finance clearance -> review hides canFinalApprove & final-decision blocks (400)
+    LIVE_INVOICES = [
+      ...LIVE_INVOICES,
+      {
+        studentFeeInvoiceId: 902,
+        feePlanItemId: 13,
+        billingScheduleItemId: 702,
+        total: "5000.00",
+        paidAmount: "0.00",
+        dueDate: "2026-12-20",
+        status: "generated",
+        paymentStatus: "unpaid",
+        feePlanItem: { feePlanItemId: 13, name: "Hostel Fee" },
+        feeInvoiceItems: [],
+      },
+    ];
+
+    const reviewWithNewDue = await request(app)
+      .get(`/student-deactive-requests/${requestId}`)
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    expect(reviewWithNewDue.body.data.departmentalClearance.liveCheck.finance.allDuesCleared).toBe(false);
+    expect(reviewWithNewDue.body.data.departmentalClearance.liveCheck.finance.pendingDueAmount).toBe(5000);
+    expect(reviewWithNewDue.body.data.requestDetails.canFinalApprove).toBe(false);
+
+    const blockedFinalByDues = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Should block due to unpaid hostel fee" });
+    expect(blockedFinalByDues.statusCode).toBe(400);
+    expect(blockedFinalByDues.body.message).toMatch(/unpaid invoice/i);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // 5. New invoice paid -> final approval succeeds
+    LIVE_INVOICES[1].paidAmount = "5000.00";
+    LIVE_INVOICES[1].paymentStatus = "paid";
+    const finalRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "All dues settled" });
+    expect(finalRes.statusCode).toBe(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("Withdrawn");
+  });
+
+  test("Issue #4: Preserves LIBRARY penalties and dueAmount across IN_PROGRESS/APPROVED updates and supports pending withdrawal", async () => {
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Withdrawn",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    const requestId = createRes.body.data.id;
+
+    // 1. Propose penalty during IN_PROGRESS
+    const propRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "IN_PROGRESS",
+        dueAmount: 650,
+        settlementDataJson: {
+          penalties: [{ category: "Damaged Book", reason: "Cover torn", amount: 650 }],
+        },
+        remarks: "Awaiting book return and admin fine decision",
+      })
+      .expect(200);
+    expect(propRes.body.data.myApproval.dueAmount).toBe(650);
+    expect(propRes.body.data.myApproval.penaltyApprovalStatus).toBe("PENDING");
+
+    // 2. Subsequent IN_PROGRESS save sending dueAmount: 0 without penalties must NOT wipe existing penalty or dueAmount
+    const updateWithoutPenalties = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "IN_PROGRESS",
+        dueAmount: 0,
+        settlementDataJson: { clearedBooks: 0, waivedAmount: 0 },
+        remarks: "Checked inventory again",
+      })
+      .expect(200);
+    expect(updateWithoutPenalties.body.data.myApproval.dueAmount).toBe(650);
+    expect(updateWithoutPenalties.body.data.myApproval.penaltyApprovalStatus).toBe("PENDING");
+    expect(updateWithoutPenalties.body.data.myApproval.settlementDataJson.penalties).toHaveLength(1);
+
+    // 3. Admin approves penalty -> Librarian returns book and marks APPROVED sending dueAmount: 0 -> approved 650 preserved!
+    await request(app)
+      .patch(`/student-deactive-requests/${requestId}/penalty-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ department: "LIBRARY", decision: "APPROVED", remarks: "Confirmed fine" })
+      .expect(200);
+
+    LIVE_ISSUED_BOOKS = [];
+    const libApproveRes = await request(app)
+      .patch(`/student-deactive-requests/${requestId}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        dueAmount: 0,
+        settlementDataJson: { clearedBooks: 0, waivedAmount: 0 },
+        remarks: "Book returned; approved fine stays recorded",
+      })
+      .expect(200);
+    expect(libApproveRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(libApproveRes.body.data.myApproval.dueAmount).toBe(650);
+    expect(libApproveRes.body.data.myApproval.approvedPenaltyTotal).toBe(650);
+    expect(libApproveRes.body.data.myApproval.penaltyApprovalStatus).toBe("APPROVED");
+
+    // 4. Separate request: pending penalty withdrawn with penalties: [] resets dueAmount to 0 and status to NONE
+    await request(app)
+      .patch(`/student-deactive-requests/${requestId}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "REJECTED", remarks: "Reset for withdrawal check" })
+      .expect(200);
+
+    const req2 = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Withdrawn",
+        reason: "Retry",
+        effectiveDate: "2026-12-16",
+      })
+      .expect(201);
+    const req2Id = req2.body.data.id;
+
+    await request(app)
+      .patch(`/student-deactive-requests/${req2Id}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "IN_PROGRESS",
+        settlementDataJson: {
+          penalties: [{ category: "Late Return", reason: "Minor delay", amount: 300 }],
+        },
+      })
+      .expect(200);
+
+    const withdrawPenRes = await request(app)
+      .patch(`/student-deactive-requests/${req2Id}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        status: "APPROVED",
+        dueAmount: 0,
+        settlementDataJson: { clearedBooks: 0, waivedAmount: 0, penalties: [] },
+        remarks: "Penalty withdrawn by librarian",
+      })
+      .expect(200);
+    expect(withdrawPenRes.body.data.myApproval.dueAmount).toBe(0);
+    expect(withdrawPenRes.body.data.myApproval.penaltyApprovalStatus).toBe("NONE");
+    expect(withdrawPenRes.body.data.myApproval.settlementDataJson.penalties).toEqual([]);
+  });
+
+  test("Issue #5: Includes 'published' unbilled schedules (excludes billed/cancelled) and detects legacy Caution Money refundable items", async () => {
+    LIVE_INVOICES = [
+      {
+        studentFeeInvoiceId: 910,
+        feePlanItemId: 12,
+        billingScheduleItemId: 701,
+        total: "63000.00",
+        paidAmount: "63000.00",
+        dueDate: "2026-12-01",
+        status: "generated",
+        paymentStatus: "paid",
+        feePlanItem: { feePlanItemId: 12, name: "Semester 1 Fee" },
+        feeInvoiceItems: [
+          {
+            studentFeeInvoiceItemsId: 1,
+            feeTypeId: 1,
+            amount: "50000.00",
+            waiver: "0.00",
+            isMainItem: true,
+            feeTypeCatalog: {
+              feeTypeCatalogId: 1,
+              name: "Tuition Fee",
+              ledgerType: "Account Receivable",
+              refundable: null,
+            },
+          },
+          {
+            studentFeeInvoiceItemsId: 2,
+            feeTypeId: 2,
+            amount: "10000.00",
+            waiver: "0.00",
+            isMainItem: false,
+            feeTypeCatalog: {
+              feeTypeCatalogId: 2,
+              name: "Caution Money",
+              ledgerType: "Account Payable",
+              refundable: null,
+            },
+          },
+          {
+            studentFeeInvoiceItemsId: 3,
+            feeTypeId: 3,
+            amount: "3000.00",
+            waiver: "0.00",
+            isMainItem: false,
+            feeTypeCatalog: {
+              feeTypeCatalogId: 3,
+              name: "RTU Development Fee",
+              ledgerType: "Account Payable",
+              refundable: null,
+            },
+          },
+        ],
+      },
+    ];
+
+    LIVE_SCHEDULES = [
+      {
+        billingScheduleItemId: 801,
+        feePlanItemId: 12,
+        name: "Sem 2 Published Unbilled",
+        amount: "30000.00",
+        plannedDate: "2027-02-01",
+        status: "published",
+      },
+      {
+        billingScheduleItemId: 802,
+        feePlanItemId: 12,
+        name: "Sem 3 Pending",
+        amount: "15000.00",
+        plannedDate: "2027-07-01",
+        status: "pending",
+      },
+      {
+        billingScheduleItemId: 803,
+        feePlanItemId: 12,
+        name: "Already Billed",
+        amount: "99999.00",
+        plannedDate: "2026-08-01",
+        status: "billed",
+      },
+      {
+        billingScheduleItemId: 804,
+        feePlanItemId: 12,
+        name: "Cancelled Schedule",
+        amount: "88888.00",
+        plannedDate: "2027-09-01",
+        status: "cancelled",
+      },
+    ];
+
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "Withdrawn",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    const finApproval = createRes.body.data.approvals.find((a) => a.department === "FINANCE");
+    expect(finApproval.cycleSnapshotJson.refundableDepositTotal).toBe(10000);
+    expect(finApproval.cycleSnapshotJson.refundableDepositPaid).toBe(10000);
+    expect(finApproval.refundableAmount).toBe(10000);
+    expect(finApproval.cycleSnapshotJson.futureUnpostedCount).toBe(2);
+    expect(finApproval.cycleSnapshotJson.futureUnpostedTotal).toBe(45000);
+    expect(
+      finApproval.cycleSnapshotJson.futureSchedules.map((s) => s.billingScheduleItemId)
+    ).toEqual([801, 802]);
   });
 });

@@ -283,7 +283,7 @@ export async function findUnbilledSchedulesForBatch(batchId, billedScheduleIds =
   if (!batchId) return [];
 
   const where = {
-    status: { [Op.in]: ["pending", "scheduled"] },
+    status: { [Op.in]: ["pending", "scheduled", "published"] },
   };
   if (billedScheduleIds.length > 0) {
     where.billingScheduleItemId = { [Op.notIn]: billedScheduleIds };

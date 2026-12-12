@@ -72,6 +72,21 @@ function buildLibraryCycleSnapshot(issuedRows = [], referenceDate = todayDateStr
   };
 }
 
+function isCatalogItemRefundable(feeTypeCatalog) {
+  if (!feeTypeCatalog) return false;
+  if (feeTypeCatalog.refundable === true || feeTypeCatalog.refundable === 1) {
+    return true;
+  }
+  if (feeTypeCatalog.refundable === false || feeTypeCatalog.refundable === 0) {
+    return false;
+  }
+  const name = String(feeTypeCatalog.name || "").toLowerCase();
+  return (
+    feeTypeCatalog.ledgerType === "Account Payable" &&
+    (name.includes("caution") || name.includes("security deposit"))
+  );
+}
+
 function buildFinanceCycleSnapshot(invoiceRows = [], scheduleRows = []) {
   const invoices = [];
   let postedTotal = 0;
@@ -101,7 +116,7 @@ function buildFinanceCycleSnapshot(invoiceRows = [], scheduleRows = []) {
 
     let invoiceRefundableAmount = 0;
     for (const item of plain.feeInvoiceItems || []) {
-      if (item.feeTypeCatalog?.refundable) {
+      if (isCatalogItemRefundable(item.feeTypeCatalog)) {
         const netItem = Math.max(
           0,
           decimalSubtract(toMoneyNumber(item.amount ?? 0), toMoneyNumber(item.waiver ?? 0))
@@ -343,15 +358,23 @@ function formatApprovalRow(row) {
   };
 }
 
-function computeAdminProgressFlags(plainRequest, approvals = []) {
+function computeAdminProgressFlags(plainRequest, approvals = [], liveCheck = null) {
   const lib = approvals.find((a) => a.department === "LIBRARY");
   const fin = approvals.find((a) => a.department === "FINANCE");
   const readiness = buildOperationalReadiness(lib);
   const hasPendingPenalty = readiness.penaltyApprovalStatus === "PENDING";
+  const hasLiveIssuedBooks =
+    liveCheck?.library != null && Number(liveCheck.library.activeBooksCount ?? 0) > 0;
+  const hasLiveFinanceDues =
+    liveCheck?.finance != null &&
+    (Number(liveCheck.finance.pendingDueAmount ?? 0) > 0 ||
+      Number(liveCheck.finance.unpaidInvoicesCount ?? 0) > 0);
   const readyForFinalApproval =
     plainRequest.overallStatus === "PENDING" &&
     readiness.operationalCleared &&
-    fin?.status === "APPROVED";
+    fin?.status === "APPROVED" &&
+    !hasLiveIssuedBooks &&
+    !hasLiveFinanceDues;
 
   return {
     readyForFinalApproval,
@@ -661,6 +684,7 @@ function mergeLibraryPenaltySettlement({
     currentSettlementData && typeof currentSettlementData === "object"
       ? { ...currentSettlementData }
       : {};
+  const existingMeta = extractPenaltyMeta({ settlementDataJson: existing });
   const hasIncomingSettlement = incomingSettlementData !== undefined;
   const incoming =
     incomingSettlementData && typeof incomingSettlementData === "object"
@@ -668,9 +692,12 @@ function mergeLibraryPenaltySettlement({
       : null;
 
   if (incoming && Array.isArray(incoming.penalties)) {
-    if (existing.penaltyApprovalStatus === "APPROVED" || existing.penaltyApprovalStatus === "REJECTED") {
+    if (
+      existingMeta.penaltyApprovalStatus === "APPROVED" ||
+      existingMeta.penaltyApprovalStatus === "REJECTED"
+    ) {
       throw httpError(
-        `LIBRARY penalties are already decided as '${existing.penaltyApprovalStatus}' and cannot be modified`,
+        `LIBRARY penalties are already decided as '${existingMeta.penaltyApprovalStatus}' and cannot be modified`,
         400
       );
     }
@@ -702,14 +729,20 @@ function mergeLibraryPenaltySettlement({
         penaltyApprovalStatus: normalizedPenalties.length > 0 ? "PENDING" : "NONE",
         totalProposedPenalty,
         approvedPenaltyTotal: 0,
+        ...(normalizedPenalties.length === 0
+          ? {
+              penaltyDecidedBy: null,
+              penaltyDecidedAt: null,
+              penaltyDecisionRemarks: null,
+            }
+          : {}),
       },
       resolvedDueAmount: normalizedPenalties.length > 0 ? totalProposedPenalty : 0,
     };
   }
 
   if (dueAmount !== undefined && toMoneyNumber(dueAmount) > 0) {
-    const currentMeta = extractPenaltyMeta({ settlementDataJson: existing });
-    if (currentMeta.penaltyApprovalStatus === "NONE") {
+    if (existingMeta.penaltyApprovalStatus === "NONE") {
       const amt = toMoneyNumber(dueAmount);
       return {
         settlementDataJson: {
@@ -737,19 +770,39 @@ function mergeLibraryPenaltySettlement({
     }
   }
 
+  const preservedDueAmount =
+    existingMeta.penaltyApprovalStatus === "APPROVED"
+      ? existingMeta.approvedPenaltyTotal
+      : existingMeta.penaltyApprovalStatus === "PENDING"
+      ? existingMeta.totalProposedPenalty
+      : existingMeta.penaltyApprovalStatus === "REJECTED"
+      ? 0
+      : dueAmount;
+
   if (hasIncomingSettlement) {
+    const {
+      penalties: _ignoredPenalties,
+      penaltyApprovalStatus: _ignoredStatus,
+      totalProposedPenalty: _ignoredProposed,
+      approvedPenaltyTotal: _ignoredApproved,
+      penaltyDecidedBy: _ignoredDecidedBy,
+      penaltyDecidedAt: _ignoredDecidedAt,
+      penaltyDecisionRemarks: _ignoredDecisionRemarks,
+      ...safeIncoming
+    } = incoming || {};
+
     return {
       settlementDataJson: {
         ...existing,
-        ...(incoming || {}),
+        ...safeIncoming,
       },
-      resolvedDueAmount: dueAmount,
+      resolvedDueAmount: preservedDueAmount,
     };
   }
 
   return {
     settlementDataJson: undefined,
-    resolvedDueAmount: dueAmount,
+    resolvedDueAmount: preservedDueAmount,
   };
 }
 
@@ -837,6 +890,62 @@ export async function updateStudentDeactiveApprovalStatus({
         }
       }
 
+      let studentBatchId = null;
+      if (targetDepartment === "FINANCE") {
+        const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
+          transaction,
+        });
+        studentBatchId = student?.batchId ?? null;
+      }
+
+      const { librarySnapshot, financeSnapshot } =
+        await fetchStudentDepartmentSnapshots(requestRow.studentId, studentBatchId, {
+          includeLibrary: targetDepartment === "LIBRARY",
+          includeFinance: targetDepartment === "FINANCE",
+          transaction,
+        });
+
+      if (targetDepartment === "LIBRARY" && body.status === "APPROVED") {
+        const activeBooksCount = librarySnapshot?.activeBooksCount ?? 0;
+        if (activeBooksCount > 0) {
+          throw httpError(
+            `Cannot approve LIBRARY clearance: student still has ${activeBooksCount} active issued book(s). Return all books before approving clearance.`,
+            400
+          );
+        }
+      }
+
+      const libPenaltyMeta = extractPenaltyMeta(libraryApproval);
+      if (targetDepartment === "FINANCE" && body.status === "APPROVED") {
+        const unpaidInvoicesCount = financeSnapshot?.unpaidInvoicesCount ?? 0;
+        const pendingDueAmount = financeSnapshot?.pendingDueAmount ?? 0;
+        if (unpaidInvoicesCount > 0 || pendingDueAmount > 0) {
+          throw httpError(
+            `Cannot approve FINANCE clearance: student still has ${unpaidInvoicesCount} unpaid invoice(s) with pending due of ${pendingDueAmount}. Settle all dues before approving clearance.`,
+            400
+          );
+        }
+
+        const depositPaid = financeSnapshot?.refundableDepositPaid ?? 0;
+        const resolvedRefundable =
+          body.refundableAmount !== undefined
+            ? toMoneyNumber(body.refundableAmount)
+            : Math.max(0, decimalSubtract(depositPaid, libPenaltyMeta.approvedPenaltyTotal));
+        const hasFinancialSettlement =
+          libPenaltyMeta.approvedPenaltyTotal > 0 ||
+          depositPaid > 0 ||
+          resolvedRefundable > 0;
+        const effectiveReferenceNo =
+          body.referenceNo !== undefined ? body.referenceNo : targetApproval.referenceNo;
+
+        if (hasFinancialSettlement && !String(effectiveReferenceNo || "").trim()) {
+          throw httpError(
+            "referenceNo is required when approving FINANCE clearance with refundable deposits or approved penalties",
+            400
+          );
+        }
+      }
+
       const now = new Date();
       const approvalPatch = {
         status: body.status,
@@ -853,6 +962,10 @@ export async function updateStudentDeactiveApprovalStatus({
       if (body.referenceNo !== undefined) approvalPatch.referenceNo = body.referenceNo;
 
       if (targetDepartment === "LIBRARY") {
+        if (librarySnapshot) {
+          approvalPatch.cycleSnapshotJson = librarySnapshot;
+          approvalPatch.pendingCount = librarySnapshot.activeBooksCount;
+        }
         const merged = mergeLibraryPenaltySettlement({
           currentSettlementData: targetApproval.settlementDataJson,
           incomingSettlementData: body.settlementDataJson,
@@ -866,7 +979,27 @@ export async function updateStudentDeactiveApprovalStatus({
           approvalPatch.dueAmount = merged.resolvedDueAmount;
         }
       } else {
-        if (body.dueAmount !== undefined) approvalPatch.dueAmount = body.dueAmount;
+        if (financeSnapshot) {
+          approvalPatch.cycleSnapshotJson = financeSnapshot;
+          approvalPatch.pendingCount = financeSnapshot.unpaidInvoicesCount;
+          const netPenaltyRecovery = Math.max(
+            0,
+            decimalSubtract(
+              libPenaltyMeta.approvedPenaltyTotal,
+              financeSnapshot.refundableDepositPaid ?? 0
+            )
+          );
+          if (financeSnapshot.pendingDueAmount > 0 || body.dueAmount === undefined) {
+            approvalPatch.dueAmount = decimalAdd(
+              financeSnapshot.pendingDueAmount,
+              netPenaltyRecovery
+            );
+          } else {
+            approvalPatch.dueAmount = body.dueAmount;
+          }
+        } else if (body.dueAmount !== undefined) {
+          approvalPatch.dueAmount = body.dueAmount;
+        }
         if (body.settlementDataJson !== undefined) {
           approvalPatch.settlementDataJson = body.settlementDataJson;
         }
@@ -1069,7 +1202,8 @@ function formatReviewPayload(plainRequest, viewerProfile, rawLogs = [], liveChec
   const libApproval = allApprovals.find((a) => a.department === "LIBRARY");
   const adminFlags = computeAdminProgressFlags(
     plainRequest,
-    allApprovals.map(formatApprovalRow)
+    allApprovals.map(formatApprovalRow),
+    liveCheck
   );
   const operationalReadiness =
     viewerProfile.viewerRole !== "LIBRARIAN"
@@ -1426,6 +1560,32 @@ export async function finalizeStudentDeactiveRequest({
       if (!isStudentCurrentlyActive(student.studentStatus)) {
         throw httpError(
           `Student is already inactive (current status: '${student.studentStatus}')`,
+          400
+        );
+      }
+
+      const { librarySnapshot, financeSnapshot } = await fetchStudentDepartmentSnapshots(
+        requestRow.studentId,
+        student.batchId ?? null,
+        {
+          includeLibrary: true,
+          includeFinance: true,
+          transaction,
+        }
+      );
+      const liveActiveBooks = librarySnapshot?.activeBooksCount ?? 0;
+      if (liveActiveBooks > 0) {
+        throw httpError(
+          `Cannot finalize student deactivation: student currently has ${liveActiveBooks} active issued book(s) in LIBRARY`,
+          400
+        );
+      }
+
+      const liveUnpaidInvoices = financeSnapshot?.unpaidInvoicesCount ?? 0;
+      const livePendingDue = financeSnapshot?.pendingDueAmount ?? 0;
+      if (liveUnpaidInvoices > 0 || livePendingDue > 0) {
+        throw httpError(
+          `Cannot finalize student deactivation: student currently has ${liveUnpaidInvoices} unpaid invoice(s) with pending due of ${livePendingDue} in FINANCE`,
           400
         );
       }
