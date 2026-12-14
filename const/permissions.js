@@ -5,7 +5,7 @@ export const PERMISSIONS = {
     },
     MASTER_SECTION: {
         value: "MASTER_SECTION",
-        possibleScopes: ["UNIVERSITY","CAMPUS"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS"],
     },
     COURSES: {
         value: "COURSES",
@@ -13,7 +13,7 @@ export const PERMISSIONS = {
     },
     COURSE_SESSIONS: {
         value: "COURSE_SESSIONS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ACADEMIC_YEAR: {
         value: "ACADEMIC_YEAR",
@@ -29,7 +29,7 @@ export const PERMISSIONS = {
     },
     ADMIN_PROFILE: {
         value: "ADMIN_PROFILE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ROLES_ACCESS_CONTROL: {
         value: "ROLES_ACCESS_CONTROL",
@@ -37,7 +37,7 @@ export const PERMISSIONS = {
     },
     USER_MANAGEMENT: {
         value: "USER_MANAGEMENT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ORGANOGARAM: {
         value: "ORGANOGARAM",
@@ -64,11 +64,11 @@ export const PERMISSIONS = {
     },
     STAFF_PROFILES: {
         value: "STAFF_PROFILES",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     DESIGNATIONS: {
         value: "DESIGNATIONS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     JOB_TYPE_SETTING: {
         value: "JOB_TYPE_SETTING",
@@ -77,7 +77,7 @@ export const PERMISSIONS = {
     },
     OTHERS_SETTING: {
         value: "OTHERS_SETTING",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CLASS_SETUP: {
         value: "CLASS_SETUP",
@@ -126,7 +126,7 @@ export const PERMISSIONS = {
     },
     GRADING_SETUP: {
         value: "GRADING_SETUP",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CREDITS: {
         value: "CREDITS",
@@ -135,63 +135,64 @@ export const PERMISSIONS = {
     },
     EXAM_TYPES: {
         value: "EXAM_TYPES",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ASSIGN_WEIGHTAGE: {
         value: "ASSIGN_WEIGHTAGE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     RULES_SETUP: {
         value: "RULES_SETUP",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     EXAM_CONTROL_CENTER: {
         value: "EXAM_CONTROL_CENTER",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
+
     },
     ASSESSMENT_TYPES: {
         value: "ASSESSMENT_TYPES",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ACADEMIC_REGULATIONS: {
         value: "ACADEMIC_REGULATIONS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ASSESSMENT_PLANS: {
         value: "ASSESSMENT_PLANS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     GRADE_ENGINE: {
         value: "GRADE_ENGINE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     EXAM_TIME_TABLE_CREATE: {
         value: "EXAM_TIME_TABLE_CREATE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     INTERNAL_ASSESSMENT: {
         value: "INTERNAL_ASSESSMENT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     EXAM_ROOM_ALLOCATE: {
         value: "EXAM_ROOM_ALLOCATE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     EXAM_ATTENDANCE: {
         value: "EXAM_ATTENDANCE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     EVALUATION: {
         value: "EVALUATION",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     MARK_REGISTER: {
         value: "MARK_REGISTER",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     TRANSCRIPT: {
         value: "TRANSCRIPT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     LESSON_LIST: {
         value: "LESSON_LIST",
@@ -269,7 +270,7 @@ export const PERMISSIONS = {
     },
     MISSING_FEE_PLAN: {
         value: "MISSING_FEE_PLAN",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     STUDENT_PROMOTE: {
         value: "STUDENT_PROMOTE",
@@ -283,11 +284,11 @@ export const PERMISSIONS = {
     },
     STUDENT_WISE_LIST: {
         value: "STUDENT_WISE_LIST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     REPORT: {
         value: "REPORT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     FEES_TYPE: {
         value: "FEES_TYPE",
@@ -311,7 +312,7 @@ export const PERMISSIONS = {
     },
     TEACHER_EVALUATION: {
         value: "TEACHER_EVALUATION",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     APPLY_LEAVE: {
         value: "APPLY_LEAVE",
@@ -320,7 +321,7 @@ export const PERMISSIONS = {
     },
     APPROVE_LEAVE_REQUEST: {
         value: "APPROVE_LEAVE_REQUEST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     PENDING_LEAVE_REQUEST: {
         value: "PENDING_LEAVE_REQUEST",
@@ -338,11 +339,11 @@ export const PERMISSIONS = {
     },
     SCHEDULE: {
         value: "SCHEDULE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     SHIFT: {
         value: "SHIFT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     OVERVIEW: {
         value: "OVERVIEW",
@@ -365,15 +366,15 @@ export const PERMISSIONS = {
     },
     FLOORS: {
         value: "FLOORS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ROOM: {
         value: "ROOM",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CREATE_LIBRARY: {
         value: "CREATE_LIBRARY",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CATALOGUE: {
         value: "CATALOGUE",
@@ -382,7 +383,7 @@ export const PERMISSIONS = {
     },
     MEMBER_MANAGEMENT: {
         value: "MEMBER_MANAGEMENT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     BOOK_ISSUE: {
         value: "BOOK_ISSUE",
@@ -391,11 +392,11 @@ export const PERMISSIONS = {
     },
     ISSUE_RETURN_BOOKS: {
         value: "ISSUE_RETURN_BOOKS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ROUTE: {
         value: "ROUTE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     VEHICLE: {
         value: "VEHICLE",
@@ -409,7 +410,7 @@ export const PERMISSIONS = {
     },
     DORMITORY_TYPES: {
         value: "DORMITORY_TYPES",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     DORMITORY_ROOMS: {
         value: "DORMITORY_ROOMS",
@@ -418,7 +419,7 @@ export const PERMISSIONS = {
     },
     ASSIGN_DORMITORY: {
         value: "ASSIGN_DORMITORY",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     NOTICE_BOARD: {
         value: "NOTICE_BOARD",
@@ -432,19 +433,19 @@ export const PERMISSIONS = {
     },
     CONTENT_TYPE: {
         value: "CONTENT_TYPE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CONTENT_LIST: {
         value: "CONTENT_LIST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     SHARED_CONTENT_LIST: {
         value: "SHARED_CONTENT_LIST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     VIDEO_LIST: {
         value: "VIDEO_LIST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     HOMEWORK: {
         value: "HOMEWORK",
@@ -462,15 +463,15 @@ export const PERMISSIONS = {
     },
     PAYROLL_BULK_PRINT: {
         value: "PAYROLL_BULK_PRINT",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CALENDAR_VIEW_JOBS: {
         value: "CALENDAR_VIEW_JOBS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CERTIFICATE_LIST: {
         value: "CERTIFICATE_LIST",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     CLASS_ROOM: {
         value: "CLASS_ROOM",
@@ -1010,7 +1011,7 @@ export const PERMISSIONS = {
     },
     GRADING_SETUP_SIDEBAR: {
         value: "GRADING_SETUP_SIDEBAR",
-        parentPermission: 'GRADING_SETUP',        dependentOn: ["GRADING_SETUP", "GRADING_SETUP_ADD", "GRADING_SETUP_EDIT", "GRADING_SETUP_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'GRADING_SETUP', dependentOn: ["GRADING_SETUP", "GRADING_SETUP_ADD", "GRADING_SETUP_EDIT", "GRADING_SETUP_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     GRADING_SETUP_ADD: {
         value: "GRADING_SETUP_ADD",
@@ -1100,7 +1101,7 @@ export const PERMISSIONS = {
     },
     EXAM_TYPES_SIDEBAR: {
         value: "EXAM_TYPES_SIDEBAR",
-        parentPermission: 'EXAM_TYPES',        dependentOn: ["EXAM_TYPES", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_TYPES', dependentOn: ["EXAM_TYPES", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_TYPES_ADD: {
         value: "EXAM_TYPES_ADD",
@@ -1116,7 +1117,7 @@ export const PERMISSIONS = {
     },
     ASSIGN_WEIGHTAGE_SIDEBAR: {
         value: "ASSIGN_WEIGHTAGE_SIDEBAR",
-        parentPermission: 'ASSIGN_WEIGHTAGE',        dependentOn: ["ASSIGN_WEIGHTAGE", "ASSIGN_WEIGHTAGE_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'ASSIGN_WEIGHTAGE', dependentOn: ["ASSIGN_WEIGHTAGE", "ASSIGN_WEIGHTAGE_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     ASSIGN_WEIGHTAGE_ADD: {
         value: "ASSIGN_WEIGHTAGE_ADD",
@@ -1124,7 +1125,7 @@ export const PERMISSIONS = {
     },
     RULES_SETUP_SIDEBAR: {
         value: "RULES_SETUP_SIDEBAR",
-        parentPermission: 'RULES_SETUP',        dependentOn: ["RULES_SETUP", "RULES_SETUP_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'RULES_SETUP', dependentOn: ["RULES_SETUP", "RULES_SETUP_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     RULES_SETUP_ADD: {
         value: "RULES_SETUP_ADD",
@@ -1132,7 +1133,7 @@ export const PERMISSIONS = {
     },
     EXAM_CONTROL_CENTER_SIDEBAR: {
         value: "EXAM_CONTROL_CENTER_SIDEBAR",
-        parentPermission: 'EXAM_CONTROL_CENTER',        dependentOn: ["EXAM_CONTROL_CENTER", "EXAM_CONTROL_CENTER_ADD", "EXAM_CONTROL_CENTER_EDIT", "EXAM_CONTROL_CENTER_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_CONTROL_CENTER', dependentOn: ["EXAM_CONTROL_CENTER", "EXAM_CONTROL_CENTER_ADD", "EXAM_CONTROL_CENTER_EDIT", "EXAM_CONTROL_CENTER_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_CONTROL_CENTER_ADD: {
         value: "EXAM_CONTROL_CENTER_ADD",
@@ -1148,7 +1149,7 @@ export const PERMISSIONS = {
     },
     ASSESSMENT_TYPES_SIDEBAR: {
         value: "ASSESSMENT_TYPES_SIDEBAR",
-        parentPermission: 'ASSESSMENT_TYPES',        dependentOn: ["ASSESSMENT_TYPES", "ASSESSMENT_TYPES_ADD", "ASSESSMENT_TYPES_EDIT", "ASSESSMENT_TYPES_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'ASSESSMENT_TYPES', dependentOn: ["ASSESSMENT_TYPES", "ASSESSMENT_TYPES_ADD", "ASSESSMENT_TYPES_EDIT", "ASSESSMENT_TYPES_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     ASSESSMENT_TYPES_ADD: {
         value: "ASSESSMENT_TYPES_ADD",
@@ -1164,7 +1165,7 @@ export const PERMISSIONS = {
     },
     ACADEMIC_REGULATIONS_SIDEBAR: {
         value: "ACADEMIC_REGULATIONS_SIDEBAR",
-        parentPermission: 'ACADEMIC_REGULATIONS',        dependentOn: ["ACADEMIC_REGULATIONS", "ACADEMIC_REGULATIONS_ADD", "ACADEMIC_REGULATIONS_EDIT", "ACADEMIC_REGULATIONS_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'ACADEMIC_REGULATIONS', dependentOn: ["ACADEMIC_REGULATIONS", "ACADEMIC_REGULATIONS_ADD", "ACADEMIC_REGULATIONS_EDIT", "ACADEMIC_REGULATIONS_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     ACADEMIC_REGULATIONS_ADD: {
         value: "ACADEMIC_REGULATIONS_ADD",
@@ -1180,7 +1181,7 @@ export const PERMISSIONS = {
     },
     ASSESSMENT_PLANS_SIDEBAR: {
         value: "ASSESSMENT_PLANS_SIDEBAR",
-        parentPermission: 'ASSESSMENT_PLANS',        dependentOn: ["ASSESSMENT_PLANS", "ASSESSMENT_PLANS_ADD", "ASSESSMENT_PLANS_EDIT", "ASSESSMENT_PLANS_DELETE", "ASSESSMENT_PLANS_ASSIGN", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'ASSESSMENT_PLANS', dependentOn: ["ASSESSMENT_PLANS", "ASSESSMENT_PLANS_ADD", "ASSESSMENT_PLANS_EDIT", "ASSESSMENT_PLANS_DELETE", "ASSESSMENT_PLANS_ASSIGN", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     ASSESSMENT_PLANS_ADD: {
         value: "ASSESSMENT_PLANS_ADD",
@@ -1200,7 +1201,7 @@ export const PERMISSIONS = {
     },
     GRADE_ENGINE_SIDEBAR: {
         value: "GRADE_ENGINE_SIDEBAR",
-        parentPermission: 'GRADE_ENGINE',        dependentOn: ["GRADE_ENGINE", "GRADE_ENGINE_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'GRADE_ENGINE', dependentOn: ["GRADE_ENGINE", "GRADE_ENGINE_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     GRADE_ENGINE_EXECUTE: {
         value: "GRADE_ENGINE_EXECUTE",
@@ -1208,7 +1209,7 @@ export const PERMISSIONS = {
     },
     EXAM_TIME_TABLE_CREATE_SIDEBAR: {
         value: "EXAM_TIME_TABLE_CREATE_SIDEBAR",
-        parentPermission: 'EXAM_TIME_TABLE_CREATE',        dependentOn: ["EXAM_TIME_TABLE_CREATE", "EXAM_TIME_TABLE_CREATE_ADD", "EXAM_TIME_TABLE_CREATE_ASSIGN_ROOMS", "EXAM_TIME_TABLE_CREATE_SEAT_ALLOCATION", "EXAM_TIME_TABLE_CREATE_PAPER_APPROVAL", "EXAM_TIME_TABLE_CREATE_UPLOAD_SHEET", "EXAM_TIME_TABLE_CREATE_SPLIT_SHEET", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_TIME_TABLE_CREATE', dependentOn: ["EXAM_TIME_TABLE_CREATE", "EXAM_TIME_TABLE_CREATE_ADD", "EXAM_TIME_TABLE_CREATE_ASSIGN_ROOMS", "EXAM_TIME_TABLE_CREATE_SEAT_ALLOCATION", "EXAM_TIME_TABLE_CREATE_PAPER_APPROVAL", "EXAM_TIME_TABLE_CREATE_UPLOAD_SHEET", "EXAM_TIME_TABLE_CREATE_SPLIT_SHEET", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_TIME_TABLE_CREATE_ADD: {
         value: "EXAM_TIME_TABLE_CREATE_ADD",
@@ -1236,7 +1237,7 @@ export const PERMISSIONS = {
     },
     INTERNAL_ASSESSMENT_SIDEBAR: {
         value: "INTERNAL_ASSESSMENT_SIDEBAR",
-        parentPermission: 'INTERNAL_ASSESSMENT',        dependentOn: ["INTERNAL_ASSESSMENT", "INTERNAL_ASSESSMENT_ADD", "INTERNAL_ASSESSMENT_EDIT", "INTERNAL_ASSESSMENT_DELETE", "INTERNAL_ASSESSMENT_EVALUATE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'INTERNAL_ASSESSMENT', dependentOn: ["INTERNAL_ASSESSMENT", "INTERNAL_ASSESSMENT_ADD", "INTERNAL_ASSESSMENT_EDIT", "INTERNAL_ASSESSMENT_DELETE", "INTERNAL_ASSESSMENT_EVALUATE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     INTERNAL_ASSESSMENT_ADD: {
         value: "INTERNAL_ASSESSMENT_ADD",
@@ -1256,7 +1257,7 @@ export const PERMISSIONS = {
     },
     EXAM_ROOM_ALLOCATE_SIDEBAR: {
         value: "EXAM_ROOM_ALLOCATE_SIDEBAR",
-        parentPermission: 'EXAM_ROOM_ALLOCATE',        dependentOn: ["EXAM_ROOM_ALLOCATE", "EXAM_ROOM_ALLOCATE_EDIT", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_ROOM_ALLOCATE', dependentOn: ["EXAM_ROOM_ALLOCATE", "EXAM_ROOM_ALLOCATE_EDIT", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
 
     EXAM_ROOM_ALLOCATE_EDIT: {
@@ -1266,7 +1267,7 @@ export const PERMISSIONS = {
 
     EXAM_ATTENDANCE_SIDEBAR: {
         value: "EXAM_ATTENDANCE_SIDEBAR",
-        parentPermission: 'EXAM_ATTENDANCE',        dependentOn: ["EXAM_ATTENDANCE", "EXAM_ATTENDANCE_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_ATTENDANCE', dependentOn: ["EXAM_ATTENDANCE", "EXAM_ATTENDANCE_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_ATTENDANCE_EXECUTE: {
         value: "EXAM_ATTENDANCE_EXECUTE",
@@ -1275,7 +1276,7 @@ export const PERMISSIONS = {
     },
     EVALUATION_SIDEBAR: {
         value: "EVALUATION_SIDEBAR",
-        parentPermission: 'EVALUATION',        dependentOn: ["EVALUATION", "EVALUATION_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EVALUATION', dependentOn: ["EVALUATION", "EVALUATION_EXECUTE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EVALUATION_EXECUTE: {
         value: "EVALUATION_EXECUTE",
@@ -1998,7 +1999,7 @@ export const PERMISSIONS = {
 
     ACCESS_INSTITUTE: {
         value: "perm_access_inst",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
 
     GOVERNANCE: {
@@ -2056,11 +2057,11 @@ export const PERMISSIONS = {
     },
     EXAM_TYPE_TERM_MAPPING: {
         value: "EXAM_TYPE_TERM_MAPPING",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     EXAM_TYPE_TERM_MAPPING_SIDEBAR: {
         value: "EXAM_TYPE_TERM_MAPPING_SIDEBAR",
-        parentPermission: 'EXAM_TYPE_TERM_MAPPING',        dependentOn: ["EXAM_TYPE_TERM_MAPPING", "EXAM_TYPE_TERM_MAPPING_ADD", "EXAM_TYPE_TERM_MAPPING_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_TYPE_TERM_MAPPING', dependentOn: ["EXAM_TYPE_TERM_MAPPING", "EXAM_TYPE_TERM_MAPPING_ADD", "EXAM_TYPE_TERM_MAPPING_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_TYPE_TERM_MAPPING_ADD: {
         value: "EXAM_TYPE_TERM_MAPPING_ADD",
@@ -2072,11 +2073,11 @@ export const PERMISSIONS = {
     },
     EXAM_ASSIGN_TEACHER: {
         value: "EXAM_ASSIGN_TEACHER",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     EXAM_ASSIGN_TEACHER_SIDEBAR: {
         value: "EXAM_ASSIGN_TEACHER_SIDEBAR",
-        parentPermission: 'EXAM_ASSIGN_TEACHER',        dependentOn: ["EXAM_ASSIGN_TEACHER", "EXAM_ASSIGN_TEACHER_ADD", "EXAM_ASSIGN_TEACHER_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'EXAM_ASSIGN_TEACHER', dependentOn: ["EXAM_ASSIGN_TEACHER", "EXAM_ASSIGN_TEACHER_ADD", "EXAM_ASSIGN_TEACHER_DELETE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     EXAM_ASSIGN_TEACHER_ADD: {
         value: "EXAM_ASSIGN_TEACHER_ADD",
@@ -2089,11 +2090,11 @@ export const PERMISSIONS = {
     },
     HALL_TICKETS: {
         value: "HALL_TICKETS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     HALL_TICKETS_SIDEBAR: {
         value: "HALL_TICKETS_SIDEBAR",
-        parentPermission: 'HALL_TICKETS',        dependentOn: ["HALL_TICKETS", "HALL_TICKETS_ADD", "HALL_TICKETS_EDIT", "HALL_TICKETS_DELETE", "HALL_TICKET_OVERRIDE_GENERATE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'HALL_TICKETS', dependentOn: ["HALL_TICKETS", "HALL_TICKETS_ADD", "HALL_TICKETS_EDIT", "HALL_TICKETS_DELETE", "HALL_TICKET_OVERRIDE_GENERATE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     HALL_TICKETS_ADD: {
         value: "HALL_TICKETS_ADD",
@@ -2115,10 +2116,10 @@ export const PERMISSIONS = {
 
     ANSWER_SHEET_MAPPING: {
         value: "ANSWER_SHEET_MAPPING",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
 
-    USER_INVIGILATION:{
+    USER_INVIGILATION: {
         value: "USER_INVIGILATION",
         possibleScopes: ["MY"],
 
@@ -2126,11 +2127,11 @@ export const PERMISSIONS = {
 
     ANSWER_SHEET_QRS: {
         value: "ANSWER_SHEET_QRS",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     ANSWER_SHEET_QRS_SIDEBAR: {
         value: "ANSWER_SHEET_QRS_SIDEBAR",
-        parentPermission: 'ANSWER_SHEET_QRS',        dependentOn: ["ANSWER_SHEET_QRS", "ANSWER_SHEET_QRS_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'ANSWER_SHEET_QRS', dependentOn: ["ANSWER_SHEET_QRS", "ANSWER_SHEET_QRS_ADD", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     ANSWER_SHEET_QRS_ADD: {
         value: "ANSWER_SHEET_QRS_ADD",
@@ -2143,11 +2144,11 @@ export const PERMISSIONS = {
 
     QUESTION_PAPER_BUILDER: {
         value: "QUESTION_PAPER_BUILDER",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     QUESTION_PAPER_BUILDER_SIDEBAR: {
         value: "QUESTION_PAPER_BUILDER_SIDEBAR",
-        parentPermission: 'QUESTION_PAPER_BUILDER',        dependentOn: ["QUESTION_PAPER_BUILDER", "QUESTION_PAPER_BUILDER_ADD", "QUESTION_PAPER_BUILDER_EDIT", "QUESTION_PAPER_BUILDER_DELETE", "QUESTION_PAPER_BUILDER_APPROVE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'QUESTION_PAPER_BUILDER', dependentOn: ["QUESTION_PAPER_BUILDER", "QUESTION_PAPER_BUILDER_ADD", "QUESTION_PAPER_BUILDER_EDIT", "QUESTION_PAPER_BUILDER_DELETE", "QUESTION_PAPER_BUILDER_APPROVE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     QUESTION_PAPER_BUILDER_ADD: {
         value: "QUESTION_PAPER_BUILDER_ADD",
@@ -2169,11 +2170,11 @@ export const PERMISSIONS = {
     },
     QUESTION_APPROVAL: {
         value: "QUESTION_APPROVAL",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE","DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
     },
     QUESTION_APPROVAL_SIDEBAR: {
         value: "QUESTION_APPROVAL_SIDEBAR",
-        parentPermission: 'QUESTION_APPROVAL',        dependentOn: ["QUESTION_APPROVAL", "QUESTION_APPROVAL_EDIT", "QUESTION_APPROVAL_APPROVE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        parentPermission: 'QUESTION_APPROVAL', dependentOn: ["QUESTION_APPROVAL", "QUESTION_APPROVAL_EDIT", "QUESTION_APPROVAL_APPROVE", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     QUESTION_APPROVAL_EDIT: {
         value: "QUESTION_APPROVAL_EDIT",
@@ -2320,7 +2321,7 @@ export const PERMISSIONS = {
     },
     GROUPS_SCOPE: {
         value: "GROUPS_SCOPE",
-        possibleScopes: ["UNIVERSITY","CAMPUS","INSTITUTE"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE"],
     },
     GROUPS_SCOPE_SIDEBAR: {
         value: "GROUPS_SCOPE_SIDEBAR",
@@ -2384,11 +2385,11 @@ export const PERMISSIONS = {
     },
     USER_EVALUATION: {
         value: "USER_EVALUATION",
-        possibleScopes: ["MY"],        dependentOn: ["USER_EVALUATION", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        possibleScopes: ["MY"], dependentOn: ["USER_EVALUATION", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
     USER_INTERNAL_ASSESSMENT: {
         value: "USER_INTERNAL_ASSESSMENT",
-        possibleScopes: ["MY"],        dependentOn: ["USER_INTERNAL_ASSESSMENT", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
+        possibleScopes: ["MY"], dependentOn: ["USER_INTERNAL_ASSESSMENT", "COURSES", "SUBJECTS", "ACADEMIC_YEAR", "SESSION_SETUP"],
     },
 };
 
