@@ -678,19 +678,7 @@ function buildRequestFilters(filters = {}, matchedStudentIds = null) {
   return where;
 }
 
-/**
- * Fetches department-scoped deactivation requests for LIBRARIAN or ACCOUNTANT.
- */
-export async function findDepartmentScopedRequests(
-  department,
-  filters = {},
-  pagination = { page: 1, limit: 20 },
-  options = {}
-) {
-  const page = Math.max(1, Number(pagination.page) || 1);
-  const limit = Math.max(1, Number(pagination.limit) || 20);
-  const offset = (page - 1) * limit;
-
+async function buildDepartmentRequestFilterState(department, filters = {}, options = {}) {
   const matchedStudentIds = await resolveMatchingStudentIds(filters.search, options);
   const statusIsRequestOnly =
     filters.status &&
@@ -716,11 +704,130 @@ export async function findDepartmentScopedRequests(
     baseApprovalWhere.studentId = Number(filters.studentId);
   }
 
-  const approvalWhere = { ...baseApprovalWhere };
   const targetApprovalStatus =
     filters.approvalStatus || (!statusIsRequestOnly ? filters.status : undefined);
+
+  return {
+    requestWhere,
+    baseApprovalWhere,
+    targetApprovalStatus,
+  };
+}
+
+/**
+ * Fetches lightweight Finance queue metadata across all matching rows (prior to sub-status
+ * filtering and pagination) so Finance KPIs and `financeSubStatus` pagination remain accurate.
+ */
+export async function findDepartmentFinanceQueueMetadata(filters = {}, options = {}) {
+  const filterState = await buildDepartmentRequestFilterState("FINANCE", filters, options);
+  const { requestWhere, baseApprovalWhere } = filterState;
+
+  const financeApprovalRows = await scoped(model.studentDeactiveRequestApprovalModel).findAll({
+    where: baseApprovalWhere,
+    attributes: ["id", "studentDeactiveRequestId", "status"],
+    include: [
+      {
+        model: model.studentDeactiveRequestModel,
+        as: "deactiveRequest",
+        attributes: [],
+        where: { ...buildScope(model.studentDeactiveRequestModel), ...requestWhere },
+        required: true,
+      },
+    ],
+    order: [["createdAt", "DESC"], ["id", "DESC"]],
+    transaction: options.transaction,
+  });
+
+  const requestIds = financeApprovalRows.map((row) => row.studentDeactiveRequestId);
+  const [libraryReadinessRows, penaltyRows, financeSettlementRows] =
+    requestIds.length > 0
+      ? await Promise.all([
+          findLibraryReadinessForRequests(requestIds, options),
+          findPenaltiesByRequestIds(requestIds, {
+            ...options,
+            attributes: [
+              "id",
+              "studentDeactiveRequestId",
+              "department",
+              "status",
+              "proposedAmount",
+              "approvedAmount",
+            ],
+          }),
+          findFinanceSettlementsByRequestIds(requestIds, {
+            ...options,
+            attributes: [
+              "studentDeactiveRequestId",
+              "reviewStarted",
+              "invoicesReconciled",
+              "futureBillingReviewed",
+              "finalDemandCollected",
+              "paymentReference",
+              "settlementOutcome",
+            ],
+          }),
+        ])
+      : [[], [], []];
+
+  const countRows = financeApprovalRows.map((row) => ({ status: row.status, count: 1 }));
+  const counts = {};
+  for (const key of STUDENT_DEACTIVE_APPROVAL_STATUSES) {
+    counts[key] = 0;
+  }
+  for (const row of countRows) {
+    if (row.status && row.status in counts) {
+      counts[row.status] += 1;
+    }
+  }
+
+  return {
+    filterState,
+    financeApprovalRows,
+    libraryReadinessRows,
+    penaltyRows,
+    financeSettlementRows,
+    counts,
+  };
+}
+
+/**
+ * Fetches department-scoped deactivation requests for LIBRARIAN or ACCOUNTANT.
+ */
+export async function findDepartmentScopedRequests(
+  department,
+  filters = {},
+  pagination = { page: 1, limit: 20 },
+  options = {}
+) {
+  const page = Math.max(1, Number(pagination.page) || 1);
+  const limit = Math.max(1, Number(pagination.limit) || 20);
+  const offset = (page - 1) * limit;
+
+  const filterState =
+    options.filterState || (await buildDepartmentRequestFilterState(department, filters, options));
+  const { requestWhere, baseApprovalWhere, targetApprovalStatus } = filterState;
+
+  if (Array.isArray(filters.approvalIds) && filters.approvalIds.length === 0) {
+    return {
+      rows: [],
+      libraryReadinessRows: [],
+      penaltyRows: [],
+      financeSettlementRows: [],
+      total: 0,
+      page,
+      limit,
+      counts:
+        options.precomputedCounts ||
+        buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, [], "status"),
+    };
+  }
+
+  const approvalWhere = { ...baseApprovalWhere };
   if (targetApprovalStatus) {
     approvalWhere.status = targetApprovalStatus;
+  }
+  if (Array.isArray(filters.approvalIds) && filters.approvalIds.length > 0) {
+    approvalWhere.id = { [Op.in]: filters.approvalIds.map((id) => Number(id)) };
   }
 
   const [result, rawCounts] = await Promise.all([
@@ -743,40 +850,42 @@ export async function findDepartmentScopedRequests(
       offset,
       transaction: options.transaction,
     }),
-    scoped(model.studentDeactiveRequestApprovalModel).findAll({
-      where: baseApprovalWhere,
-      attributes: [
-        "status",
-        [fn("COUNT", col("student_deactive_request_approvals.id")), "count"],
-      ],
-      include: [
-        {
-          model: model.studentDeactiveRequestModel,
-          as: "deactiveRequest",
-          attributes: [],
-          where: { ...buildScope(model.studentDeactiveRequestModel), ...requestWhere },
-          required: true,
-        },
-      ],
-      group: ["student_deactive_request_approvals.status"],
-      raw: true,
-      transaction: options.transaction,
-    }),
+    options.precomputedCounts
+      ? Promise.resolve(null)
+      : scoped(model.studentDeactiveRequestApprovalModel).findAll({
+          where: baseApprovalWhere,
+          attributes: [
+            "status",
+            [fn("COUNT", col("student_deactive_request_approvals.id")), "count"],
+          ],
+          include: [
+            {
+              model: model.studentDeactiveRequestModel,
+              as: "deactiveRequest",
+              attributes: [],
+              where: { ...buildScope(model.studentDeactiveRequestModel), ...requestWhere },
+              required: true,
+            },
+          ],
+          group: ["student_deactive_request_approvals.status"],
+          raw: true,
+          transaction: options.transaction,
+        }),
   ]);
 
   const requestIds = result.rows.map((r) => r.studentDeactiveRequestId);
-  const [libraryReadinessRows, penaltyRows, financeSettlementRows] =
-    requestIds.length > 0
-      ? await Promise.all([
-          department === "FINANCE"
-            ? findLibraryReadinessForRequests(requestIds, options)
-            : Promise.resolve([]),
-          findPenaltiesByRequestIds(requestIds, options),
-          department === "FINANCE"
-            ? findFinanceSettlementsByRequestIds(requestIds, options)
-            : Promise.resolve([]),
-        ])
-      : [[], [], []];
+  const shouldLoadSecondary = requestIds.length > 0 && !options.skipSecondaryLookups;
+  const [libraryReadinessRows, penaltyRows, financeSettlementRows] = shouldLoadSecondary
+    ? await Promise.all([
+        department === "FINANCE"
+          ? findLibraryReadinessForRequests(requestIds, options)
+          : Promise.resolve([]),
+        findPenaltiesByRequestIds(requestIds, options),
+        department === "FINANCE"
+          ? findFinanceSettlementsByRequestIds(requestIds, options)
+          : Promise.resolve([]),
+      ])
+    : [[], [], []];
 
   return {
     rows: result.rows,
@@ -786,7 +895,9 @@ export async function findDepartmentScopedRequests(
     total: result.count,
     page,
     limit,
-    counts: buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, rawCounts, "status"),
+    counts:
+      options.precomputedCounts ||
+      buildStatusCountMap(STUDENT_DEACTIVE_APPROVAL_STATUSES, rawCounts, "status"),
   };
 }
 
@@ -1128,7 +1239,7 @@ export async function findPenaltiesByRequestIds(requestIds = [], options = {}) {
 
   return scoped(model.studentPenaltyModel).findAll({
     where: { studentDeactiveRequestId: { [Op.in]: requestIds.map((id) => Number(id)) } },
-    attributes: PENALTY_ATTRIBUTES,
+    attributes: options.attributes || PENALTY_ATTRIBUTES,
     order: [["id", "ASC"]],
     transaction: options.transaction,
   });
@@ -1291,7 +1402,7 @@ export async function findFinanceSettlementsByRequestIds(requestIds = [], option
 
   return scoped(model.studentDeactiveFinanceSettlementModel).findAll({
     where: { studentDeactiveRequestId: { [Op.in]: requestIds.map((id) => Number(id)) } },
-    attributes: SETTLEMENT_ATTRIBUTES,
+    attributes: options.attributes || SETTLEMENT_ATTRIBUTES,
     transaction: options.transaction,
   });
 }

@@ -1,5 +1,6 @@
 import { jest } from "@jest/globals";
 import express from "express";
+import fileUpload from "express-fileupload";
 import request from "supertest";
 
 const requestsStore = [];
@@ -297,6 +298,9 @@ jest.unstable_mockModule("../utility/awsServices.js", () => ({
     Location: `https://s3.example.test/${file.name}`,
     Key: `uploads/${file.name}`,
   })),
+  getSignedFileUrl: jest.fn((key, fallback) =>
+    key ? `https://signed.example.test/${key}` : fallback
+  ),
 }));
 
 const mockStudentDeactiveRequestModel = {
@@ -966,6 +970,7 @@ const { default: studentDeactiveRequestRoute } = await import(
 );
 
 const app = express();
+app.use(fileUpload());
 app.use(express.json());
 app.use("/student-deactive-requests", studentDeactiveRequestRoute);
 
@@ -1844,6 +1849,234 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
         absentCount: 1,
         holidayCount: 1,
       },
+    });
+  });
+
+  test("POST /student-deactive-requests & library penalty support multipart/form-data file uploads", async () => {
+    const createRes = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .field("studentId", "42")
+      .field("actionType", "ACADEMIC_BREAK")
+      .field("toStatus", "On Academic Break")
+      .field("reason", "Medical grounds")
+      .field("requestDate", "2026-12-15")
+      .field("effectiveDate", "2026-12-15")
+      .field("referenceDateType", "EXPECTED_RETURN_DATE")
+      .field("referenceDate", "2026-12-30")
+      .field("impactAcknowledged", "true")
+      .field("additionalDetails", JSON.stringify({ affectedSemester: "Sem 4" }))
+      .attach("supportingDocuments", Buffer.from("%PDF-1.4 test"), {
+        filename: "medical-note.pdf",
+        contentType: "application/pdf",
+      });
+
+    expect(createRes.statusCode).toBe(201);
+    expect(createRes.body.data.supportingDocuments).toEqual([
+      {
+        fileName: "medical-note.pdf",
+        fileUrl: "https://signed.example.test/uploads/medical-note.pdf",
+        s3Key: "uploads/medical-note.pdf",
+      },
+    ]);
+
+    const penaltyRes = await request(app)
+      .post(`/student-deactive-requests/${createRes.body.data.id}/library/penalties`)
+      .set("x-test-role", "LIBRARIAN")
+      .field("penaltyType", "Other")
+      .field("amount", "250")
+      .field("reason", "Library card replacement")
+      .attach("supportingEvidence", Buffer.from("evidence"), {
+        filename: "damage-photo.png",
+        contentType: "image/png",
+      });
+
+    expect(penaltyRes.statusCode).toBe(201);
+    expect(penaltyRes.body.data.penalties[0].supportingEvidence).toEqual([
+      {
+        fileName: "damage-photo.png",
+        fileUrl: "https://signed.example.test/uploads/damage-photo.png",
+        s3Key: "uploads/damage-photo.png",
+      },
+    ]);
+  });
+
+  test("GET /student-deactive-requests computes Accountant financeKpis across all pages and paginates financeSubStatus beyond limit 20", async () => {
+    for (let i = 1; i <= 25; i += 1) {
+      const studentId = 100 + i;
+      STUDENTS_DATA[studentId] = {
+        ...STUDENTS_DATA[42],
+        studentId,
+        firstName: `Student${i}`,
+        lastName: "Test",
+        scholarNumber: `STU-2026-${1000 + i}`,
+        enrollNumber: `ENR-${1000 + i}`,
+        admissionNumber: `ADM-${1000 + i}`,
+      };
+
+      const reqId = nextRequestId++;
+      requestsStore.push({
+        id: reqId,
+        universityId: 4,
+        instituteId: 10,
+        campusId: 2,
+        studentId,
+        actionType: "WITHDRAW",
+        fromStatus: "active",
+        toStatus: "Withdrawn",
+        reason: `Reason ${i}`,
+        requestDate: "2026-12-10",
+        effectiveDate: "2026-12-15",
+        overallStatus: "PENDING",
+        impactAcknowledged: true,
+        requestedBy: 1,
+        createdAt: new Date("2026-12-10T09:00:00Z"),
+        updatedAt: new Date("2026-12-10T09:00:00Z"),
+      });
+
+      const isNocIssued = i >= 24;
+      const isReadyForSettlement = i === 23;
+      const isAwaitingDepartments = i === 22;
+      const libStatus = isReadyForSettlement || isNocIssued ? "APPROVED" : "PENDING";
+      const finStatus = isNocIssued ? "APPROVED" : "PENDING";
+
+      approvalsStore.push({
+        id: nextApprovalId++,
+        studentDeactiveRequestId: reqId,
+        universityId: 4,
+        instituteId: 10,
+        campusId: 2,
+        studentId,
+        department: "LIBRARY",
+        status: libStatus,
+        pendingCount: 0,
+        dueAmount: 0,
+        refundableAmount: 0,
+        nocNumber: libStatus === "APPROVED" ? `NOC-LIB-${String(reqId).padStart(6, "0")}` : null,
+        nocIssuedAt: libStatus === "APPROVED" ? new Date("2026-12-11T10:00:00Z") : null,
+        createdAt: new Date("2026-12-10T09:00:00Z"),
+        updatedAt: new Date("2026-12-10T09:00:00Z"),
+      });
+
+      const finApprovalId = nextApprovalId++;
+      approvalsStore.push({
+        id: finApprovalId,
+        studentDeactiveRequestId: reqId,
+        universityId: 4,
+        instituteId: 10,
+        campusId: 2,
+        studentId,
+        department: "FINANCE",
+        status: finStatus,
+        pendingCount: 0,
+        dueAmount: 0,
+        refundableAmount: 0,
+        nocNumber: finStatus === "APPROVED" ? `NOC-FIN-${String(reqId).padStart(6, "0")}` : null,
+        nocIssuedAt: finStatus === "APPROVED" ? new Date("2026-12-12T10:00:00Z") : null,
+        createdAt: new Date("2026-12-10T09:00:00Z"),
+        updatedAt: new Date("2026-12-10T09:00:00Z"),
+      });
+
+      settlementsStore.push({
+        id: nextSettlementId++,
+        studentDeactiveRequestId: reqId,
+        approvalId: finApprovalId,
+        universityId: 4,
+        instituteId: 10,
+        campusId: 2,
+        studentId,
+        workflowStage: 0,
+        maxStage: 0,
+        reviewStarted: isAwaitingDepartments || isReadyForSettlement || isNocIssued,
+        invoicesReconciled: isReadyForSettlement || isNocIssued,
+        releaseDeposit: true,
+        futureBillingReviewed: isReadyForSettlement || isNocIssued,
+        finalDemandCollected: false,
+        settlementOutcome: "NIL",
+        netAmount: 0,
+        executionStatus: isNocIssued ? "NIL_SETTLEMENT" : "PROVISIONAL",
+        paymentReference: null,
+        createdAt: new Date("2026-12-10T10:00:00Z"),
+        updatedAt: new Date("2026-12-10T10:00:00Z"),
+      });
+    }
+
+    const expectedKpis = {
+      pendingReview: 21,
+      awaitingDepartments: 1,
+      readyForSettlement: 1,
+      nocIssued: 2,
+    };
+
+    // Unfiltered page 1 should still compute KPIs across all 25 rows
+    const page1Res = await request(app)
+      .get("/student-deactive-requests?page=1&limit=20")
+      .set("x-test-role", "ACCOUNTANT")
+      .expect(200);
+    expect(page1Res.body.data.requests).toHaveLength(20);
+    expect(page1Res.body.paginationData).toEqual({
+      total: 25,
+      page: 1,
+      limit: 20,
+      totalPages: 2,
+    });
+    expect(page1Res.body.data.financeKpis).toEqual(expectedKpis);
+
+    // Filtering by NOC Issued finds rows 24-25 past page 1 and preserves full KPIs
+    const nocRes = await request(app)
+      .get("/student-deactive-requests?financeSubStatus=NOC%20Issued&page=1&limit=20")
+      .set("x-test-role", "ACCOUNTANT")
+      .expect(200);
+    expect(nocRes.body.data.requests).toHaveLength(2);
+    expect(nocRes.body.data.requests.every((r) => r.financeSubStatus === "NOC Issued")).toBe(true);
+    expect(nocRes.body.paginationData).toEqual({
+      total: 2,
+      page: 1,
+      limit: 20,
+      totalPages: 1,
+    });
+    expect(nocRes.body.data.financeKpis).toEqual(expectedKpis);
+
+    // Filtering by Pending Review paginates accurately onto page 2
+    const pendingPage2Res = await request(app)
+      .get("/student-deactive-requests?financeSubStatus=Pending%20Review&page=2&limit=20")
+      .set("x-test-role", "ACCOUNTANT")
+      .expect(200);
+    expect(pendingPage2Res.body.data.requests).toHaveLength(1);
+    expect(pendingPage2Res.body.data.requests[0].financeSubStatus).toBe("Pending Review");
+    expect(pendingPage2Res.body.paginationData).toEqual({
+      total: 21,
+      page: 2,
+      limit: 20,
+      totalPages: 2,
+    });
+    expect(pendingPage2Res.body.data.financeKpis).toEqual(expectedKpis);
+
+    // Non-matching sub-status returns empty list without zeroing KPIs
+    const emptySubRes = await request(app)
+      .get("/student-deactive-requests?financeSubStatus=On%20Hold&page=1&limit=20")
+      .set("x-test-role", "ACCOUNTANT")
+      .expect(200);
+    expect(emptySubRes.body.data.requests).toEqual([]);
+    expect(emptySubRes.body.paginationData).toEqual({
+      total: 0,
+      page: 1,
+      limit: 20,
+      totalPages: 0,
+    });
+    expect(emptySubRes.body.data.financeKpis).toEqual(expectedKpis);
+
+    // Librarian KPI total remains unfiltered total when filtering by approvalStatus=PENDING
+    const libFilteredRes = await request(app)
+      .get("/student-deactive-requests?approvalStatus=PENDING&page=1&limit=20")
+      .set("x-test-role", "LIBRARIAN")
+      .expect(200);
+    expect(libFilteredRes.body.paginationData.total).toBe(22);
+    expect(libFilteredRes.body.data.libraryKpis).toEqual({
+      pending: 22,
+      onHold: 0,
+      nocIssued: 3,
+      total: 25,
     });
   });
 });

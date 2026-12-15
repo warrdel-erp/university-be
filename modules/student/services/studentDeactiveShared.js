@@ -1,5 +1,5 @@
 import * as repo from "../repository/studentDeactiveRequestRepository.js";
-import { uploadFile } from "../../../utility/awsServices.js";
+import * as awsServices from "../../../utility/awsServices.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
 import {
   decimalAdd,
@@ -262,16 +262,35 @@ export async function resolveSupportingDocuments(existingDocs = [], files = null
   }
 
   for (const file of fileList) {
-    if (!file || !file.data) continue;
-    const uploaded = await uploadFile(file);
+    const fileData = file?.data ?? file?.buffer;
+    if (!file || !fileData) continue;
+    const uploaded = await awsServices.uploadFile(file);
     docs.push({
-      fileName: file.name,
+      fileName: file.name || file.originalname || "document",
       fileUrl: uploaded.Location,
       s3Key: uploaded.Key || null,
     });
   }
 
   return docs.length > 0 ? docs : null;
+}
+
+/**
+ * Generates fresh signed download URLs for stored S3 document entries when an `s3Key` exists.
+ */
+export function signSupportingDocumentList(docs) {
+  if (!Array.isArray(docs)) return docs ?? null;
+  if (typeof awsServices.getSignedFileUrl !== "function") return docs;
+
+  return docs.map((doc) => {
+    if (!doc || typeof doc !== "object" || !doc.s3Key) {
+      return doc;
+    }
+    return {
+      ...doc,
+      fileUrl: awsServices.getSignedFileUrl(doc.s3Key, doc.fileUrl ?? null),
+    };
+  });
 }
 
 export function formatStudentSummary(student) {
@@ -318,7 +337,7 @@ export function formatPenaltyRow(row) {
     approvedAmount:
       plain.approvedAmount != null ? toMoneyNumber(plain.approvedAmount) : null,
     reason: plain.reason,
-    supportingEvidence: plain.supportingEvidence ?? null,
+    supportingEvidence: signSupportingDocumentList(plain.supportingEvidence ?? null),
     status: plain.status,
     proposedBy: plain.proposedBy,
     proposer: plain.proposer ? toPlain(plain.proposer) : null,
