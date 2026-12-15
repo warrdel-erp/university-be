@@ -363,7 +363,7 @@ export async function findStudentIncomingPayments(studentId, options = {}) {
       "transactionId",
       "receivedBy",
       "remark",
-      "createdAt",
+      "created_at",
     ],
     include,
     order: [["paymentDate", "DESC"], ["studentFeePaymentId", "DESC"]],
