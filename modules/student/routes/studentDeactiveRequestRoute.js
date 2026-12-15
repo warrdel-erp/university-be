@@ -7,7 +7,10 @@ import { validate } from "../../../utility/validation.js";
 import {
   createStudentDeactiveRequest,
   getStudentDeactiveRequests,
+  getStudentDeactiveRequestReview,
   updateStudentDeactiveApproval,
+  decideStudentDeactivePenalty,
+  finalizeStudentDeactiveRequest,
 } from "../controllers/studentDeactiveRequestController.js";
 import {
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
@@ -186,10 +189,55 @@ const updateApprovalBodySchema = z
     path: ["remarks"],
   });
 
+const reviewSingleQuerySchema = z.object({
+  id: positiveIntSchema,
+});
+
+const penaltyDecisionBodySchema = z.object({
+  department: z.preprocess(
+    emptyToUndefined,
+    z.enum(STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS).optional().default("LIBRARY")
+  ),
+  decision: z.enum(["APPROVED", "REJECTED"]),
+  remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+});
+
+const finalDecisionBodySchema = z
+  .object({
+    decision: z.enum(["APPROVED", "REJECTED"]),
+    remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  })
+  .refine((data) => !(data.decision === "REJECTED" && !data.remarks), {
+    message: "remarks is required when rejecting a deactivation request",
+    path: ["remarks"],
+  });
+
+const readReviewPermissions = [
+  PERMISSIONS.STATUS_CHANGE_REQUESTS.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_SIDEBAR.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_VIEW.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_CREATE.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_APPROVAL.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_PENALTY_DECISION.value,
+  PERMISSIONS.STATUS_CHANGE_REQUESTS_FINAL_DECISION.value,
+  PERMISSIONS.STUDENT_LIST_EDIT.value,
+  PERMISSIONS.ADD_STUDENT.value,
+  PERMISSIONS.BOOK_ISSUE.value,
+  PERMISSIONS.RETURN_BOOK.value,
+  PERMISSIONS.LIBRARY_CREATION.value,
+  PERMISSIONS.CATALOGUE.value,
+  PERMISSIONS.FEES_INVOICE.value,
+  PERMISSIONS.STUDENT_FEE_PAYMENTS.value,
+  PERMISSIONS.FEES_PLAN.value,
+  PERMISSIONS.FEES_TYPE.value,
+  PERMISSIONS.STUDENT_LIST.value,
+];
+
 router.post(
   "/",
   userAuth,
   checkAccessAny([
+    PERMISSIONS.STATUS_CHANGE_REQUESTS_CREATE.value,
     PERMISSIONS.STUDENT_LIST_EDIT.value,
     PERMISSIONS.ADD_STUDENT.value,
   ]),
@@ -200,26 +248,32 @@ router.post(
 router.get(
   "/",
   userAuth,
-  checkAccessAny([
-    PERMISSIONS.STUDENT_LIST_EDIT.value,
-    PERMISSIONS.BOOK_ISSUE.value,
-    PERMISSIONS.RETURN_BOOK.value,
-    PERMISSIONS.LIBRARY_CREATION.value,
-    PERMISSIONS.CATALOGUE.value,
-    PERMISSIONS.FEES_INVOICE.value,
-    PERMISSIONS.STUDENT_FEE_PAYMENTS.value,
-    PERMISSIONS.FEES_PLAN.value,
-    PERMISSIONS.FEES_TYPE.value,
-    PERMISSIONS.STUDENT_LIST.value,
-  ]),
+  checkAccessAny(readReviewPermissions),
   validate({ query: listStudentDeactiveRequestsQuerySchema }),
   getStudentDeactiveRequests
+);
+
+router.get(
+  "/single",
+  userAuth,
+  checkAccessAny(readReviewPermissions),
+  validate({ query: reviewSingleQuerySchema }),
+  getStudentDeactiveRequestReview
+);
+
+router.get(
+  "/:id",
+  userAuth,
+  checkAccessAny(readReviewPermissions),
+  validate({ params: approvalActionParamsSchema }),
+  getStudentDeactiveRequestReview
 );
 
 router.patch(
   "/:id/approval",
   userAuth,
   checkAccessAny([
+    PERMISSIONS.STATUS_CHANGE_REQUESTS_APPROVAL.value,
     PERMISSIONS.STUDENT_LIST_EDIT.value,
     PERMISSIONS.ADD_STUDENT.value,
     PERMISSIONS.BOOK_ISSUE.value,
@@ -236,6 +290,36 @@ router.patch(
     body: updateApprovalBodySchema,
   }),
   updateStudentDeactiveApproval
+);
+
+router.patch(
+  "/:id/penalty-decision",
+  userAuth,
+  checkAccessAny([
+    PERMISSIONS.STATUS_CHANGE_REQUESTS_PENALTY_DECISION.value,
+    PERMISSIONS.STUDENT_LIST_EDIT.value,
+    PERMISSIONS.ADD_STUDENT.value,
+  ]),
+  validate({
+    params: approvalActionParamsSchema,
+    body: penaltyDecisionBodySchema,
+  }),
+  decideStudentDeactivePenalty
+);
+
+router.patch(
+  "/:id/final-decision",
+  userAuth,
+  checkAccessAny([
+    PERMISSIONS.STATUS_CHANGE_REQUESTS_FINAL_DECISION.value,
+    PERMISSIONS.STUDENT_LIST_EDIT.value,
+    PERMISSIONS.ADD_STUDENT.value,
+  ]),
+  validate({
+    params: approvalActionParamsSchema,
+    body: finalDecisionBodySchema,
+  }),
+  finalizeStudentDeactiveRequest
 );
 
 export default router;

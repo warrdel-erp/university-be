@@ -147,6 +147,14 @@ describe("Student bulk import status normalization", () => {
       expect(normalizeImportedStudentStatus("left_student", 1)).toBe("Left Student");
       expect(normalizeImportedStudentStatus("Long Absent", 1)).toBe("Long Absent");
       expect(normalizeImportedStudentStatus("non-attendant", 1)).toBe("Non Attendant");
+      expect(normalizeImportedStudentStatus("Admission Cancelled", 1)).toBe("Admission Cancelled");
+      expect(normalizeImportedStudentStatus("withdrawn", 1)).toBe("Withdrawn");
+      expect(normalizeImportedStudentStatus("Discontinued", 1)).toBe("Discontinued");
+      expect(normalizeImportedStudentStatus("transferred_out", 1)).toBe("Transferred Out");
+      expect(normalizeImportedStudentStatus("on academic break", 1)).toBe("On Academic Break");
+      expect(normalizeImportedStudentStatus("suspended", 1)).toBe("Suspended");
+      expect(normalizeImportedStudentStatus("Terminated", 1)).toBe("Terminated");
+      expect(normalizeImportedStudentStatus("deceased", 1)).toBe("Deceased");
     });
 
     it("supports 1-based numeric status codes matching studentRoute", () => {
@@ -156,8 +164,8 @@ describe("Student bulk import status normalization", () => {
     });
 
     it("throws a 400 error with row number for unknown status values", () => {
-      expect(() => normalizeImportedStudentStatus("suspended", 3)).toThrow(
-        /Row 3: Invalid studentStatus "suspended"/,
+      expect(() => normalizeImportedStudentStatus("unknown_status", 3)).toThrow(
+        /Row 3: Invalid studentStatus "unknown_status"/,
       );
       try {
         normalizeImportedStudentStatus("0", 4);

@@ -45,14 +45,12 @@ function isStudentActiveAtDate(student, cutoffDate) {
   const enrolledAt = formatQueryDate(student.admisssionDate || student.enrollDate || student.createdAt);
   if (!enrolledAt || enrolledAt > cutoffDate) return false;
 
-  if (WITHDRAWN_STUDENT_STATUSES.includes(student.studentStatus) || student.studentStatus === "deactive") {
-    const exitDate = student.cancelDate ? formatQueryDate(student.cancelDate) : formatQueryDate(student.updatedAt);
-    if (exitDate && exitDate <= cutoffDate) return false;
-  }
-
   if (student.studentStatus === "graduated") {
     const gradDate = formatQueryDate(student.updatedAt);
     if (gradDate && gradDate <= cutoffDate) return false;
+  } else if (INACTIVE_STUDENT_STATUSES.includes(student.studentStatus)) {
+    const exitDate = student.cancelDate ? formatQueryDate(student.cancelDate) : formatQueryDate(student.updatedAt);
+    if (exitDate && exitDate <= cutoffDate) return false;
   }
 
   return true;
@@ -158,10 +156,7 @@ export async function getStudentStrengthAndAdmissions({
     const enrollmentDate = student.admisssionDate || student.enrollDate || student.createdAt;
     const studentAyId = student["studentSession.academicYearId"];
 
-    const isActiveNow =
-      !WITHDRAWN_STUDENT_STATUSES.includes(student.studentStatus) &&
-      student.studentStatus !== "deactive" &&
-      student.studentStatus !== "graduated";
+    const isActiveNow = !INACTIVE_STUDENT_STATUSES.includes(student.studentStatus);
 
     if (isActiveNow && (!selectedWindow || isStudentActiveAtDate(student, selectedWindow.endDate))) {
       const entry = currentCourseStats.get(courseId);

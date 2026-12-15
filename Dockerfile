@@ -1,6 +1,6 @@
 FROM node:22-alpine
 
-# Install system dependencies required for building and running the canvas package
+# Install system dependencies required for canvas and PDF splitting (poppler-utils, qpdf)
 RUN apk add --no-cache \
     build-base \
     g++ \
@@ -15,7 +15,9 @@ RUN apk add --no-cache \
     fontconfig-dev \
     python3 \
     make \
-    pkgconfig
+    pkgconfig \
+    poppler-utils \
+    qpdf
 
 # Set the working directory
 WORKDIR /app

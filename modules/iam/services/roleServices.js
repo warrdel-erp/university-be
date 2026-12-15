@@ -19,11 +19,34 @@ function assertValidScope(scope) {
   }
 }
 
-// Permissions the role may not hold because they don't fit the role's scope
-function findDisallowedPermissions(permissionKeys, scope) {
-  return permissionKeys.filter(
-    (key) => !PERMISSIONS[key] || !isPermissionAllowedForScope(key, scope),
-  );
+// Permissions the role may not hold because they don't exist or don't fit the role's scope
+function partitionInvalidPermissions(permissionKeys, scope) {
+  const unknown = [];
+  const disallowedByScope = [];
+
+  for (const key of permissionKeys) {
+    if (!PERMISSIONS[key]) {
+      unknown.push(key);
+    } else if (!isPermissionAllowedForScope(key, scope)) {
+      disallowedByScope.push(key);
+    }
+  }
+
+  return { unknown, disallowedByScope };
+}
+
+function assertPermissionsValidForScope(permissionKeys, scope, scopeErrorPrefix) {
+  const { unknown, disallowedByScope } = partitionInvalidPermissions(permissionKeys, scope);
+  if (unknown.length > 0) {
+    const error = new Error(`Unknown permission key(s): ${unknown.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
+  if (disallowedByScope.length > 0) {
+    const error = new Error(`${scopeErrorPrefix}: ${disallowedByScope.join(", ")}`);
+    error.statusCode = 400;
+    throw error;
+  }
 }
 
 export async function addRole(RoleData) {
@@ -101,15 +124,11 @@ export async function updateRole(roleId, RoleData) {
 
       // Narrowing a role's scope must not leave it holding permissions that no longer fit
       const existing = await model.rolePermissionsModel.findAll({ where: { roleId }, transaction });
-      const disallowed = findDisallowedPermissions(
+      assertPermissionsValidForScope(
         existing.map((rp) => rp.permission),
         RoleData.scope,
+        `Role has permissions not allowed at ${RoleData.scope} scope`,
       );
-      if (disallowed.length > 0) {
-        throw new Error(
-          `Role has permissions not allowed at ${RoleData.scope} scope: ${disallowed.join(", ")}`,
-        );
-      }
     }
     return RoleCreationService.updateRole(roleId, RoleData, { transaction });
   });
@@ -197,12 +216,11 @@ export async function assignRolePermissions(roleId, permissions, transaction = n
       ...new Set(permissions.map((p) => (typeof p === "string" ? p : p?.permission)).filter(Boolean)),
     ];
 
-    const disallowed = findDisallowedPermissions(keys, roleRecord.scope);
-    if (disallowed.length > 0) {
-      throw new Error(
-        `Permissions not allowed for a ${roleRecord.scope} role: ${disallowed.join(", ")}`,
-      );
-    }
+    assertPermissionsValidForScope(
+      keys,
+      roleRecord.scope,
+      `Permissions not allowed for a ${roleRecord.scope} role`,
+    );
 
     await model.rolePermissionsModel.destroy({
       where: { role_id: roleId },

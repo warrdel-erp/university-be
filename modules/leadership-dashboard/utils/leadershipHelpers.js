@@ -7,12 +7,22 @@ export const WITHDRAWN_STUDENT_STATUSES = [
   "Cancel Student",
   "Left Student",
   "transferred",
+  "Admission Cancelled",
+  "Withdrawn",
+  "Discontinued",
+  "Transferred Out",
+  "Terminated",
 ];
 
 export const INACTIVE_STUDENT_STATUSES = [
   ...WITHDRAWN_STUDENT_STATUSES,
+  "Long Absent",
+  "Non Attendant",
   "deactive",
   "graduated",
+  "On Academic Break",
+  "Suspended",
+  "Deceased",
 ];
 
 const MONTH_LABELS = [

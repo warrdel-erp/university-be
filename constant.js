@@ -149,7 +149,7 @@ export const state = ["RAJASTHAN", "HARYANA", "Punjab"];
 
 export const city = ["JAIPUR", "KOTA", "KOTPUTLI", "REWARI", "GURUGRAM"];
 
-/** Matches students.student_status ENUM (see extend-student-status-enum migration) */
+/** Matches students.student_status ENUM (see extend-student-status-enum migrations) */
 export const STUDENT_STATUS_OPTIONS = [
   { label: "Cancel Student", value: "Cancel Student" },
   { label: "Left Student", value: "Left Student" },
@@ -159,6 +159,14 @@ export const STUDENT_STATUS_OPTIONS = [
   { label: "Deactive", value: "deactive" },
   { label: "Transferred", value: "transferred" },
   { label: "Graduated", value: "graduated" },
+  { label: "Admission Cancelled", value: "Admission Cancelled" },
+  { label: "Withdrawn", value: "Withdrawn" },
+  { label: "Discontinued", value: "Discontinued" },
+  { label: "Transferred Out", value: "Transferred Out" },
+  { label: "On Academic Break", value: "On Academic Break" },
+  { label: "Suspended", value: "Suspended" },
+  { label: "Terminated", value: "Terminated" },
+  { label: "Deceased", value: "Deceased" },
 ];
 
 export const STUDENT_STATUS_VALUES = STUDENT_STATUS_OPTIONS.map((o) => o.value);
@@ -172,6 +180,14 @@ export const STUDENT_CANCELLATION_STATUSES = [
   "deactive",
   "transferred",
   "graduated",
+  "Admission Cancelled",
+  "Withdrawn",
+  "Discontinued",
+  "Transferred Out",
+  "On Academic Break",
+  "Suspended",
+  "Terminated",
+  "Deceased",
 ];
 
 export const studentStatus = STUDENT_STATUS_VALUES;

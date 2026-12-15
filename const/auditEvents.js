@@ -650,6 +650,8 @@ export const AUDIT_EVENTS = Object.freeze({
     // ─── Student Deactive Requests ──────────────────────────────────────────
     STUDENT_DEACTIVE_REQUEST_CREATE              : "Student Deactive Request Create",
     STUDENT_DEACTIVE_APPROVAL_UPDATE             : "Student Deactive Approval Update",
+    STUDENT_DEACTIVE_PENALTY_DECISION            : "Student Deactive Penalty Decision",
+    STUDENT_DEACTIVE_FINAL_DECISION              : "Student Deactive Final Decision",
 });
 
 export const AUDIT_LOG_ACTIONS = Object.freeze([
