@@ -17,7 +17,7 @@ import {
   getTeacherSubjectsFromSchedule,
 } from "../controllers/employeeController.js";
 import userAuth from "../../../middleware/authUser.js";
-import { checkAccess } from "../../../middleware/checkAccess.js";
+import { checkAccess, checkAccessAny } from "../../../middleware/checkAccess.js";
 import { PERMISSIONS } from "../../../const/permissions.js";
 import {
   getTodayClassSchedule,
@@ -380,7 +380,10 @@ router.post(
 router.get(
   "/",
   userAuth,
-  checkAccess(PERMISSIONS.STAFF_DIRECTORY.value, null),
+  checkAccessAny([
+    PERMISSIONS.STAFF_DIRECTORY.value,
+    PERMISSIONS.EXAM_CONTROL_CENTER.value,
+  ]),
   validate({ query: getAllEmployeeQuerySchema }),
   getAllEmployee,
 );

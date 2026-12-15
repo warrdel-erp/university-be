@@ -11,33 +11,21 @@ export const ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || BASE_SECRET;
 export const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || `${BASE_SECRET}_refresh_v1`;
 
 
+const UNIT_SECONDS = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 };
+
 export function parseDurationToSeconds(duration) {
   if (typeof duration === "number") return duration;
   const match = String(duration).trim().match(/^(\d+)\s*([smhdw])?$/i);
-  if (!match) return 900; // default 15 minutes
+  if (!match) return 900;
 
-  const value = parseInt(match[1], 10);
-  const unit = (match[2] || "s").toLowerCase();
-
-  switch (unit) {
-    case "s":
-      return value;
-    case "m":
-      return value * 60;
-    case "h":
-      return value * 60 * 60;
-    case "d":
-      return value * 24 * 60 * 60;
-    case "w":
-      return value * 7 * 24 * 60 * 60;
-    default:
-      return value;
-  }
+  return parseInt(match[1], 10) * (UNIT_SECONDS[(match[2] || "s").toLowerCase()] || 1);
 }
 
+const ACCESS_EXPIRES_IN_SECONDS = parseDurationToSeconds(ACCESS_TOKEN_TIME);
+const REFRESH_EXPIRES_IN_SECONDS = parseDurationToSeconds(REFRESH_TOKEN_TIME);
+
 export function getExpirationDate(duration) {
-  const seconds = parseDurationToSeconds(duration);
-  return new Date(Date.now() + seconds * 1000);
+  return new Date(Date.now() + parseDurationToSeconds(duration) * 1000);
 }
 
 
@@ -48,7 +36,7 @@ export function hashToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
 
- 
+
 export function generateAccessToken(user) {
   const payload = {
     userId: user.userId,
@@ -63,7 +51,7 @@ export function generateAccessToken(user) {
   };
 
   return jwt.sign(payload, ACCESS_SECRET, {
-    expiresIn: ACCESS_TOKEN_TIME,
+    expiresIn: ACCESS_EXPIRES_IN_SECONDS,
   });
 }
 
@@ -79,7 +67,7 @@ export function generateRefreshToken(userId, existingFamilyId = null) {
   };
 
   const token = jwt.sign(payload, REFRESH_SECRET, {
-    expiresIn: REFRESH_TOKEN_TIME,
+    expiresIn: REFRESH_EXPIRES_IN_SECONDS,
   });
 
   return { token, familyId };
@@ -89,7 +77,7 @@ export function verifyAccessToken(token) {
   return jwt.verify(token, ACCESS_SECRET);
 }
 
- 
+
 export function verifyRefreshToken(token) {
   return jwt.verify(token, REFRESH_SECRET);
 }
@@ -120,41 +108,35 @@ export function getClientInfo(req) {
   return { ipAddress, userAgent, deviceInfo };
 }
 
-export function setAuthCookies(res, { accessToken, refreshToken }) {
-  if(!accessToken||!refreshToken){
-    throw new Error("Access token and refresh token are required");
-  }
+function getCookieOptions() {
   const isProduction = process.env.NODE_ENV === "production";
-  const accessMaxAge = parseDurationToSeconds(ACCESS_TOKEN_TIME) * 1000;
-  const refreshMaxAge = parseDurationToSeconds(REFRESH_TOKEN_TIME) * 1000;
-
-  const baseCookieOptions = {
+  return {
     httpOnly: true,
     secure: isProduction,
     sameSite: isProduction ? "none" : "lax",
     path: "/",
   };
+}
 
-    res.cookie("accessToken", accessToken, {
-      ...baseCookieOptions,
-      maxAge: accessMaxAge,
-    });
-  
-    res.cookie("refreshToken", refreshToken, {
-      ...baseCookieOptions,
-      maxAge: refreshMaxAge,
-    });
+export function setAuthCookies(res, { accessToken, refreshToken }) {
+  if (!accessToken || !refreshToken) {
+    throw new Error("Access token and refresh token are required");
+  }
+  const baseOptions = getCookieOptions();
+
+  res.cookie("accessToken", accessToken, {
+    ...baseOptions,
+    maxAge: ACCESS_EXPIRES_IN_SECONDS * 1000,
+  });
+
+  res.cookie("refreshToken", refreshToken, {
+    ...baseOptions,
+    maxAge: REFRESH_EXPIRES_IN_SECONDS * 1000,
+  });
 }
 
 export function clearAuthCookies(res) {
-  const isProduction = process.env.NODE_ENV === "production";
-  const clearOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: isProduction ? "none" : "lax",
-    path: "/",
-  };
-
+  const clearOptions = getCookieOptions();
   res.clearCookie("accessToken", clearOptions);
   res.clearCookie("token", clearOptions);
   res.clearCookie("refreshToken", clearOptions);
