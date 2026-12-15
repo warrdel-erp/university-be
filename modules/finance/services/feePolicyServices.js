@@ -701,16 +701,23 @@ export async function removeStudentFeePolicyMapping(query = {}, authUser = {}) {
       throw httpError("Either studentId or feePolicyId must be provided to remove mapping", 400);
     }
 
-    let targetPolicyIds = [];
-    if (feePolicyId) {
-      targetPolicyIds = [Number(feePolicyId)];
-    } else if (studentId) {
-      const existingMappings = await feePolicyRepo.findFeePolicyStudents({
-        studentId: Number(studentId),
-        effect: effect ? String(effect) : undefined,
-      }, { transaction });
-      targetPolicyIds = [...new Set(existingMappings.map((m) => m.feePolicyId))];
+    const existingMappings = await feePolicyRepo.findFeePolicyStudents({
+      studentId: studentId ? Number(studentId) : undefined,
+      feePolicyId: feePolicyId ? Number(feePolicyId) : undefined,
+      effect: effect ? String(effect) : undefined,
+    }, { transaction });
+
+    const invoicedStudentIds = await feePolicyRepo.findInvoicedStudentIds(
+      existingMappings.map((m) => m.studentId),
+      { transaction }
+    );
+    if (invoicedStudentIds.size > 0) {
+      throw httpError("Cannot remove fee policy after an invoice has been issued", 400);
     }
+
+    const targetPolicyIds = feePolicyId
+      ? [Number(feePolicyId)]
+      : [...new Set(existingMappings.map((m) => m.feePolicyId))];
 
     const deletedCount = await feePolicyRepo.deleteFeePolicyStudents({
       studentId: studentId ? Number(studentId) : undefined,
@@ -729,10 +736,20 @@ export async function removeStudentFeePolicyMapping(query = {}, authUser = {}) {
 
 export async function getStudentFeePolicies(query = {}, authUser = {}) {
   const { studentId, feePolicyId, effect } = query;
-  return feePolicyRepo.findFeePolicyStudents({
+  const mappings = await feePolicyRepo.findFeePolicyStudents({
     studentId: studentId ? Number(studentId) : undefined,
     feePolicyId: feePolicyId ? Number(feePolicyId) : undefined,
     effect: effect ? String(effect) : undefined,
+  });
+  const invoicedStudentIds = await feePolicyRepo.findInvoicedStudentIds(
+    mappings.map((m) => m.studentId)
+  );
+  return mappings.map((m) => {
+    const plain = typeof m.toJSON === "function" ? m.toJSON() : { ...m };
+    return {
+      ...plain,
+      hasInvoice: invoicedStudentIds.has(Number(plain.studentId)),
+    };
   });
 }
 
