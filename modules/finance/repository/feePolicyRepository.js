@@ -691,3 +691,78 @@ export async function findFeePoliciesOptions({
   });
 }
 
+/**
+ * Fetches active, published refund policies (with components & slabs) mapped to a student or their batch/course.
+ */
+export async function findPublishedRefundPoliciesForStudent(student, options = {}) {
+  if (!student?.studentId) {
+    return { studentPolicies: [], batchPolicies: [] };
+  }
+
+  const batchConditions = [];
+  if (student.batchId) batchConditions.push({ batchId: Number(student.batchId) });
+  if (student.courseId) batchConditions.push({ courseId: Number(student.courseId), batchId: null });
+
+  const policyWhere = {
+    effect: "refund",
+    publishStatus: "published",
+    isActive: true,
+  };
+
+  const studentPoliciesPromise =
+    model.feePolicyStudentsModel && typeof model.feePolicyStudentsModel.findAll === "function"
+      ? scoped(model.feePolicyModel).findAll({
+          where: policyWhere,
+          include: [
+            ...feePolicyIncludes().filter((inc) => inc.as !== "policyStudents"),
+            {
+              model: model.feePolicyStudentsModel,
+              as: "policyStudents",
+              where: {
+                studentId: Number(student.studentId),
+                effect: "refund",
+              },
+              required: true,
+              attributes: ["feePolicyStudentId", "feePolicyId", "studentId", "effect"],
+            },
+          ],
+          order: [
+            ["feePolicyId", "DESC"],
+            [{ model: model.feePolicySlabsModel, as: "policySlabs" }, "orderIndex", "ASC"],
+          ],
+          transaction: options.transaction,
+        })
+      : Promise.resolve([]);
+
+  const batchPoliciesPromise =
+    batchConditions.length > 0 &&
+    model.feePolicyBatchesModel &&
+    typeof model.feePolicyBatchesModel.findAll === "function"
+      ? scoped(model.feePolicyModel).findAll({
+          where: policyWhere,
+          include: [
+            ...feePolicyIncludes().filter((inc) => inc.as !== "policyBatches"),
+            {
+              model: model.feePolicyBatchesModel,
+              as: "policyBatches",
+              where: { [Op.or]: batchConditions },
+              required: true,
+              attributes: ["feePolicyBatchId", "feePolicyId", "courseId", "batchId", "year", "term"],
+            },
+          ],
+          order: [
+            ["feePolicyId", "DESC"],
+            [{ model: model.feePolicySlabsModel, as: "policySlabs" }, "orderIndex", "ASC"],
+          ],
+          transaction: options.transaction,
+        })
+      : Promise.resolve([]);
+
+  const [studentPolicies, batchPolicies] = await Promise.all([
+    studentPoliciesPromise,
+    batchPoliciesPromise,
+  ]);
+
+  return { studentPolicies, batchPolicies };
+}
+

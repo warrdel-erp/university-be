@@ -290,3 +290,60 @@ export async function getLibraryMembersList(query) {
 export async function getLibraryReturnBookTransactions(query) {
   return repo.getLibraryReturnBookTransactions(query);
 }
+
+/**
+ * Centralized book return entry point reused by Library Clearance workflows.
+ * Updates issue item, creates return transaction, and marks inventory copy available/damaged/lost.
+ */
+export async function returnStudentIssuedBook(
+  {
+    studentId,
+    libraryBookIssueInventoryItemId,
+    inventoryId,
+    returnDate,
+    returnCondition = "GOOD",
+    returnRemarks = null,
+  },
+  transaction,
+) {
+  const activeItem = await repo.findActiveStudentIssueItem(
+    studentId,
+    { libraryBookIssueInventoryItemId, inventoryId },
+    transaction,
+  );
+
+  if (!activeItem) {
+    throw httpError("Active issued book record not found for student", 404);
+  }
+
+  const issueTx = activeItem.issueBookTransaction;
+  const resolvedReturnDate = returnDate || toDateOnlyString(new Date());
+  assertReturnDateOnOrAfterIssueDate(issueTx.issueDate, resolvedReturnDate);
+
+  const result = await repo.returnIssueItemsForTransaction(
+    issueTx.libraryIssueBookTransactionId,
+    [
+      {
+        libraryBookIssueInventoryItemId: activeItem.libraryBookIssueInventoryItemId,
+        inventoryId: activeItem.inventoryId,
+        returnDate: resolvedReturnDate,
+        returnCondition,
+        returnRemarks,
+      },
+    ],
+    transaction,
+  );
+
+  if (result.matchedCount !== 1) {
+    throw httpError("Failed to return the issued book item", 400);
+  }
+
+  return {
+    libraryBookIssueInventoryItemId: activeItem.libraryBookIssueInventoryItemId,
+    libraryIssueBookTransactionId: issueTx.libraryIssueBookTransactionId,
+    inventoryId: activeItem.inventoryId,
+    returnDate: resolvedReturnDate,
+    returnCondition,
+    returnRemarks,
+  };
+}

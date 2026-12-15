@@ -669,9 +669,51 @@ export const STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS = [
 export const STUDENT_DEACTIVE_APPROVAL_STATUSES = [
   "PENDING",
   "IN_PROGRESS",
+  "ON_HOLD",
   "BLOCKED",
   "APPROVED",
   "REJECTED",
+];
+
+export const LIBRARY_RETURN_CONDITIONS = [
+  "GOOD",
+  "DAMAGED",
+  "LOST",
+];
+
+export const STUDENT_PENALTY_TYPES = [
+  "Damaged book",
+  "Lost book",
+  "Overdue fine",
+  "Damage to library property",
+  "Other",
+];
+
+export const STUDENT_PENALTY_BOOK_REQUIRED_TYPES = [
+  "Damaged book",
+  "Lost book",
+  "Overdue fine",
+];
+
+export const STUDENT_PENALTY_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "WITHDRAWN",
+];
+
+export const FINANCE_SETTLEMENT_OUTCOMES = [
+  "RECOVERABLE",
+  "REFUNDABLE",
+  "NIL",
+];
+
+export const FINANCE_EXECUTION_STATUSES = [
+  "PROVISIONAL",
+  "NIL_SETTLEMENT",
+  "PAYMENT_RECEIVED",
+  "REFUND_PENDING",
+  "REFUND_PAID",
 ];
 
 

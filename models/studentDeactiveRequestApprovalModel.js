@@ -97,6 +97,17 @@ const studentDeactiveRequestApprovalModel = sequelize.define(
       allowNull: true,
       field: "reference_no",
     },
+    nocNumber: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+      unique: true,
+      field: "noc_number",
+    },
+    nocIssuedAt: {
+      type: DataTypes.DATE,
+      allowNull: true,
+      field: "noc_issued_at",
+    },
     actionBy: {
       type: DataTypes.INTEGER,
       allowNull: true,
