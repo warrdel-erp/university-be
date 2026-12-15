@@ -322,6 +322,24 @@ export async function countFeePolicyStudents(where = {}, options = {}) {
   });
 }
 
+export async function findInvoicedStudentIds(studentIds = [], options = {}) {
+  const ids = [...new Set(studentIds.map(Number).filter(Boolean))];
+  if (!ids.length) return new Set();
+
+  const rows = await model.studentFeeInvoiceModel.findAll({
+    where: {
+      studentId: ids,
+      status: "generated",
+    },
+    attributes: ["studentId"],
+    group: ["studentId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+
+  return new Set(rows.map((r) => Number(r.studentId)));
+}
+
 export async function updateFeePoliciesStatus(feePolicyIds, data, options = {}) {
   if (!feePolicyIds || !feePolicyIds.length) return [0];
   return scoped(model.feePolicyModel).update(data, {
