@@ -79,6 +79,8 @@ const APPROVAL_ATTRIBUTES = [
   "cycleSnapshotJson",
   "settlementDataJson",
   "referenceNo",
+  "nocNumber",
+  "nocIssuedAt",
   "actionBy",
   "actionAt",
   "remarks",
@@ -192,6 +194,41 @@ export async function findOpenRequestForStudent(studentId, options = {}) {
  * Queries currently issued library book inventory items for a student within tenant scope.
  */
 export async function findIssuedBooksForStudent(studentId, options = {}) {
+  const include = [
+    {
+      model: model.libraryBookModel,
+      as: "bookDetails",
+      attributes: ["libraryBookId", "title", "isbn"],
+      required: true,
+      include: [
+        {
+          model: model.libraryCreationModel,
+          as: "library",
+          attributes: ["libraryCreationId", "instituteId"],
+          where: buildScope(model.libraryCreationModel),
+          required: true,
+        },
+      ],
+    },
+  ];
+
+  if (
+    model.libraryBookIssueInventoryItemModel &&
+    typeof model.libraryBookIssueInventoryItemModel.findAll === "function"
+  ) {
+    include.push({
+      model: model.libraryBookIssueInventoryItemModel,
+      as: "issuedTransactionItems",
+      where: { libraryReturnBookTransactionId: null },
+      attributes: [
+        "libraryBookIssueInventoryItemId",
+        "libraryIssueBookTransactionId",
+        "inventoryId",
+      ],
+      required: false,
+    });
+  }
+
   return scoped(model.libraryBookInventoryModel).findAll({
     where: {
       studentId: Number(studentId),
@@ -205,24 +242,131 @@ export async function findIssuedBooksForStudent(studentId, options = {}) {
       "dueDate",
       "status",
     ],
+    include,
+    order: [["dueDate", "ASC"], ["inventoryId", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches centralized issue/return book rows for Library Clearance (active + snapshot-resolved items).
+ */
+export async function findLibraryBooksForClearance(
+  studentId,
+  snapshotItemIds = [],
+  snapshotInventoryIds = [],
+  options = {}
+) {
+  if (
+    !model.libraryBookIssueInventoryItemModel ||
+    typeof model.libraryBookIssueInventoryItemModel.findAll !== "function"
+  ) {
+    return [];
+  }
+
+  const orConditions = [{ libraryReturnBookTransactionId: null }];
+  if (snapshotItemIds.length > 0) {
+    orConditions.push({
+      libraryBookIssueInventoryItemId: {
+        [Op.in]: snapshotItemIds.map((id) => Number(id)),
+      },
+    });
+  } else if (snapshotInventoryIds.length > 0) {
+    orConditions.push({
+      inventoryId: {
+        [Op.in]: snapshotInventoryIds.map((id) => Number(id)),
+      },
+    });
+  }
+
+  return scoped(model.libraryBookIssueInventoryItemModel).findAll({
+    where: { [Op.or]: orConditions },
+    attributes: [
+      "libraryBookIssueInventoryItemId",
+      "libraryIssueBookTransactionId",
+      "inventoryId",
+      "libraryReturnBookTransactionId",
+      "returnCondition",
+      "returnRemarks",
+    ],
     include: [
       {
-        model: model.libraryBookModel,
-        as: "bookDetails",
-        attributes: ["libraryBookId", "title", "isbn"],
+        model: model.libraryIssueBookTransactionModel,
+        as: "issueBookTransaction",
+        where: {
+          ...buildScope(model.libraryIssueBookTransactionModel),
+          memberId: Number(studentId),
+          memberType: "STUDENT",
+        },
         required: true,
+        attributes: ["libraryIssueBookTransactionId", "issueDate", "dueDate"],
+      },
+      {
+        model: model.libraryReturnBookTransactionModel,
+        as: "returnBookTransaction",
+        required: false,
+        attributes: ["libraryReturnBookTransactionId", "returnDate"],
+      },
+      {
+        model: model.libraryBookInventoryModel,
+        as: "inventory",
+        required: true,
+        attributes: ["inventoryId", "libraryBookId", "accessionNumber", "status", "condition"],
         include: [
           {
-            model: model.libraryCreationModel,
-            as: "library",
-            attributes: ["libraryCreationId", "instituteId"],
-            where: buildScope(model.libraryCreationModel),
-            required: true,
+            model: model.libraryBookModel,
+            as: "bookDetails",
+            attributes: ["libraryBookId", "title", "isbn"],
+            required: false,
           },
         ],
       },
     ],
-    order: [["dueDate", "ASC"], ["inventoryId", "ASC"]],
+    order: [["libraryBookIssueInventoryItemId", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Queries student incoming fee payments and invoice allocations for Finance Tab 2.
+ */
+export async function findStudentIncomingPayments(studentId, options = {}) {
+  if (
+    !model.studentFeePaymentModel ||
+    typeof model.studentFeePaymentModel.findAll !== "function"
+  ) {
+    return [];
+  }
+
+  const include = [];
+  if (model.paymentItemModel && typeof model.paymentItemModel.findAll === "function") {
+    include.push({
+      model: model.paymentItemModel,
+      as: "paymentItems",
+      attributes: ["paymentItemId", "paymentId", "referenceId", "referenceType", "amount"],
+      required: false,
+    });
+  }
+
+  return scoped(model.studentFeePaymentModel).findAll({
+    where: {
+      payeeId: Number(studentId),
+      payeeType: "STUDENT",
+      paymentType: "INCOMING",
+    },
+    attributes: [
+      "studentFeePaymentId",
+      "amount",
+      "paymentMethod",
+      "paymentDate",
+      "referenceNumber",
+      "transactionId",
+      "receivedBy",
+      "remark",
+      "created_at",
+    ],
+    include,
+    order: [["paymentDate", "DESC"], ["studentFeePaymentId", "DESC"]],
     transaction: options.transaction,
   });
 }
@@ -620,17 +764,25 @@ export async function findDepartmentScopedRequests(
     }),
   ]);
 
-  const libraryReadinessRows =
-    department === "FINANCE" && result.rows.length > 0
-      ? await findLibraryReadinessForRequests(
-          result.rows.map((r) => r.studentDeactiveRequestId),
-          options
-        )
-      : [];
+  const requestIds = result.rows.map((r) => r.studentDeactiveRequestId);
+  const [libraryReadinessRows, penaltyRows, financeSettlementRows] =
+    requestIds.length > 0
+      ? await Promise.all([
+          department === "FINANCE"
+            ? findLibraryReadinessForRequests(requestIds, options)
+            : Promise.resolve([]),
+          findPenaltiesByRequestIds(requestIds, options),
+          department === "FINANCE"
+            ? findFinanceSettlementsByRequestIds(requestIds, options)
+            : Promise.resolve([]),
+        ])
+      : [[], [], []];
 
   return {
     rows: result.rows,
     libraryReadinessRows,
+    penaltyRows,
+    financeSettlementRows,
     total: result.count,
     page,
     limit,
@@ -645,7 +797,7 @@ async function findLibraryReadinessForRequests(requestIds = [], options = {}) {
       studentDeactiveRequestId: { [Op.in]: requestIds },
       department: "LIBRARY",
     },
-    attributes: ["studentDeactiveRequestId", "status", "settlementDataJson"],
+    attributes: ["studentDeactiveRequestId", "status", "nocNumber", "nocIssuedAt"],
     transaction: options.transaction,
   });
 }
@@ -733,19 +885,25 @@ export async function findAllRequestsForAdmin(
   ]);
 
   const requestIds = result.rows.map((row) => row.id);
-  const approvals = requestIds.length
-    ? await scoped(model.studentDeactiveRequestApprovalModel).findAll({
-        where: { studentDeactiveRequestId: { [Op.in]: requestIds } },
-        attributes: APPROVAL_ATTRIBUTES,
-        include: [userInclude("actionUser")],
-        order: [["department", "ASC"]],
-        transaction: options.transaction,
-      })
-    : [];
+  const [approvals, penaltyRows, financeSettlementRows] = requestIds.length
+    ? await Promise.all([
+        scoped(model.studentDeactiveRequestApprovalModel).findAll({
+          where: { studentDeactiveRequestId: { [Op.in]: requestIds } },
+          attributes: APPROVAL_ATTRIBUTES,
+          include: [userInclude("actionUser")],
+          order: [["department", "ASC"]],
+          transaction: options.transaction,
+        }),
+        findPenaltiesByRequestIds(requestIds, options),
+        findFinanceSettlementsByRequestIds(requestIds, options),
+      ])
+    : [[], [], []];
 
   return {
     rows: result.rows,
     approvals,
+    penaltyRows,
+    financeSettlementRows,
     total: result.count,
     page,
     limit,
@@ -801,6 +959,20 @@ export async function findActivityLogsForDeactiveRequest(
     entityFilters.push({
       entity: "student_deactive_request_approvals",
       entityId: { [Op.in]: approvalIds.map((id) => String(id)) },
+    });
+  }
+
+  if (Array.isArray(options.penaltyIds) && options.penaltyIds.length > 0) {
+    entityFilters.push({
+      entity: "student_penalties",
+      entityId: { [Op.in]: options.penaltyIds.map((id) => String(id)) },
+    });
+  }
+
+  if (options.settlementId != null) {
+    entityFilters.push({
+      entity: "student_deactive_finance_settlements",
+      entityId: String(options.settlementId),
     });
   }
 
@@ -861,5 +1033,422 @@ export async function applyStudentDeactivationStatus(studentId, patchData, optio
       transaction: options.transaction,
     }
   );
+}
+
+// ─── Student Penalties Repository Helpers ─────────────────────────────────────
+
+const PENALTY_ATTRIBUTES = [
+  "id",
+  "penaltyRef",
+  "universityId",
+  "instituteId",
+  "campusId",
+  "studentId",
+  "studentDeactiveRequestId",
+  "approvalId",
+  "libraryBookIssueInventoryItemId",
+  "inventoryId",
+  "department",
+  "penaltyType",
+  "proposedAmount",
+  "approvedAmount",
+  "reason",
+  "supportingEvidence",
+  "status",
+  "proposedBy",
+  "proposedAt",
+  "decidedBy",
+  "decidedAt",
+  "decisionRemarks",
+  "createdBy",
+  "updatedBy",
+  "createdAt",
+  "updatedAt",
+];
+
+function penaltyIncludes() {
+  const includes = [userInclude("proposer"), userInclude("decider")];
+  if (
+    model.libraryBookIssueInventoryItemModel &&
+    typeof model.libraryBookIssueInventoryItemModel.findAll === "function"
+  ) {
+    includes.push({
+      model: model.libraryBookIssueInventoryItemModel,
+      as: "libraryIssueItem",
+      attributes: [
+        "libraryBookIssueInventoryItemId",
+        "libraryIssueBookTransactionId",
+        "inventoryId",
+        "returnCondition",
+      ],
+      required: false,
+      include: [
+        {
+          model: model.libraryBookInventoryModel,
+          as: "inventory",
+          attributes: ["inventoryId", "accessionNumber", "libraryBookId", "status"],
+          required: false,
+          include: [
+            {
+              model: model.libraryBookModel,
+              as: "bookDetails",
+              attributes: ["libraryBookId", "title", "isbn"],
+              required: false,
+            },
+          ],
+        },
+      ],
+    });
+  }
+  return includes;
+}
+
+export async function findPenaltiesByRequestId(requestId, options = {}) {
+  if (!model.studentPenaltyModel || typeof model.studentPenaltyModel.findAll !== "function") {
+    return [];
+  }
+
+  return scoped(model.studentPenaltyModel).findAll({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    attributes: PENALTY_ATTRIBUTES,
+    include: penaltyIncludes(),
+    order: [["id", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+export async function findPenaltiesByRequestIds(requestIds = [], options = {}) {
+  if (
+    !requestIds.length ||
+    !model.studentPenaltyModel ||
+    typeof model.studentPenaltyModel.findAll !== "function"
+  ) {
+    return [];
+  }
+
+  return scoped(model.studentPenaltyModel).findAll({
+    where: { studentDeactiveRequestId: { [Op.in]: requestIds.map((id) => Number(id)) } },
+    attributes: PENALTY_ATTRIBUTES,
+    order: [["id", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+export async function findPenaltyByIdForUpdate(penaltyId, requestId, options = {}) {
+  if (!model.studentPenaltyModel || typeof model.studentPenaltyModel.findOne !== "function") {
+    return null;
+  }
+
+  return scoped(model.studentPenaltyModel).findOne({
+    where: {
+      id: Number(penaltyId),
+      studentDeactiveRequestId: Number(requestId),
+    },
+    attributes: PENALTY_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    transaction: options.transaction,
+  });
+}
+
+export async function findDuplicateActivePenalty(
+  requestId,
+  libraryBookIssueInventoryItemId,
+  penaltyType,
+  excludePenaltyId = null,
+  options = {}
+) {
+  if (
+    !libraryBookIssueInventoryItemId ||
+    !model.studentPenaltyModel ||
+    typeof model.studentPenaltyModel.findOne !== "function"
+  ) {
+    return null;
+  }
+
+  const where = {
+    studentDeactiveRequestId: Number(requestId),
+    libraryBookIssueInventoryItemId: Number(libraryBookIssueInventoryItemId),
+    penaltyType,
+    status: { [Op.in]: ["PENDING", "APPROVED"] },
+  };
+  if (excludePenaltyId != null) {
+    where.id = { [Op.ne]: Number(excludePenaltyId) };
+  }
+
+  return scoped(model.studentPenaltyModel).findOne({
+    where,
+    attributes: ["id", "penaltyRef", "status"],
+    transaction: options.transaction,
+  });
+}
+
+export async function countPenaltiesForRequest(requestId, options = {}) {
+  if (!model.studentPenaltyModel || typeof model.studentPenaltyModel.count !== "function") {
+    return 0;
+  }
+  return scoped(model.studentPenaltyModel).count({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    paranoid: false,
+    transaction: options.transaction,
+  });
+}
+
+export async function createStudentPenalty(data, options = {}) {
+  const created = await scoped(model.studentPenaltyModel).create(data, {
+    transaction: options.transaction,
+  });
+  return scoped(model.studentPenaltyModel).findOne({
+    where: { id: created.id },
+    attributes: PENALTY_ATTRIBUTES,
+    include: penaltyIncludes(),
+    transaction: options.transaction,
+  });
+}
+
+export async function updateStudentPenaltyById(penaltyId, patchData, options = {}) {
+  await scoped(model.studentPenaltyModel).update(patchData, {
+    where: { id: Number(penaltyId) },
+    transaction: options.transaction,
+  });
+  return scoped(model.studentPenaltyModel).findOne({
+    where: { id: Number(penaltyId) },
+    attributes: PENALTY_ATTRIBUTES,
+    include: penaltyIncludes(),
+    transaction: options.transaction,
+  });
+}
+
+// ─── Finance Settlement & Adjustment Lines Helpers ────────────────────────────
+
+const SETTLEMENT_ATTRIBUTES = [
+  "id",
+  "studentDeactiveRequestId",
+  "approvalId",
+  "universityId",
+  "instituteId",
+  "campusId",
+  "studentId",
+  "workflowStage",
+  "maxStage",
+  "reviewStarted",
+  "invoicesReconciled",
+  "releaseDeposit",
+  "futureBillingReviewed",
+  "finalDemandCollected",
+  "feePolicyId",
+  "postedInvoicesTotal",
+  "paymentsReceivedTotal",
+  "feeAdjustmentsTotal",
+  "approvedPenaltiesTotal",
+  "revisedLiabilityTotal",
+  "refundableDepositHeld",
+  "depositReleasedAmount",
+  "depositOffsetAmount",
+  "settlementOutcome",
+  "netAmount",
+  "executionStatus",
+  "paymentReference",
+  "refundVoucherNo",
+  "refundPaymentDate",
+  "submittedBy",
+  "submittedAt",
+  "refundRecordedBy",
+  "refundRecordedAt",
+  "createdBy",
+  "updatedBy",
+  "createdAt",
+  "updatedAt",
+];
+
+export async function findFinanceSettlementByRequestId(requestId, options = {}) {
+  if (
+    !model.studentDeactiveFinanceSettlementModel ||
+    typeof model.studentDeactiveFinanceSettlementModel.findOne !== "function"
+  ) {
+    return null;
+  }
+
+  return scoped(model.studentDeactiveFinanceSettlementModel).findOne({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    attributes: SETTLEMENT_ATTRIBUTES,
+    include: [
+      userInclude("submitter"),
+      userInclude("refundRecorder"),
+    ],
+    ...(options.lock ? { lock: options.transaction?.LOCK.UPDATE } : {}),
+    transaction: options.transaction,
+  });
+}
+
+export async function findFinanceSettlementsByRequestIds(requestIds = [], options = {}) {
+  if (
+    !requestIds.length ||
+    !model.studentDeactiveFinanceSettlementModel ||
+    typeof model.studentDeactiveFinanceSettlementModel.findAll !== "function"
+  ) {
+    return [];
+  }
+
+  return scoped(model.studentDeactiveFinanceSettlementModel).findAll({
+    where: { studentDeactiveRequestId: { [Op.in]: requestIds.map((id) => Number(id)) } },
+    attributes: SETTLEMENT_ATTRIBUTES,
+    transaction: options.transaction,
+  });
+}
+
+export async function upsertFinanceSettlement(
+  requestId,
+  approvalId,
+  createDefaults,
+  patchData,
+  options = {}
+) {
+  if (
+    !model.studentDeactiveFinanceSettlementModel ||
+    typeof model.studentDeactiveFinanceSettlementModel.findOne !== "function"
+  ) {
+    return null;
+  }
+
+  const existing = await scoped(model.studentDeactiveFinanceSettlementModel).findOne({
+    where: { studentDeactiveRequestId: Number(requestId) },
+    attributes: SETTLEMENT_ATTRIBUTES,
+    lock: options.transaction?.LOCK.UPDATE,
+    transaction: options.transaction,
+  });
+
+  if (existing) {
+    await scoped(model.studentDeactiveFinanceSettlementModel).update(patchData, {
+      where: { id: existing.id },
+      transaction: options.transaction,
+    });
+    return findFinanceSettlementByRequestId(requestId, options);
+  }
+
+  const created = await scoped(model.studentDeactiveFinanceSettlementModel).create(
+    {
+      studentDeactiveRequestId: Number(requestId),
+      approvalId: Number(approvalId),
+      ...createDefaults,
+      ...patchData,
+    },
+    { transaction: options.transaction }
+  );
+  return findFinanceSettlementByRequestId(created.studentDeactiveRequestId, options);
+}
+
+export async function findSettlementByPaymentReference(
+  universityId,
+  paymentReference,
+  excludeRequestId = null,
+  options = {}
+) {
+  if (
+    !paymentReference ||
+    !model.studentDeactiveFinanceSettlementModel ||
+    typeof model.studentDeactiveFinanceSettlementModel.findOne !== "function"
+  ) {
+    return null;
+  }
+
+  const where = {
+    universityId: Number(universityId),
+    paymentReference: String(paymentReference).trim(),
+  };
+  if (excludeRequestId != null) {
+    where.studentDeactiveRequestId = { [Op.ne]: Number(excludeRequestId) };
+  }
+
+  return scoped(model.studentDeactiveFinanceSettlementModel).findOne({
+    where,
+    attributes: ["id", "studentDeactiveRequestId", "paymentReference"],
+    transaction: options.transaction,
+  });
+}
+
+export async function replaceFinanceAdjustmentLines(
+  financeSettlementId,
+  requestId,
+  lines = [],
+  options = {}
+) {
+  if (
+    !model.studentDeactiveFinanceAdjustmentLineModel ||
+    typeof model.studentDeactiveFinanceAdjustmentLineModel.destroy !== "function"
+  ) {
+    return [];
+  }
+
+  await model.studentDeactiveFinanceAdjustmentLineModel.destroy({
+    where: { financeSettlementId: Number(financeSettlementId) },
+    transaction: options.transaction,
+  });
+
+  if (!lines.length) return [];
+
+  return model.studentDeactiveFinanceAdjustmentLineModel.bulkCreate(
+    lines.map((line) => ({
+      ...line,
+      financeSettlementId: Number(financeSettlementId),
+      studentDeactiveRequestId: Number(requestId),
+    })),
+    { transaction: options.transaction, individualHooks: true }
+  );
+}
+
+export async function findFinanceAdjustmentLines(financeSettlementId, options = {}) {
+  if (
+    !financeSettlementId ||
+    !model.studentDeactiveFinanceAdjustmentLineModel ||
+    typeof model.studentDeactiveFinanceAdjustmentLineModel.findAll !== "function"
+  ) {
+    return [];
+  }
+
+  return model.studentDeactiveFinanceAdjustmentLineModel.findAll({
+    where: { financeSettlementId: Number(financeSettlementId) },
+    order: [["id", "ASC"]],
+    transaction: options.transaction,
+  });
+}
+
+/**
+ * Fetches attendance rows for a student within tenant scope (ignoring academic year so
+ * cross-year attendance and rows with nullable academicYearId are still found).
+ */
+export async function findStudentAttendanceHistoryForLastDate(studentId, options = {}) {
+  if (!model.attendanceModel || typeof model.attendanceModel.findAll !== "function") {
+    return [];
+  }
+
+  const include = [];
+  if (
+    model.timeTableCellDateWiseModel &&
+    typeof model.timeTableCellDateWiseModel.findAll === "function"
+  ) {
+    include.push({
+      model: model.timeTableCellDateWiseModel,
+      as: "timeTableCellDateWise",
+      attributes: ["timeTableCellDateWiseId", "date"],
+      required: false,
+    });
+  }
+
+  return scoped(model.attendanceModel, { scopeConfig: { academicYear: false } }).findAll({
+    where: { studentId: Number(studentId) },
+    attributes: [
+      "attendanceId",
+      "studentId",
+      "date",
+      "attendanceStatus",
+      "timeTableCellDateWiseId",
+      "timeTableCellId",
+      "classSectionTermId",
+      "classSectionsId",
+    ],
+    include,
+    order: [["date", "DESC"], ["attendanceId", "DESC"]],
+    transaction: options.transaction,
+  });
 }
 
