@@ -26,6 +26,7 @@ import {
   resolveActingUserId,
   resolveSupportingDocuments,
   resolveTargetDepartmentForAction,
+  signSupportingDocumentList,
   summarizePenalties,
   todayDateString,
   toPlain,
@@ -133,7 +134,7 @@ function formatRequestResponse(requestRow, approvals = [], options = {}) {
     referenceDate: formatDateOnly(plain.referenceDate),
     remarks: plain.remarks ?? null,
     additionalDetails: plain.additionalDetails ?? null,
-    supportingDocuments: plain.supportingDocuments ?? null,
+    supportingDocuments: signSupportingDocumentList(plain.supportingDocuments ?? null),
     impactAcknowledged: Boolean(plain.impactAcknowledged),
     overallStatus: plain.overallStatus,
     requestedBy: plain.requestedBy,
@@ -418,6 +419,114 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
   );
 }
 
+function groupPenaltiesByRequestId(penaltyRows = []) {
+  const map = new Map();
+  for (const row of penaltyRows) {
+    const plain = toPlain(row);
+    const list = map.get(plain.studentDeactiveRequestId) || [];
+    list.push(plain);
+    map.set(plain.studentDeactiveRequestId, list);
+  }
+  return map;
+}
+
+function groupSettlementsByRequestId(settlementRows = []) {
+  const map = new Map();
+  for (const row of settlementRows) {
+    const plain = toPlain(row);
+    map.set(plain.studentDeactiveRequestId, plain);
+  }
+  return map;
+}
+
+/**
+ * Resolves full Finance queue KPIs and `financeSubStatus` filtering prior to SQL pagination
+ * so KPI counts reflect all matching rows and sub-status pages include records beyond limit 20.
+ */
+async function listFinanceScopedRequests(query, pagination, viewerProfile) {
+  const meta = await repo.findDepartmentFinanceQueueMetadata(query);
+  const penaltiesByReqId = groupPenaltiesByRequestId(meta.penaltyRows);
+  const settlementByRequestId = groupSettlementsByRequestId(meta.financeSettlementRows);
+
+  const libRowByRequestId = new Map();
+  for (const libRow of meta.libraryReadinessRows) {
+    const plainLib = toPlain(libRow);
+    libRowByRequestId.set(plainLib.studentDeactiveRequestId, plainLib);
+  }
+
+  const financeKpis = {
+    pendingReview: 0,
+    awaitingDepartments: 0,
+    readyForSettlement: 0,
+    nocIssued: 0,
+  };
+  const stateByRequestId = new Map();
+  const matchingApprovalIds = [];
+  const targetApprovalStatus = meta.filterState.targetApprovalStatus;
+
+  for (const row of meta.financeApprovalRows) {
+    const plainApproval = toPlain(row);
+    const reqId = plainApproval.studentDeactiveRequestId;
+    const reqPenalties = penaltiesByReqId.get(reqId) || [];
+    const readiness = buildOperationalReadiness(libRowByRequestId.get(reqId) || null, reqPenalties);
+    const settlement = settlementByRequestId.get(reqId) || null;
+    const financeSubStatus = computeFinanceSubStatus(plainApproval, settlement, readiness);
+
+    if (financeSubStatus === "NOC Issued") financeKpis.nocIssued += 1;
+    else if (financeSubStatus === "Awaiting Departments") financeKpis.awaitingDepartments += 1;
+    else if (financeSubStatus === "Ready for Settlement") financeKpis.readyForSettlement += 1;
+    else financeKpis.pendingReview += 1;
+
+    stateByRequestId.set(reqId, { readiness, financeSubStatus, reqPenalties, settlement });
+
+    const matchesSubStatus = !query.financeSubStatus || financeSubStatus === query.financeSubStatus;
+    const matchesApproval = !targetApprovalStatus || plainApproval.status === targetApprovalStatus;
+    if (matchesSubStatus && matchesApproval) {
+      matchingApprovalIds.push(plainApproval.id);
+    }
+  }
+
+  const result = await repo.findDepartmentScopedRequests(
+    "FINANCE",
+    {
+      ...query,
+      ...(query.financeSubStatus ? { approvalIds: matchingApprovalIds } : {}),
+    },
+    pagination,
+    {
+      filterState: meta.filterState,
+      precomputedCounts: meta.counts,
+      skipSecondaryLookups: true,
+    }
+  );
+
+  const requests = result.rows.map((approvalRow) => {
+    const plainApproval = toPlain(approvalRow);
+    const { deactiveRequest, ...approvalOnly } = plainApproval;
+    const state = stateByRequestId.get(deactiveRequest.id) || {};
+    return formatRequestResponse(deactiveRequest, [approvalOnly], {
+      includeMyApproval: true,
+      operationalReadiness: state.readiness,
+      financeSubStatus: state.financeSubStatus,
+      penaltyRows: state.reqPenalties || [],
+      settlementRow: state.settlement || null,
+    });
+  });
+
+  return {
+    viewerRole: viewerProfile.viewerRole,
+    visibleDepartments: viewerProfile.visibleDepartments,
+    counts: result.counts,
+    financeKpis,
+    requests,
+    pagination: {
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
+    },
+  };
+}
+
 /**
  * Fetches role-scoped deactivation requests:
  * - LIBRARIAN -> LIBRARY queue + Library KPIs
@@ -433,97 +542,42 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
 
   if (viewerProfile.viewerRole !== "ADMIN") {
     const department = viewerProfile.visibleDepartments[0];
+    if (department === "FINANCE") {
+      return listFinanceScopedRequests(query, pagination, viewerProfile);
+    }
+
     const result = await repo.findDepartmentScopedRequests(department, query, pagination);
-
-    const penaltiesByReqId = new Map();
-    for (const p of result.penaltyRows || []) {
-      const plainP = toPlain(p);
-      const list = penaltiesByReqId.get(plainP.studentDeactiveRequestId) || [];
-      list.push(plainP);
-      penaltiesByReqId.set(plainP.studentDeactiveRequestId, list);
-    }
-
-    const readinessByRequestId = new Map();
-    if (department === "FINANCE" && Array.isArray(result.libraryReadinessRows)) {
-      for (const libRow of result.libraryReadinessRows) {
-        const plainLib = toPlain(libRow);
-        const reqPenalties = penaltiesByReqId.get(plainLib.studentDeactiveRequestId) || [];
-        readinessByRequestId.set(
-          plainLib.studentDeactiveRequestId,
-          buildOperationalReadiness(plainLib, reqPenalties)
-        );
-      }
-    }
-
-    const settlementByRequestId = new Map();
-    for (const s of result.financeSettlementRows || []) {
-      const plainS = toPlain(s);
-      settlementByRequestId.set(plainS.studentDeactiveRequestId, plainS);
-    }
-
-    const financeKpis = {
-      pendingReview: 0,
-      awaitingDepartments: 0,
-      readyForSettlement: 0,
-      nocIssued: 0,
-    };
+    const penaltiesByReqId = groupPenaltiesByRequestId(result.penaltyRows);
 
     const requests = result.rows.map((approvalRow) => {
       const plainApproval = toPlain(approvalRow);
       const { deactiveRequest, ...approvalOnly } = plainApproval;
       const reqPenalties = penaltiesByReqId.get(deactiveRequest.id) || [];
-      const readiness =
-        department === "FINANCE"
-          ? readinessByRequestId.get(deactiveRequest.id) ||
-            buildOperationalReadiness(null, reqPenalties)
-          : undefined;
-      const settlement = settlementByRequestId.get(deactiveRequest.id) || null;
-      const financeSubStatus =
-        department === "FINANCE"
-          ? computeFinanceSubStatus(approvalOnly, settlement, readiness)
-          : undefined;
-
-      if (department === "FINANCE") {
-        if (financeSubStatus === "NOC Issued") financeKpis.nocIssued += 1;
-        else if (financeSubStatus === "Awaiting Departments") financeKpis.awaitingDepartments += 1;
-        else if (financeSubStatus === "Ready for Settlement") financeKpis.readyForSettlement += 1;
-        else financeKpis.pendingReview += 1;
-      }
 
       return formatRequestResponse(deactiveRequest, [approvalOnly], {
         includeMyApproval: true,
-        operationalReadiness: readiness,
-        financeSubStatus,
         penaltyRows: reqPenalties,
-        settlementRow: settlement,
       });
     });
 
-    const filteredRequests =
-      department === "FINANCE" && query.financeSubStatus
-        ? requests.filter((r) => r.financeSubStatus === query.financeSubStatus)
-        : requests;
+    const totalLibraryCount = Object.values(result.counts || {}).reduce(
+      (sum, n) => sum + Number(n || 0),
+      0
+    );
 
     return {
       viewerRole: viewerProfile.viewerRole,
       visibleDepartments: viewerProfile.visibleDepartments,
       counts: result.counts,
-      ...(department === "LIBRARY"
-        ? {
-            libraryKpis: {
-              pending: result.counts.PENDING || 0,
-              onHold: result.counts.ON_HOLD || 0,
-              nocIssued: result.counts.APPROVED || 0,
-              total: result.total,
-            },
-          }
-        : { financeKpis }),
-      requests: filteredRequests,
+      libraryKpis: {
+        pending: result.counts.PENDING || 0,
+        onHold: result.counts.ON_HOLD || 0,
+        nocIssued: result.counts.APPROVED || 0,
+        total: totalLibraryCount,
+      },
+      requests,
       pagination: {
-        total:
-          department === "FINANCE" && query.financeSubStatus
-            ? filteredRequests.length
-            : result.total,
+        total: result.total,
         page: result.page,
         limit: result.limit,
       },
@@ -539,19 +593,8 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
     approvalsByRequestId.set(plainApproval.studentDeactiveRequestId, list);
   }
 
-  const penaltiesByRequestId = new Map();
-  for (const p of result.penaltyRows || []) {
-    const plainP = toPlain(p);
-    const list = penaltiesByRequestId.get(plainP.studentDeactiveRequestId) || [];
-    list.push(plainP);
-    penaltiesByRequestId.set(plainP.studentDeactiveRequestId, list);
-  }
-
-  const settlementByRequestId = new Map();
-  for (const s of result.financeSettlementRows || []) {
-    const plainS = toPlain(s);
-    settlementByRequestId.set(plainS.studentDeactiveRequestId, plainS);
-  }
+  const penaltiesByRequestId = groupPenaltiesByRequestId(result.penaltyRows);
+  const settlementByRequestId = groupSettlementsByRequestId(result.financeSettlementRows);
 
   const requests = result.rows.map((reqRow) => {
     const plainReq = toPlain(reqRow);
@@ -1075,7 +1118,7 @@ function formatReviewPayload(
       referenceDate: formatDateOnly(plainRequest.referenceDate),
       remarks: plainRequest.remarks ?? null,
       additionalDetails: plainRequest.additionalDetails ?? null,
-      supportingDocuments: plainRequest.supportingDocuments ?? null,
+      supportingDocuments: signSupportingDocumentList(plainRequest.supportingDocuments ?? null),
       impactAcknowledged: Boolean(plainRequest.impactAcknowledged),
       overallStatus: plainRequest.overallStatus,
       requestedBy: plainRequest.requestedBy,
