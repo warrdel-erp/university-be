@@ -1,6 +1,7 @@
 import * as repo from "../repository/studentDeactiveRequestRepository.js";
 import * as awsServices from "../../../utility/awsServices.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
+import { parseJsonColumnValue } from "../../../utility/jsonColumn.js";
 import {
   decimalAdd,
   decimalMultiply,
@@ -247,7 +248,8 @@ export async function fetchStudentDepartmentSnapshots(
 }
 
 export async function resolveSupportingDocuments(existingDocs = [], files = null) {
-  const docs = Array.isArray(existingDocs) ? [...existingDocs] : [];
+  const parsedDocs = parseJsonColumnValue(existingDocs);
+  const docs = Array.isArray(parsedDocs) ? [...parsedDocs] : [];
   if (!files || typeof files !== "object") {
     return docs.length > 0 ? docs : null;
   }
@@ -279,10 +281,11 @@ export async function resolveSupportingDocuments(existingDocs = [], files = null
  * Generates fresh signed download URLs for stored S3 document entries when an `s3Key` exists.
  */
 export function signSupportingDocumentList(docs) {
-  if (!Array.isArray(docs)) return docs ?? null;
-  if (typeof awsServices.getSignedFileUrl !== "function") return docs;
+  const parsedDocs = parseJsonColumnValue(docs);
+  if (!Array.isArray(parsedDocs)) return parsedDocs ?? null;
+  if (typeof awsServices.getSignedFileUrl !== "function") return parsedDocs;
 
-  return docs.map((doc) => {
+  return parsedDocs.map((doc) => {
     if (!doc || typeof doc !== "object" || !doc.s3Key) {
       return doc;
     }
@@ -499,7 +502,7 @@ export function formatApprovalRow(row, penaltyRows = []) {
     penaltyApprovalStatus: penaltyMeta.penaltyApprovalStatus,
     totalProposedPenalty: penaltyMeta.totalProposedPenalty,
     approvedPenaltyTotal: penaltyMeta.approvedPenaltyTotal,
-    cycleSnapshotJson: plain.cycleSnapshotJson ?? null,
+    cycleSnapshotJson: parseJsonColumnValue(plain.cycleSnapshotJson) ?? null,
     referenceNo: plain.referenceNo ?? null,
     nocNumber: plain.nocNumber ?? null,
     nocIssuedAt: plain.nocIssuedAt ?? null,

@@ -1,6 +1,7 @@
 import * as repo from "../repository/studentDeactiveRequestRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { parseJsonColumnValue } from "../../../utility/jsonColumn.js";
 import {
   decimalAdd,
   decimalSubtract,
@@ -133,7 +134,7 @@ function formatRequestResponse(requestRow, approvals = [], options = {}) {
     referenceDateType: plain.referenceDateType ?? null,
     referenceDate: formatDateOnly(plain.referenceDate),
     remarks: plain.remarks ?? null,
-    additionalDetails: plain.additionalDetails ?? null,
+    additionalDetails: parseJsonColumnValue(plain.additionalDetails) ?? null,
     supportingDocuments: signSupportingDocumentList(plain.supportingDocuments ?? null),
     impactAcknowledged: Boolean(plain.impactAcknowledged),
     overallStatus: plain.overallStatus,
@@ -1117,7 +1118,7 @@ function formatReviewPayload(
       referenceDateType: plainRequest.referenceDateType ?? null,
       referenceDate: formatDateOnly(plainRequest.referenceDate),
       remarks: plainRequest.remarks ?? null,
-      additionalDetails: plainRequest.additionalDetails ?? null,
+      additionalDetails: parseJsonColumnValue(plainRequest.additionalDetails) ?? null,
       supportingDocuments: signSupportingDocumentList(plainRequest.supportingDocuments ?? null),
       impactAcknowledged: Boolean(plainRequest.impactAcknowledged),
       overallStatus: plainRequest.overallStatus,
@@ -1259,9 +1260,12 @@ export async function finalizeStudentDeactiveRequest({
         repo.findFinanceSettlementByRequestId(requestId, { transaction }),
       ]);
       const now = new Date();
+      const parsedExistingDetails = parseJsonColumnValue(requestRow.additionalDetails);
       const existingDetails =
-        requestRow.additionalDetails && typeof requestRow.additionalDetails === "object"
-          ? { ...requestRow.additionalDetails }
+        parsedExistingDetails &&
+        typeof parsedExistingDetails === "object" &&
+        !Array.isArray(parsedExistingDetails)
+          ? { ...parsedExistingDetails }
           : {};
 
       const nextAdditionalDetails = {

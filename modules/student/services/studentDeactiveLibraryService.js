@@ -3,6 +3,7 @@ import * as libraryServices from "../../library/services/libraryIssueBookTransac
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import { toMoneyNumber } from "../../../utility/decimalMoney.js";
+import { parseJsonColumnValue } from "../../../utility/jsonColumn.js";
 import {
   STUDENT_PENALTY_BOOK_REQUIRED_TYPES,
   STUDENT_PENALTY_TYPES,
@@ -33,8 +34,9 @@ function mapReturnConditionToUiStatus(issueItemRow) {
 
 async function buildUnifiedLibraryBookList(requestRow, libraryApproval, options = {}) {
   const plainApproval = toPlain(libraryApproval);
-  const snapshotBooks = Array.isArray(plainApproval?.cycleSnapshotJson?.books)
-    ? plainApproval.cycleSnapshotJson.books
+  const snapshotJson = parseJsonColumnValue(plainApproval?.cycleSnapshotJson);
+  const snapshotBooks = Array.isArray(snapshotJson?.books)
+    ? snapshotJson.books
     : [];
 
   const snapshotItemIds = snapshotBooks

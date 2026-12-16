@@ -9,6 +9,7 @@ import studentDeactiveRequestApprovalModel from "./studentDeactiveRequestApprova
 import libraryBookIssueInventoryItemModel from "./libraryBookIssueInventoryItemModel.js";
 import libraryBookInventoryModel from "./libraryBookInventoryModel.js";
 import users from "./userModel.js";
+import { jsonColumnAccessors } from "../utility/jsonColumn.js";
 import {
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
   STUDENT_PENALTY_STATUSES,
@@ -113,6 +114,7 @@ const studentPenaltyModel = sequelize.define(
       type: DataTypes.JSON,
       allowNull: true,
       field: "supporting_evidence",
+      ...jsonColumnAccessors("supportingEvidence"),
     },
     status: {
       type: DataTypes.ENUM(...STUDENT_PENALTY_STATUSES),
