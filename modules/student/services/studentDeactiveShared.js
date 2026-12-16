@@ -106,15 +106,18 @@ export function buildFinanceCycleSnapshot(invoiceRows = [], scheduleRows = []) {
 
   for (const row of invoiceRows) {
     const plain = toPlain(row);
+    if (plain.isDemand === true) continue;
     const total = toMoneyNumber(plain.total ?? 0);
     const paidAmount = toMoneyNumber(plain.paidAmount ?? 0);
-    const balanceDue = Math.max(0, decimalSubtract(total, paidAmount));
+    const rawBalanceDue = Math.max(0, decimalSubtract(total, paidAmount));
+    const isCleared = ["paid", "settled"].includes(plain.paymentStatus);
+    const balanceDue = isCleared ? 0 : rawBalanceDue;
 
     postedTotal = decimalAdd(postedTotal, total);
     paidTotal = decimalAdd(paidTotal, paidAmount);
     pendingDueAmount = decimalAdd(pendingDueAmount, balanceDue);
 
-    if (plain.paymentStatus !== "paid" && balanceDue > 0) {
+    if (!isCleared && balanceDue > 0) {
       unpaidInvoicesCount += 1;
     }
     if (plain.billingScheduleItemId != null) {

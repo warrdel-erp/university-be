@@ -430,8 +430,16 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
     if (existingInvoice) {
       isInvoiceRaised = true;
       billedCount += 1;
-      status = existingInvoice.paymentStatus === "paid" ? "Paid" : "Billed";
-      statusColor = existingInvoice.paymentStatus === "paid" ? "green" : "blue";
+      status =
+        existingInvoice.paymentStatus === "settled"
+          ? "Settled"
+          : existingInvoice.paymentStatus === "paid"
+            ? "Paid"
+            : "Billed";
+      statusColor =
+        existingInvoice.paymentStatus === "paid" || existingInvoice.paymentStatus === "settled"
+          ? "green"
+          : "blue";
     }
 
     totalRunDiscounts = decimalAdd(totalRunDiscounts, totalDiscount);
@@ -780,8 +788,16 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   let status = "Ready";
   let statusColor = "green";
   if (existingInvoice) {
-    status = existingInvoice.paymentStatus === "paid" ? "Paid" : "Billed";
-    statusColor = existingInvoice.paymentStatus === "paid" ? "green" : "blue";
+    status =
+      existingInvoice.paymentStatus === "settled"
+        ? "Settled"
+        : existingInvoice.paymentStatus === "paid"
+          ? "Paid"
+          : "Billed";
+    statusColor =
+      existingInvoice.paymentStatus === "paid" || existingInvoice.paymentStatus === "settled"
+        ? "green"
+        : "blue";
   }
 
   const course = student.course || {};

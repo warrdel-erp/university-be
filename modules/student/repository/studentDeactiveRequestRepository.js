@@ -375,21 +375,28 @@ export async function findStudentIncomingPayments(studentId, options = {}) {
  * Queries generated fee invoices and line items for a student within tenant scope.
  */
 export async function findGeneratedInvoicesForStudent(studentId, options = {}) {
+  const where = {
+    studentId: Number(studentId),
+    status: "generated",
+  };
+  if (!options.includeDemand) {
+    where.isDemand = false;
+  }
+
   return scoped(model.studentFeeInvoiceModel).findAll({
-    where: {
-      studentId: Number(studentId),
-      status: "generated",
-    },
+    where,
     attributes: [
       "studentFeeInvoiceId",
       "feePlanItemId",
       "billingScheduleItemId",
+      "studentDeactiveRequestId",
       "baseAmount",
       "discountAmount",
       "total",
       "createDate",
       "dueDate",
       "status",
+      "isDemand",
       "paymentStatus",
       "paidAmount",
     ],
@@ -762,6 +769,7 @@ export async function findDepartmentFinanceQueueMetadata(filters = {}, options =
               "invoicesReconciled",
               "futureBillingReviewed",
               "finalDemandCollected",
+              "finalDemandInvoiceId",
               "paymentReference",
               "settlementOutcome",
             ],
@@ -1346,6 +1354,7 @@ const SETTLEMENT_ATTRIBUTES = [
   "releaseDeposit",
   "futureBillingReviewed",
   "finalDemandCollected",
+  "finalDemandInvoiceId",
   "feePolicyId",
   "postedInvoicesTotal",
   "paymentsReceivedTotal",
@@ -1561,5 +1570,208 @@ export async function findStudentAttendanceHistoryForLastDate(studentId, options
     order: [["date", "DESC"], ["attendanceId", "DESC"]],
     transaction: options.transaction,
   });
+}
+
+// ─── Demand Invoice & Settled Invoices Helpers ───────────────────────────────
+
+export async function findStudentFeeInvoiceById(invoiceId, options = {}) {
+  if (!invoiceId || !model.studentFeeInvoiceModel || typeof model.studentFeeInvoiceModel.findOne !== "function") {
+    return null;
+  }
+
+  return scoped(model.studentFeeInvoiceModel).findOne({
+    where: { studentFeeInvoiceId: Number(invoiceId) },
+    attributes: [
+      "studentFeeInvoiceId",
+      "universityId",
+      "instituteId",
+      "campusId",
+      "studentId",
+      "feePlanItemId",
+      "billingScheduleItemId",
+      "studentDeactiveRequestId",
+      "baseAmount",
+      "discountAmount",
+      "total",
+      "createDate",
+      "dueDate",
+      "status",
+      "isDemand",
+      "paymentStatus",
+      "paidAmount",
+    ],
+    include: [
+      {
+        model: model.studentFeeInvoiceItemsModel,
+        as: "feeInvoiceItems",
+        attributes: ["studentFeeInvoiceItemsId", "feeTypeId", "amount", "waiver", "isMainItem"],
+        required: false,
+        include: [
+          {
+            model: model.feeTypeCatalogModel,
+            as: "feeTypeCatalog",
+            attributes: ["feeTypeCatalogId", "name", "ledgerType", "refundable"],
+            required: false,
+          },
+        ],
+      },
+    ],
+    ...(options.lock ? { lock: options.transaction?.LOCK.UPDATE } : {}),
+    transaction: options.transaction,
+  });
+}
+
+export async function findOrCreateSettlementDemandFeeCatalog(
+  universityId,
+  instituteId,
+  campusId = null,
+  options = {}
+) {
+  if (!model.feeTypeCatalogModel || typeof model.feeTypeCatalogModel.findOne !== "function") {
+    return null;
+  }
+
+  const preferredNames = [
+    "Settlement Demand",
+    "Final Settlement Demand",
+    "Deactivation Demand",
+    "Library Penalty",
+    "Penalty",
+  ];
+
+  const existing = await scoped(model.feeTypeCatalogModel).findOne({
+    where: {
+      instituteId: Number(instituteId),
+      name: { [Op.in]: preferredNames },
+    },
+    attributes: ["feeTypeCatalogId", "name", "ledgerType", "refundable", "feeTypeCategoryId"],
+    order: [["feeTypeCatalogId", "ASC"]],
+    transaction: options.transaction,
+  });
+  if (existing) return existing;
+
+  let category = null;
+  if (model.feeTypeCategoryModel && typeof model.feeTypeCategoryModel.findOne === "function") {
+    category = await scoped(model.feeTypeCategoryModel).findOne({
+      where: { universityId: Number(universityId) },
+      attributes: ["feeTypeCategoryId", "name"],
+      order: [["feeTypeCategoryId", "ASC"]],
+      transaction: options.transaction,
+    });
+    if (!category && typeof model.feeTypeCategoryModel.create === "function") {
+      category = await scoped(model.feeTypeCategoryModel).create(
+        {
+          universityId: Number(universityId),
+          name: "Settlement & Recoveries",
+          description: "System fee category for deactivation settlement demands",
+        },
+        { transaction: options.transaction }
+      );
+    }
+  }
+
+  const created = await scoped(model.feeTypeCatalogModel).create(
+    {
+      universityId: Number(universityId),
+      instituteId: Number(instituteId),
+      campusId: campusId ?? null,
+      feeTypeCategoryId: category?.feeTypeCategoryId ?? 1,
+      name: "Settlement Demand",
+      code: "SETTLEMENT_DEMAND",
+      description: "Consolidated student deactivation settlement & penalty demand",
+      amount: 0,
+      ledgerType: "Account Receivable",
+      refundable: false,
+    },
+    { transaction: options.transaction }
+  );
+
+  return created;
+}
+
+export async function createDemandInvoiceWithItem(invoiceData, itemData, options = {}) {
+  const createdInvoice = await scoped(model.studentFeeInvoiceModel).create(invoiceData, {
+    transaction: options.transaction,
+  });
+
+  if (
+    model.studentFeeInvoiceItemsModel &&
+    typeof model.studentFeeInvoiceItemsModel.create === "function"
+  ) {
+    await scoped(model.studentFeeInvoiceItemsModel).create(
+      {
+        ...itemData,
+        studentFeeInvoiceId: createdInvoice.studentFeeInvoiceId,
+      },
+      { transaction: options.transaction }
+    );
+  }
+
+  return findStudentFeeInvoiceById(createdInvoice.studentFeeInvoiceId, {
+    transaction: options.transaction,
+  });
+}
+
+export async function markStudentOpenInvoicesSettled(studentId, requestId, options = {}) {
+  if (!model.studentFeeInvoiceModel || typeof model.studentFeeInvoiceModel.update !== "function") {
+    return [0];
+  }
+
+  return scoped(model.studentFeeInvoiceModel).update(
+    {
+      paymentStatus: "settled",
+      studentDeactiveRequestId: Number(requestId),
+    },
+    {
+      where: {
+        studentId: Number(studentId),
+        isDemand: false,
+        status: "generated",
+        paymentStatus: { [Op.in]: ["unpaid", "partial"] },
+      },
+      transaction: options.transaction,
+    }
+  );
+}
+
+export async function findLatestPaymentForInvoice(invoiceId, options = {}) {
+  if (
+    !invoiceId ||
+    !model.paymentItemModel ||
+    typeof model.paymentItemModel.findOne !== "function"
+  ) {
+    return null;
+  }
+
+  const item = await scoped(model.paymentItemModel).findOne({
+    where: {
+      referenceId: Number(invoiceId),
+      referenceType: "STUDENT_FEE_INVOICE",
+    },
+    attributes: ["paymentItemId", "paymentId", "referenceId", "amount"],
+    include: [
+      {
+        model: model.studentFeePaymentModel,
+        as: "payment",
+        attributes: [
+          "studentFeePaymentId",
+          "amount",
+          "paymentMethod",
+          "paymentDate",
+          "referenceNumber",
+          "transactionId",
+        ],
+        required: true,
+        where: {
+          paymentType: "INCOMING",
+          ...buildScope(model.studentFeePaymentModel),
+        },
+      },
+    ],
+    order: [["paymentItemId", "DESC"]],
+    transaction: options.transaction,
+  });
+
+  return item?.payment ?? null;
 }
 

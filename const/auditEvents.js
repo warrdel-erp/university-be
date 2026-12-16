@@ -656,6 +656,8 @@ export const AUDIT_EVENTS = Object.freeze({
     STUDENT_DEACTIVE_PENALTY_WITHDRAW            : "Student Deactive Penalty Withdraw",
     STUDENT_DEACTIVE_PENALTY_DECISION            : "Student Deactive Penalty Decision",
     STUDENT_DEACTIVE_FINANCE_SAVE                : "Student Deactive Finance Settlement Save",
+    STUDENT_DEACTIVE_DEMAND_GENERATE             : "Student Deactive Demand Invoice Generate",
+    STUDENT_DEACTIVE_DEMAND_PAYMENT              : "Student Deactive Demand Payment Record",
     STUDENT_DEACTIVE_REFUND_RECORD               : "Student Deactive Refund Payment Record",
     STUDENT_DEACTIVE_FINAL_DECISION              : "Student Deactive Final Decision",
 });

@@ -48,6 +48,8 @@ export {
   getFinanceClearanceWorkspace,
   saveFinanceProgress,
   decideFinancePenalty,
+  generateFinanceDemandInvoice,
+  recordFinanceDemandPayment,
   issueFinanceNoc,
   recordRefundPayment,
 } from "./studentDeactiveFinanceService.js";
@@ -1366,6 +1368,19 @@ export async function finalizeStudentDeactiveRequest({
 
       const liveUnpaidInvoices = financeSnapshot?.unpaidInvoicesCount ?? 0;
       const livePendingDue = financeSnapshot?.pendingDueAmount ?? 0;
+
+      if (settlementRow?.finalDemandInvoiceId) {
+        const demandInvoice = await repo.findStudentFeeInvoiceById(
+          settlementRow.finalDemandInvoiceId,
+          { transaction }
+        );
+        if (!demandInvoice || demandInvoice.paymentStatus !== "paid") {
+          throw httpError(
+            `Cannot finalize student deactivation: demand invoice #${settlementRow.finalDemandInvoiceId} is not fully paid yet`,
+            400
+          );
+        }
+      }
 
       if (settlementExecuted) {
         if (

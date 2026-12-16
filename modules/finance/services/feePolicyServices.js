@@ -1098,7 +1098,7 @@ export async function getStudentFeeTreatmentSummary(query = {}, authUser = {}) {
     const invTotal = Number(inv.total) || 0;
     const invPaid = Number(inv.paidAmount) || 0;
     const balance = Math.max(0, invTotal - invPaid);
-    const isOverdue = inv.paymentStatus !== "paid" && Boolean(inv.dueDate && inv.dueDate < todayStr);
+    const isOverdue = !["paid", "settled"].includes(inv.paymentStatus) && Boolean(inv.dueDate && inv.dueDate < todayStr);
     const overdueAmount = isOverdue ? balance : 0;
 
     let refundable = 0;

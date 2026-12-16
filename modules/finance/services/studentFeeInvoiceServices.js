@@ -133,6 +133,8 @@ function buildInvoiceCascade(invoice, split, payment) {
     baseAmount: invoice.baseAmount,
     discountAmount: invoice.discountAmount,
     status: invoice.status,
+    isDemand: Boolean(invoice.isDemand),
+    studentDeactiveRequestId: invoice.studentDeactiveRequestId ?? null,
     paymentStatus: payment.paymentStatus,
     paidAmount: invoice.paidAmount,
     studentId: invoice.studentId,
@@ -189,6 +191,8 @@ function formatStudentFeeInvoiceListRow(row) {
     supplementalFeesTotal: split.supplementalFeesTotal,
     total: split.total,
     status: p.status,
+    isDemand: Boolean(p.isDemand),
+    studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
     ...paymentSummaryFromPlain(p, split.total),
     supplementalFees: split.supplementalFees.map((l) => ({
       name: l.name,
@@ -503,7 +507,7 @@ export async function getStudentFeeInvoiceById(studentFeeInvoiceId) {
   return formatStudentFeeInvoiceResponse(row);
 }
 
-export async function listStudentFeeInvoicesByStudentId(studentId) {
+export async function listStudentFeeInvoicesByStudentId(studentId, options = {}) {
   const student = await repo.findStudentById(studentId, {
     attributes: ["studentId", "firstName", "middleName", "lastName", "scholarNumber"],
   });
@@ -511,7 +515,7 @@ export async function listStudentFeeInvoicesByStudentId(studentId) {
 
   return {
     student: formatStudentFeeInvoiceListStudent(student),
-    invoices: (await repo.findStudentFeeInvoicesByStudentId(studentId)).map(
+    invoices: (await repo.findStudentFeeInvoicesByStudentId(studentId, options)).map(
       formatStudentFeeInvoiceListRow
     ),
   };
@@ -534,6 +538,8 @@ function formatFeesInvoiceTableRow(row) {
     balanceDue: payment.balanceDue,
     status: p.paymentStatus.toUpperCase(),
     paymentStatus: p.paymentStatus,
+    isDemand: Boolean(p.isDemand),
+    studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
     createDate: p.createDate,
     dueDate: p.dueDate,
   };
@@ -542,6 +548,7 @@ function formatFeesInvoiceTableRow(row) {
 export async function listAllStudentFeeInvoices({
   feePlanItemId,
   status = "all",
+  isDemand,
   search,
   page = 1,
   limit = 10,
@@ -576,6 +583,7 @@ export async function listAllStudentFeeInvoices({
   const queryResult = await repo.findStudentFeeInvoicesOverview({
     feePlanItemId,
     status,
+    isDemand,
     search,
     page,
     limit,
@@ -623,6 +631,8 @@ export async function listAllStudentFeeInvoices({
       status: p.paymentStatus ? p.paymentStatus.toUpperCase() : "UNPAID",
       paymentStatus: p.paymentStatus || "unpaid",
       invoiceStatus: p.status,
+      isDemand: Boolean(p.isDemand),
+      studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
       createDate: p.createDate,
       dueDate: p.dueDate,
       billingScheduleItemId: p.billingScheduleItemId || null,
@@ -644,6 +654,7 @@ export async function listAllStudentFeeInvoices({
     totalInvoicesCount: queryResult.totalInvoicesCount ?? invoicesCount,
     paidInvoicesCount: queryResult.paidInvoicesCount || 0,
     pendingInvoicesCount: queryResult.pendingInvoicesCount || 0,
+    settledInvoicesCount: queryResult.settledInvoicesCount || 0,
     unpaidInvoicesCount: queryResult.unpaidInvoicesCount || queryResult.pendingInvoicesCount || 0,
     status,
     pagination: {

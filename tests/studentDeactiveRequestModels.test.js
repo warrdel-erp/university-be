@@ -5,6 +5,7 @@ import {
   studentDeactiveFinanceSettlementModel,
   studentDeactiveRequestApprovalModel,
   studentDeactiveRequestModel,
+  studentFeeInvoiceModel,
   studentPenaltyModel,
 } from "../models/index.js";
 import { parseJsonColumnValue } from "../utility/jsonColumn.js";
@@ -99,7 +100,12 @@ describe("Student Deactivation, Penalties & Finance Settlement Models", () => {
         "adjustmentLines",
         "submitter",
         "refundRecorder",
+        "finalDemandInvoice",
       ])
+    );
+
+    expect(Object.keys(studentFeeInvoiceModel.associations)).toEqual(
+      expect.arrayContaining(["deactiveRequest", "demandSettlement"])
     );
   });
 
@@ -166,6 +172,7 @@ describe("Student Deactivation, Penalties & Finance Settlement Models", () => {
       universityId: 1,
       instituteId: 1,
       studentId: 42,
+      finalDemandInvoiceId: 901,
       createdBy: 10,
     });
 
@@ -173,6 +180,35 @@ describe("Student Deactivation, Penalties & Finance Settlement Models", () => {
     expect(settlementInstance.executionStatus).toBe("PROVISIONAL");
     expect(settlementInstance.settlementOutcome).toBe("NIL");
     expect(settlementInstance.releaseDeposit).toBe(true);
+    expect(settlementInstance.finalDemandInvoiceId).toBe(901);
+
+    const demandInvoice = studentFeeInvoiceModel.build({
+      universityId: 1,
+      instituteId: 1,
+      studentId: 42,
+      createDate: "2026-12-16",
+      total: 1500,
+      status: "generated",
+      isDemand: true,
+      paymentStatus: "unpaid",
+      studentDeactiveRequestId: 1,
+    });
+    await expect(demandInvoice.validate()).resolves.toBeDefined();
+    expect(demandInvoice.isDemand).toBe(true);
+
+    const settledInvoice = studentFeeInvoiceModel.build({
+      universityId: 1,
+      instituteId: 1,
+      studentId: 42,
+      createDate: "2026-08-01",
+      total: 10000,
+      status: "generated",
+      isDemand: false,
+      paymentStatus: "settled",
+      studentDeactiveRequestId: 1,
+    });
+    await expect(settledInvoice.validate()).resolves.toBeDefined();
+    expect(settledInvoice.paymentStatus).toBe("settled");
 
     const lostCopy = libraryBookInventoryModel.build({
       libraryBookId: 1,
