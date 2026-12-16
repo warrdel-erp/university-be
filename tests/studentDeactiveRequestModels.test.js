@@ -7,6 +7,7 @@ import {
   studentDeactiveRequestModel,
   studentPenaltyModel,
 } from "../models/index.js";
+import { parseJsonColumnValue } from "../utility/jsonColumn.js";
 
 describe("Student Deactivation, Penalties & Finance Settlement Models", () => {
   test("use `id` primary key and standard tenant scopeConfig", () => {
@@ -187,5 +188,119 @@ describe("Student Deactivation, Penalties & Finance Settlement Models", () => {
       returnRemarks: "Pages torn",
     });
     await expect(issueItem.validate()).resolves.toBeDefined();
+  });
+
+  test("normalizes stringified and double-encoded JSON fields via get() and set()", () => {
+    const rawFinalDecision = JSON.stringify({
+      finalDecision: { decision: "APPROVED", decidedBy: 46 },
+    });
+    const doubleEncodedDocs = JSON.stringify(
+      JSON.stringify([{ fileName: "clearance.pdf", s3Key: "docs/clearance.pdf" }]),
+    );
+
+    const reqFromDb = studentDeactiveRequestModel.build(
+      {
+        universityId: 1,
+        instituteId: 1,
+        studentId: 42,
+        actionType: "WITHDRAW",
+        fromStatus: "active",
+        toStatus: "Left Student",
+        reason: "Transfer",
+        requestDate: "2026-12-10",
+        effectiveDate: "2026-12-15",
+        requestedBy: 10,
+        createdBy: 10,
+        additionalDetails: rawFinalDecision,
+        supportingDocuments: doubleEncodedDocs,
+      },
+      { isNewRecord: false, raw: true },
+    );
+
+    expect(reqFromDb.additionalDetails).toEqual({
+      finalDecision: { decision: "APPROVED", decidedBy: 46 },
+    });
+    expect(reqFromDb.supportingDocuments).toEqual([
+      { fileName: "clearance.pdf", s3Key: "docs/clearance.pdf" },
+    ]);
+    expect(reqFromDb.get({ plain: true }).additionalDetails).toEqual({
+      finalDecision: { decision: "APPROVED", decidedBy: 46 },
+    });
+
+    const reqOnSet = studentDeactiveRequestModel.build({
+      universityId: 1,
+      instituteId: 1,
+      studentId: 42,
+      actionType: "WITHDRAW",
+      fromStatus: "active",
+      toStatus: "Left Student",
+      reason: "Transfer",
+      requestDate: "2026-12-10",
+      effectiveDate: "2026-12-15",
+      requestedBy: 10,
+      createdBy: 10,
+      additionalDetails: rawFinalDecision,
+      supportingDocuments: "not-valid-json",
+    });
+
+    expect(reqOnSet.getDataValue("additionalDetails")).toEqual({
+      finalDecision: { decision: "APPROVED", decidedBy: 46 },
+    });
+    expect(reqOnSet.getDataValue("supportingDocuments")).toBe("not-valid-json");
+
+    const approvalFromDb = studentDeactiveRequestApprovalModel.build(
+      {
+        studentDeactiveRequestId: 1,
+        universityId: 1,
+        instituteId: 1,
+        studentId: 42,
+        department: "LIBRARY",
+        createdBy: 10,
+        cycleSnapshotJson: JSON.stringify({ activeBooksCount: 1, books: [] }),
+        settlementDataJson: JSON.stringify(JSON.stringify({ outcome: "NIL" })),
+      },
+      { isNewRecord: false, raw: true },
+    );
+
+    expect(approvalFromDb.cycleSnapshotJson).toEqual({
+      activeBooksCount: 1,
+      books: [],
+    });
+    expect(approvalFromDb.settlementDataJson).toEqual({ outcome: "NIL" });
+
+    const penaltyFromDb = studentPenaltyModel.build(
+      {
+        penaltyRef: "PN-001",
+        universityId: 1,
+        instituteId: 1,
+        studentId: 42,
+        studentDeactiveRequestId: 1,
+        approvalId: 1,
+        department: "LIBRARY",
+        penaltyType: "Lost book",
+        proposedAmount: 500,
+        reason: "Lost",
+        proposedBy: 10,
+        createdBy: 10,
+        supportingEvidence: JSON.stringify([{ fileName: "proof.png" }]),
+      },
+      { isNewRecord: false, raw: true },
+    );
+
+    expect(penaltyFromDb.supportingEvidence).toEqual([{ fileName: "proof.png" }]);
+  });
+
+  test("parseJsonColumnValue handles null, empty, plain string, and nested JSON strings safely", () => {
+    expect(parseJsonColumnValue(null)).toBeNull();
+    expect(parseJsonColumnValue(undefined)).toBeUndefined();
+    expect(parseJsonColumnValue("")).toBe("");
+    expect(parseJsonColumnValue("   ")).toBe("   ");
+    expect(parseJsonColumnValue('""')).toBe("");
+    expect(parseJsonColumnValue('"hello"')).toBe("hello");
+    expect(parseJsonColumnValue("plain-text")).toBe("plain-text");
+    expect(parseJsonColumnValue('  {"a":1}  ')).toEqual({ a: 1 });
+    expect(parseJsonColumnValue({ already: "object" })).toEqual({
+      already: "object",
+    });
   });
 });

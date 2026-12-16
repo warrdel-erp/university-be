@@ -6,6 +6,7 @@ import instituteModel from "./instituteModel.js";
 import campusModel from "./campusModel.js";
 import studentModel from "./studentModel.js";
 import users from "./userModel.js";
+import { jsonColumnAccessors } from "../utility/jsonColumn.js";
 import {
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
   STUDENT_DEACTIVE_APPROVAL_STATUSES,
@@ -86,11 +87,13 @@ const studentDeactiveRequestApprovalModel = sequelize.define(
       type: DataTypes.JSON,
       allowNull: true,
       field: "cycle_snapshot_json",
+      ...jsonColumnAccessors("cycleSnapshotJson"),
     },
     settlementDataJson: {
       type: DataTypes.JSON,
       allowNull: true,
       field: "settlement_data_json",
+      ...jsonColumnAccessors("settlementDataJson"),
     },
     referenceNo: {
       type: DataTypes.STRING(150),

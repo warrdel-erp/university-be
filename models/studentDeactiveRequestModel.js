@@ -5,6 +5,7 @@ import instituteModel from "./instituteModel.js";
 import campusModel from "./campusModel.js";
 import studentModel from "./studentModel.js";
 import users from "./userModel.js";
+import { jsonColumnAccessors } from "../utility/jsonColumn.js";
 import {
   STUDENT_DEACTIVE_REFERENCE_DATE_TYPES,
   STUDENT_DEACTIVE_REQUEST_STATUSES,
@@ -95,11 +96,13 @@ const studentDeactiveRequestModel = sequelize.define(
       type: DataTypes.JSON,
       allowNull: true,
       field: "additional_details",
+      ...jsonColumnAccessors("additionalDetails"),
     },
     supportingDocuments: {
       type: DataTypes.JSON,
       allowNull: true,
       field: "supporting_documents",
+      ...jsonColumnAccessors("supportingDocuments"),
     },
     impactAcknowledged: {
       type: DataTypes.BOOLEAN,
