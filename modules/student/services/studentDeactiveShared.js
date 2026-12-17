@@ -10,7 +10,10 @@ import {
   toMoneyNumber,
 } from "../../../utility/decimalMoney.js";
 import { isCatalogItemRefundable } from "../../finance/services/refundFeePolicyService.js";
-import { STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS } from "../../../constant.js";
+import {
+  STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
+  STUDENT_DEACTIVE_INTERMEDIATE_STATUS,
+} from "../../../constant.js";
 
 export function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -56,6 +59,14 @@ export function resolveActingUserId(authUser) {
 
 export function isStudentCurrentlyActive(studentStatus) {
   return studentStatus == null || studentStatus === "active";
+}
+
+export function isStudentUnderDeactive(studentStatus) {
+  return studentStatus === STUDENT_DEACTIVE_INTERMEDIATE_STATUS;
+}
+
+export function canFinalizeDeactiveStudentStatus(studentStatus) {
+  return isStudentCurrentlyActive(studentStatus) || isStudentUnderDeactive(studentStatus);
 }
 
 export function buildLibraryCycleSnapshot(issuedRows = [], referenceDate = todayDateString()) {
@@ -490,22 +501,65 @@ export function computeSettlementNumbers({
   };
 }
 
-export function formatApprovalRow(row, penaltyRows = []) {
+export function formatApprovalRow(row, penaltyRows = [], options = {}) {
   if (!row) return null;
   const plain = toPlain(row);
   const penaltyMeta = summarizePenalties(penaltyRows, plain.department);
+  const { liveLibrarySnapshot = null, liveFinanceSnapshot = null, settlementRow = null } =
+    options;
+
+  let pendingCount = Number(plain.pendingCount ?? 0);
+  let dueAmount = toMoneyNumber(plain.dueAmount ?? 0);
+  let refundableAmount = toMoneyNumber(plain.refundableAmount ?? 0);
+  let cycleSnapshotJson = parseJsonColumnValue(plain.cycleSnapshotJson) ?? null;
+
+  if (plain.department === "LIBRARY" && liveLibrarySnapshot) {
+    pendingCount = Number(liveLibrarySnapshot.activeBooksCount ?? 0);
+    dueAmount = penaltyMeta.activeDueTotal;
+    cycleSnapshotJson = liveLibrarySnapshot;
+  } else if (plain.department === "FINANCE" && liveFinanceSnapshot) {
+    pendingCount = Number(liveFinanceSnapshot.unpaidInvoicesCount ?? 0);
+    const livePendingDue = toMoneyNumber(liveFinanceSnapshot.pendingDueAmount ?? 0);
+    const liveDepositPaid = toMoneyNumber(liveFinanceSnapshot.refundableDepositPaid ?? 0);
+    const libPenaltyMeta = summarizePenalties(penaltyRows, "LIBRARY");
+    const isFinalizedSettlement =
+      plain.status === "APPROVED" && livePendingDue === 0 && Boolean(settlementRow);
+
+    if (isFinalizedSettlement) {
+      dueAmount =
+        settlementRow.settlementOutcome === "RECOVERABLE"
+          ? toMoneyNumber(settlementRow.netAmount ?? 0)
+          : toMoneyNumber(plain.dueAmount ?? 0);
+      refundableAmount =
+        settlementRow.settlementOutcome === "REFUNDABLE"
+          ? toMoneyNumber(settlementRow.netAmount ?? 0)
+          : toMoneyNumber(plain.refundableAmount ?? 0);
+    } else {
+      const netPenaltyRecovery = Math.max(
+        0,
+        decimalSubtract(libPenaltyMeta.approvedPenaltyTotal, liveDepositPaid)
+      );
+      dueAmount = decimalAdd(livePendingDue, netPenaltyRecovery);
+      refundableAmount =
+        livePendingDue === 0
+          ? Math.max(0, decimalSubtract(liveDepositPaid, libPenaltyMeta.approvedPenaltyTotal))
+          : 0;
+    }
+    cycleSnapshotJson = liveFinanceSnapshot;
+  }
+
   return {
     id: plain.id,
     studentDeactiveRequestId: plain.studentDeactiveRequestId,
     department: plain.department,
     status: plain.status,
-    pendingCount: Number(plain.pendingCount ?? 0),
-    dueAmount: toMoneyNumber(plain.dueAmount ?? 0),
-    refundableAmount: toMoneyNumber(plain.refundableAmount ?? 0),
+    pendingCount,
+    dueAmount,
+    refundableAmount,
     penaltyApprovalStatus: penaltyMeta.penaltyApprovalStatus,
     totalProposedPenalty: penaltyMeta.totalProposedPenalty,
     approvedPenaltyTotal: penaltyMeta.approvedPenaltyTotal,
-    cycleSnapshotJson: parseJsonColumnValue(plain.cycleSnapshotJson) ?? null,
+    cycleSnapshotJson,
     referenceNo: plain.referenceNo ?? null,
     nocNumber: plain.nocNumber ?? null,
     nocIssuedAt: plain.nocIssuedAt ?? null,

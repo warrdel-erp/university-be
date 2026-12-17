@@ -31,10 +31,10 @@ import {
   LIBRARY_RETURN_CONDITIONS,
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
   STUDENT_DEACTIVE_APPROVAL_STATUSES,
+  STUDENT_DEACTIVE_FINAL_STATUS,
   STUDENT_DEACTIVE_REFERENCE_DATE_TYPES,
   STUDENT_DEACTIVE_REQUEST_STATUSES,
   STUDENT_PENALTY_TYPES,
-  STUDENT_STATUS_VALUES,
 } from "../../../constant.js";
 
 const router = Router();
@@ -100,13 +100,17 @@ const positiveIntSchema = z.coerce
   .int("Must be an integer")
   .positive("Must be a positive integer");
 
-const inactiveTargetStatuses = STUDENT_STATUS_VALUES.filter((s) => s !== "active");
-
 const createStudentDeactiveRequestBodySchema = z
   .object({
     studentId: positiveIntSchema,
     actionType: z.string().trim().min(1, "actionType is required").max(50),
-    toStatus: z.enum(inactiveTargetStatuses),
+    toStatus: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum([STUDENT_DEACTIVE_FINAL_STATUS])
+        .optional()
+        .default(STUDENT_DEACTIVE_FINAL_STATUS)
+    ),
     reason: z.string().trim().min(1, "reason is required").max(255),
     requestDate: optionalDateStringSchema,
     effectiveDate: dateStringSchema,

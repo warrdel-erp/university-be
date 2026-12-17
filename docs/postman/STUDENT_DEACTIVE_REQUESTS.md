@@ -33,7 +33,7 @@ Import `student-deactive-requests.postman_collection.json` in Postman. The colle
 - `student_fee_invoice`, `student_fee_invoice_items`, `student_fee_payment`, `payment_item`: Consolidated settlement demand invoices (`is_demand = true`, `status = "generated"`, `student_deactive_request_id`), 1-click demand payment records (`payment_item.itemType = "STUDENT_FEE_INVOICE"`), and old student open invoices marked `payment_status = "settled"` when Financial NOC is issued.
 
 ### End-to-End Flow
-1. **Submit Request** (`POST /student-deactive-requests`): Creates the request (`CLR-000001`) plus `LIBRARY` and `FINANCE` pending approvals.
+1. **Submit Request** (`POST /student-deactive-requests`): Creates the request (`CLR-000001`), immediately moves `students.student_status` to `"under_deactive"` (blocking new library book issues while preserving existing pending requests untouched), and creates `LIBRARY` & `FINANCE` pending approvals.
 2. **Library Clearance** (`/library*`):
    - Inspect issued books & penalties (`GET /:id/library`).
    - Return issued books (`POST /:id/library/books/return`) with condition `GOOD` / `DAMAGED` / `LOST` and optional `proposedPenaltyAmount`.
@@ -53,7 +53,7 @@ Import `student-deactive-requests.postman_collection.json` in Postman. The colle
    - If net recoverable > 0 (`RECOVERABLE`), generate the single consolidated Demand Invoice (`POST /:id/finance/generate-demand`, `is_demand = true`, `status = "generated"`), then record payment + issue Financial NOC + mark pre-existing open invoices `"settled"` in one click (`POST /:id/finance/demand-payment`), or pay via `POST /studentFeePayment/payment/details` and issue Financial NOC (`POST /:id/finance/issue-noc`).
    - Issue Financial NOC (`POST /:id/finance/issue-noc` -> `NOC-FIN-xxxxxx`) once Library NOC is issued, no `PENDING` penalties remain, and checklist items pass (also marks all pre-existing open student invoices `payment_status = "settled"`).
 4. **Admin Final Decision (Option B)** (`PATCH /:id/final-decision`):
-   - Once Library NOC & Financial NOC are approved and no `PENDING` penalty exists, Admin approves (`students.student_status` updated) or rejects (student kept active).
+   - Once Library NOC & Financial NOC are approved and no `PENDING` penalty exists, Admin approves (`students.student_status` updated from `"under_deactive"` / `"active"` to `"deactive"`) or rejects (any `"under_deactive"` status reverts back to `fromStatus` / `"active"`). Department rejection (`PATCH /:id/approval` with `REJECTED`) also reverts `"under_deactive"` back to `fromStatus` / `"active"`.
 5. **Record Refund Payment** (`POST /:id/finance/refund-payment`):
    - After Final Decision (`overallStatus === "APPROVED"`) on `REFUND_PENDING` cases, Accountant records payout reference & date, updating `executionStatus` to `REFUND_PAID` and issuing voucher `RV-xxxxxx` in `student_deactive_finance_settlements` (without writing to `student_fee_payment`).
 
@@ -69,7 +69,8 @@ Import `student-deactive-requests.postman_collection.json` in Postman. The colle
    - **Success (`200`):** `"Student last attendance fetched successfully"`
 
 1. **`POST /student-deactive-requests`** — Submit deactivation request  
-   - **Body:** `{ studentId, actionType, toStatus, reason, requestDate?, effectiveDate, referenceDateType?, referenceDate?, remarks?, additionalDetails?, supportingDocuments?, impactAcknowledged? }` (JSON or `multipart/form-data`).  
+   - **Body:** `{ studentId, actionType, toStatus? ("deactive", optional default "deactive"), reason, requestDate?, effectiveDate, referenceDateType?, referenceDate?, remarks?, additionalDetails?, supportingDocuments?, impactAcknowledged? }` (JSON or `multipart/form-data`).  
+   - **Side Effect:** Moves student's `student_status` to `"under_deactive"`, blocking new library book issuance (`POST /libraryIssueBook` & adding items via `PATCH /libraryIssueBook`) while permitting book returns. Once finalized by Admin, `student_status` becomes `"deactive"`.  
    - **Success (`201`):** `"Student deactivation request submitted successfully"`
 
 2. **`GET /student-deactive-requests`** — List deactivation requests (role-aware)  

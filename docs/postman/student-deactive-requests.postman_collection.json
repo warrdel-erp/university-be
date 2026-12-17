@@ -129,7 +129,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Transfer to another university\",\n  \"requestDate\": \"2026-12-15\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-10\",\n  \"remarks\": \"Parent submitted written transfer request\",\n  \"impactAcknowledged\": true,\n  \"additionalDetails\": {\n    \"exitCategory\": \"Voluntary Withdrawal\"\n  },\n  \"supportingDocuments\": []\n}",
+              "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"deactive\",\n  \"reason\": \"Student exiting the university\",\n  \"requestDate\": \"2026-12-15\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-10\",\n  \"remarks\": \"Parent submitted written request\",\n  \"impactAcknowledged\": true,\n  \"additionalDetails\": {\n    \"exitCategory\": \"Voluntary Withdrawal\"\n  },\n  \"supportingDocuments\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -145,7 +145,7 @@
                 "student-deactive-requests"
               ]
             },
-            "description": "Submit a student status change / deactivation request. Creates the request record plus `LIBRARY` and `FINANCE` clearance approval rows (`status: PENDING`). Also supports `multipart/form-data` with `supportingDocuments` file uploads."
+            "description": "Submit a student status change / deactivation request. Sets `students.student_status` to `under_deactive` (which blocks new library book issues while allowing returns), creates the request record (`toStatus` optional, defaults to `deactive`) plus `LIBRARY` and `FINANCE` clearance approval rows (`status: PENDING`). Upon final approval, `student_status` becomes `deactive`. Also supports `multipart/form-data` with `supportingDocuments` file uploads."
           },
           "response": [
             {
@@ -164,7 +164,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"studentId\": 42,\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Transfer to another university\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"impactAcknowledged\": true\n}"
+                  "raw": "{\n  \"studentId\": 42,\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"deactive\",\n  \"reason\": \"Student exiting the university\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"impactAcknowledged\": true\n}"
                 },
                 "url": {
                   "raw": "{{base_url}}/student-deactive-requests",

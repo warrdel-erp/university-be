@@ -290,6 +290,10 @@ function matchSimpleWhere(row, where = {}) {
           if (row[key] === val[sym]) return false;
           continue;
         }
+        if (desc.includes("gte")) {
+          if (row[key] == null || row[key] < val[sym]) return false;
+          continue;
+        }
       }
     }
     if (row[key] !== val) return false;
@@ -734,11 +738,11 @@ jest.unstable_mockModule("../models/index.js", () => ({
     name: "library_book_inventory",
     rawAttributes: { inventoryId: {}, studentId: {}, status: {} },
     scopeConfig: { university: false, institute: false, academicYear: false },
-    findAll: jest.fn(async ({ where } = {}) => {
-      if (Number(where?.studentId) !== 42) return [];
+    findAll: jest.fn(async ({ where = {} } = {}) => {
       return LIVE_ISSUED_BOOKS.filter((b) =>
         matchSimpleWhere(b, {
-          ...(where?.status ? { status: where.status } : {}),
+          ...(where?.studentId !== undefined ? { studentId: where.studentId } : {}),
+          ...(where?.status !== undefined ? { status: where.status } : {}),
         })
       ).map(wrapPlain);
     }),
@@ -836,7 +840,7 @@ jest.unstable_mockModule("../models/index.js", () => ({
     update: jest.fn(async (data, { where } = {}) => {
       const matches = LIVE_ISSUE_ITEMS.filter((it) => matchSimpleWhere(it, where));
       for (const row of matches) {
-        Object.assign(row, data);
+        Object.assign(row, { ...data, updatedAt: new Date() });
       }
       return [matches.length];
     }),
@@ -1224,7 +1228,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Left Student",
+        toStatus: "deactive",
         reason: "Personal reasons",
         requestDate: "2026-12-10",
         effectiveDate: "2026-12-15",
@@ -1245,6 +1249,8 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
     expect(res.body.data.clearanceRef).toBe("CLR-000001");
     expect(res.body.data.overallStatus).toBe("PENDING");
     expect(res.body.data.readyForFinalApproval).toBe(false);
+    expect(res.body.data.student.studentStatus).toBe("under_deactive");
+    expect(STUDENTS_DATA[42].studentStatus).toBe("under_deactive");
     expect(res.body.data.approvals).toHaveLength(2);
     expect(settlementsStore).toHaveLength(1);
     expect(settlementsStore[0].executionStatus).toBe("PROVISIONAL");
@@ -1258,14 +1264,13 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
     expect(finApproval.refundableAmount).toBe(12000);
   });
 
-  test("POST /student-deactive-requests rejects duplicate open request (409), inactive student (400), and active toStatus (400)", async () => {
+  test("POST /student-deactive-requests rejects duplicate open request (409), inactive student (400), and non-deactive toStatus (400)", async () => {
     await request(app)
       .post("/student-deactive-requests")
       .set("x-test-role", "ADMIN")
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Left Student",
         reason: "Personal reasons",
         effectiveDate: "2026-12-15",
       })
@@ -1277,7 +1282,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Left Student",
+        toStatus: "deactive",
         reason: "Duplicate attempt",
         effectiveDate: "2026-12-15",
       });
@@ -1315,7 +1320,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Left Student",
+        toStatus: "deactive",
         reason: "Personal reasons",
         effectiveDate: "2026-12-15",
       })
@@ -1406,7 +1411,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: "Personal reasons",
         effectiveDate: "2026-12-15",
       })
@@ -1574,7 +1579,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: "Personal reasons",
         effectiveDate: "2026-12-15",
       })
@@ -1690,7 +1695,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .set("x-test-role", "ADMIN")
       .send({ decision: "APPROVED", remarks: "Deactivation approved" })
       .expect(200);
-    expect(STUDENTS_DATA[42].studentStatus).toBe("Withdrawn");
+    expect(STUDENTS_DATA[42].studentStatus).toBe("deactive");
 
     // 8. Record Refund Payment succeeds after Final Decision, generates RV-000001, prevents future date or duplicate call
     await request(app)
@@ -1728,7 +1733,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: "Leaving university",
         effectiveDate: "2026-12-15",
       })
@@ -1896,7 +1901,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({ decision: "APPROVED", remarks: "Demand paid and old dues settled" })
       .expect(200);
     expect(finalRes.body.data.overallStatus).toBe("APPROVED");
-    expect(STUDENTS_DATA[42].studentStatus).toBe("Withdrawn");
+    expect(STUDENTS_DATA[42].studentStatus).toBe("deactive");
   });
 
   test("External payment via POST /studentFeePayment/payment/details on is_demand invoice syncs settlement and enables issue-noc", async () => {
@@ -1927,7 +1932,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: "Leaving",
         effectiveDate: "2026-12-15",
       })
@@ -1988,7 +1993,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Left Student",
+        toStatus: "deactive",
         reason: "Personal reasons",
         requestDate: "2026-12-10",
         effectiveDate: "2026-12-15",
@@ -2068,7 +2073,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .send({
         studentId: 42,
         actionType: "WITHDRAW",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: "Personal reasons",
         effectiveDate: "2026-12-15",
       })
@@ -2148,19 +2153,19 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .set("x-test-role", "ADMIN")
       .send({ decision: "APPROVED", remarks: "All dues settled" })
       .expect(200);
-    expect(STUDENTS_DATA[42].studentStatus).toBe("Withdrawn");
+    expect(STUDENTS_DATA[42].studentStatus).toBe("deactive");
   });
 
-  test("Accepts all 8 lifecycle deactivation toStatus values and applies them only at Admin final decision", async () => {
-    const lifecycleCases = [
-      { actionType: "CANCEL_ADMISSION", toStatus: "Admission Cancelled" },
-      { actionType: "WITHDRAW", toStatus: "Withdrawn" },
-      { actionType: "DISCONTINUE", toStatus: "Discontinued" },
-      { actionType: "TRANSFER_OUT", toStatus: "Transferred Out" },
-      { actionType: "ACADEMIC_BREAK", toStatus: "On Academic Break" },
-      { actionType: "SUSPEND", toStatus: "Suspended" },
-      { actionType: "TERMINATE", toStatus: "Terminated" },
-      { actionType: "RECORD_DEATH", toStatus: "Deceased" },
+  test("Accepts deactivation action types defaulting to toStatus='deactive' and transitions active -> under_deactive -> deactive", async () => {
+    const actionTypes = [
+      "CANCEL_ADMISSION",
+      "WITHDRAW",
+      "DISCONTINUE",
+      "TRANSFER_OUT",
+      "ACADEMIC_BREAK",
+      "SUSPEND",
+      "TERMINATE",
+      "RECORD_DEATH",
     ];
 
     LIVE_ISSUED_BOOKS = [];
@@ -2168,9 +2173,9 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
     LIVE_INVOICES = [];
     LIVE_PAYMENTS = [];
 
-    for (let i = 0; i < lifecycleCases.length; i += 1) {
+    for (let i = 0; i < actionTypes.length; i += 1) {
       STUDENTS_DATA[42].studentStatus = "active";
-      const { actionType, toStatus } = lifecycleCases[i];
+      const actionType = actionTypes[i];
 
       const createRes = await request(app)
         .post("/student-deactive-requests")
@@ -2178,12 +2183,14 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
         .send({
           studentId: 42,
           actionType,
-          toStatus,
-          reason: `Reason for ${toStatus}`,
+          reason: `Reason for ${actionType}`,
           effectiveDate: "2026-12-15",
           impactAcknowledged: true,
         })
         .expect(201);
+
+      expect(createRes.body.data.toStatus).toBe("deactive");
+      expect(STUDENTS_DATA[42].studentStatus).toBe("under_deactive");
 
       const requestId = createRes.body.data.id;
       await request(app)
@@ -2198,15 +2205,120 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
         .send({ status: "APPROVED", remarks: "Cleared" })
         .expect(200);
 
-      expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+      expect(STUDENTS_DATA[42].studentStatus).toBe("under_deactive");
 
       await request(app)
         .patch(`/student-deactive-requests/${requestId}/final-decision`)
         .set("x-test-role", "ADMIN")
         .send({ decision: "APPROVED", remarks: "Finalized" })
         .expect(200);
-      expect(STUDENTS_DATA[42].studentStatus).toBe(toStatus);
+      expect(STUDENTS_DATA[42].studentStatus).toBe("deactive");
     }
+  });
+
+  test("under_deactive lifecycle: rejects removed/under_deactive toStatus, reverts on reject, and still finalizes legacy active PENDING rows to deactive", async () => {
+    for (const invalidStatus of ["under_deactive", "Withdrawn", "Admission Cancelled"]) {
+      await request(app)
+        .post("/student-deactive-requests")
+        .set("x-test-role", "ADMIN")
+        .send({
+          studentId: 42,
+          actionType: "WITHDRAW",
+          toStatus: invalidStatus,
+          reason: "Invalid target status",
+          effectiveDate: "2026-12-15",
+        })
+        .expect(400);
+    }
+
+    // Department rejection reverts under_deactive back to active
+    const firstReq = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Attempt 1",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("under_deactive");
+
+    await request(app)
+      .patch(`/student-deactive-requests/${firstReq.body.data.id}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "REJECTED", remarks: "Student cancelled exit" })
+      .expect(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // Admin final-decision rejection also reverts under_deactive back to active
+    LIVE_ISSUED_BOOKS = [];
+    LIVE_ISSUE_ITEMS = [];
+    LIVE_INVOICES = [];
+    LIVE_PAYMENTS = [];
+
+    const secondReq = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Attempt 2",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("under_deactive");
+
+    await request(app)
+      .patch(`/student-deactive-requests/${secondReq.body.data.id}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", remarks: "Cleared" })
+      .expect(200);
+    await request(app)
+      .patch(`/student-deactive-requests/${secondReq.body.data.id}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", remarks: "Cleared" })
+      .expect(200);
+    await request(app)
+      .patch(`/student-deactive-requests/${secondReq.body.data.id}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "REJECTED", remarks: "Retained" })
+      .expect(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("active");
+
+    // Legacy PENDING request whose student is still active (e.g. untouched old pending rows with old toStatus) still finalizes to deactive
+    const legacyReq = await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Legacy flow",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+    requestsStore[legacyReq.body.data.id - 1].toStatus = "Admission Cancelled";
+    STUDENTS_DATA[42].studentStatus = "active";
+
+    await request(app)
+      .patch(`/student-deactive-requests/${legacyReq.body.data.id}/approval`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ status: "APPROVED", remarks: "Cleared" })
+      .expect(200);
+    await request(app)
+      .patch(`/student-deactive-requests/${legacyReq.body.data.id}/approval`)
+      .set("x-test-role", "ACCOUNTANT")
+      .send({ status: "APPROVED", remarks: "Cleared" })
+      .expect(200);
+    await request(app)
+      .patch(`/student-deactive-requests/${legacyReq.body.data.id}/final-decision`)
+      .set("x-test-role", "ADMIN")
+      .send({ decision: "APPROVED", remarks: "Approved legacy" })
+      .expect(200);
+    expect(STUDENTS_DATA[42].studentStatus).toBe("deactive");
   });
 
   test("GET /student-deactive-requests/student/:studentId/last-attendance returns last attended & marked dates", async () => {
@@ -2344,7 +2456,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       .set("x-test-role", "ADMIN")
       .field("studentId", "42")
       .field("actionType", "ACADEMIC_BREAK")
-      .field("toStatus", "On Academic Break")
+      .field("toStatus", "deactive")
       .field("reason", "Medical grounds")
       .field("requestDate", "2026-12-15")
       .field("effectiveDate", "2026-12-15")
@@ -2409,7 +2521,7 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
         studentId,
         actionType: "WITHDRAW",
         fromStatus: "active",
-        toStatus: "Withdrawn",
+        toStatus: "deactive",
         reason: `Reason ${i}`,
         requestDate: "2026-12-10",
         effectiveDate: "2026-12-15",
@@ -2564,5 +2676,94 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
       nocIssued: 3,
       total: 25,
     });
+  });
+
+  test("GET /student-deactive-requests and GET /:id always return live pendingCount & dueAmount rather than stale DB snapshots", async () => {
+    LIVE_ISSUED_BOOKS = [];
+    LIVE_ISSUE_ITEMS = [];
+    LIVE_INVOICES = [];
+    LIVE_PAYMENTS = [];
+
+    // Submit with 0 books and 0 invoices -> DB approval rows store pendingCount = 0
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Personal reasons",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    expect(approvalsStore[0].pendingCount).toBe(0);
+    expect(approvalsStore[1].pendingCount).toBe(0);
+
+    // Mutate live books & live invoices directly after request creation (stale snapshot stays 0 in approvalsStore)
+    LIVE_ISSUED_BOOKS = createInitialIssuedBooks();
+    LIVE_ISSUE_ITEMS = createInitialIssueItems();
+    LIVE_INVOICES = createInitialInvoices(); // 1 partial invoice, total 100k, paid 60k, balance 40k
+
+    // Librarian list endpoint must show live pendingCount = 1
+    const libList = await request(app)
+      .get("/student-deactive-requests?page=1&limit=20")
+      .set("x-test-role", "LIBRARIAN")
+      .expect(200);
+    expect(libList.body.data.requests[0].myApproval.pendingCount).toBe(1);
+    expect(libList.body.data.requests[0].approvals[0].cycleSnapshotJson.books).toHaveLength(1);
+
+    // Accountant list endpoint must show live pendingCount = 1 and live dueAmount = 40000
+    const accList = await request(app)
+      .get("/student-deactive-requests?page=1&limit=20")
+      .set("x-test-role", "ACCOUNTANT")
+      .expect(200);
+    expect(accList.body.data.requests[0].myApproval.pendingCount).toBe(1);
+    expect(accList.body.data.requests[0].myApproval.dueAmount).toBe(40000);
+
+    // Admin list & review endpoints must show live pendingCount = 1 for both LIBRARY and FINANCE
+    const adminList = await request(app)
+      .get("/student-deactive-requests?page=1&limit=20")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    const adminLib = adminList.body.data.requests[0].approvals.find((a) => a.department === "LIBRARY");
+    const adminFin = adminList.body.data.requests[0].approvals.find((a) => a.department === "FINANCE");
+    expect(adminLib.pendingCount).toBe(1);
+    expect(adminFin.pendingCount).toBe(1);
+    expect(adminFin.dueAmount).toBe(40000);
+
+    const reviewRes = await request(app)
+      .get("/student-deactive-requests/1")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    const reviewLib = reviewRes.body.data.departmentalClearance.approvals.find(
+      (a) => a.department === "LIBRARY"
+    );
+    const reviewFin = reviewRes.body.data.departmentalClearance.approvals.find(
+      (a) => a.department === "FINANCE"
+    );
+    expect(reviewLib.pendingCount).toBe(1);
+    expect(reviewFin.pendingCount).toBe(1);
+    expect(reviewRes.body.data.financialReview.financeSettlement.pendingCount).toBe(1);
+    expect(reviewRes.body.data.financialReview.financeSnapshot.pendingDueAmount).toBe(40000);
+
+    // Pay the invoice externally and return the book externally -> live counts immediately drop to 0
+    LIVE_ISSUED_BOOKS = [];
+    LIVE_ISSUE_ITEMS = [];
+    LIVE_INVOICES[0].paidAmount = "100000.00";
+    LIVE_INVOICES[0].paymentStatus = "paid";
+
+    const adminListCleared = await request(app)
+      .get("/student-deactive-requests?page=1&limit=20")
+      .set("x-test-role", "ADMIN")
+      .expect(200);
+    expect(
+      adminListCleared.body.data.requests[0].approvals.find((a) => a.department === "LIBRARY")
+        .pendingCount
+    ).toBe(0);
+    expect(
+      adminListCleared.body.data.requests[0].approvals.find((a) => a.department === "FINANCE")
+        .pendingCount
+    ).toBe(0);
   });
 });
