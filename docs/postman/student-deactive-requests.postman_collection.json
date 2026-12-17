@@ -129,7 +129,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Transfer to another university\",\n  \"requestDate\": \"2026-12-15\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-10\",\n  \"remarks\": \"Parent submitted written transfer request\",\n  \"impactAcknowledged\": true,\n  \"additionalDetails\": {\n    \"exitCategory\": \"Voluntary Withdrawal\"\n  },\n  \"supportingDocuments\": []\n}",
+              "raw": "{\n  \"studentId\": {{studentId}},\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"deactive\",\n  \"reason\": \"Student exiting the university\",\n  \"requestDate\": \"2026-12-15\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"referenceDateType\": \"LAST_ATTENDANCE_DATE\",\n  \"referenceDate\": \"2026-12-10\",\n  \"remarks\": \"Parent submitted written request\",\n  \"impactAcknowledged\": true,\n  \"additionalDetails\": {\n    \"exitCategory\": \"Voluntary Withdrawal\"\n  },\n  \"supportingDocuments\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -145,7 +145,7 @@
                 "student-deactive-requests"
               ]
             },
-            "description": "Submit a student status change / deactivation request. Creates the request record plus `LIBRARY` and `FINANCE` clearance approval rows (`status: PENDING`). Also supports `multipart/form-data` with `supportingDocuments` file uploads."
+            "description": "Submit a student status change / deactivation request. Sets `students.student_status` to `under_deactive` (which blocks new library book issues while allowing returns), creates the request record (`toStatus` optional, defaults to `deactive`) plus `LIBRARY` and `FINANCE` clearance approval rows (`status: PENDING`). Upon final approval, `student_status` becomes `deactive`. Also supports `multipart/form-data` with `supportingDocuments` file uploads."
           },
           "response": [
             {
@@ -164,7 +164,7 @@
                 ],
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"studentId\": 42,\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"Left Student\",\n  \"reason\": \"Transfer to another university\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"impactAcknowledged\": true\n}"
+                  "raw": "{\n  \"studentId\": 42,\n  \"actionType\": \"Deactivate\",\n  \"toStatus\": \"deactive\",\n  \"reason\": \"Student exiting the university\",\n  \"effectiveDate\": \"2026-12-15\",\n  \"impactAcknowledged\": true\n}"
                 },
                 "url": {
                   "raw": "{{base_url}}/student-deactive-requests",
@@ -1423,6 +1423,180 @@
           ]
         },
         {
+          "name": "18a. Generate Demand Invoice (Consolidated)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}",
+                "description": "JWT accessToken cookie (ACCOUNTANT / ADMIN)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"invoicesReconciled\": true,\n  \"futureBillingReviewed\": true,\n  \"releaseDeposit\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/{{requestId}}/finance/generate-demand",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "{{requestId}}",
+                "finance",
+                "generate-demand"
+              ]
+            },
+            "description": "Generates exactly **1 consolidated Demand Invoice** (`is_demand = true`, `status = \"generated\"`, `payment_status = \"unpaid\"`) on `student_fee_invoice` + 1 `student_fee_invoice_items` row covering all approved penalties and net recoverable dues (`409` if already generated for this request).\n\n**Optional Body Fields:** `feeTypeCatalogId`, `createDate` (`YYYY-MM-DD`), `dueDate` (`YYYY-MM-DD`), `invoicesReconciled`, `futureBillingReviewed`, `releaseDeposit`."
+          },
+          "response": [
+            {
+              "name": "201 Created — Demand Invoice Generated",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Cookie",
+                    "value": "accessToken={{token}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"invoicesReconciled\": true,\n  \"futureBillingReviewed\": true\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/student-deactive-requests/1/finance/generate-demand",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "student-deactive-requests",
+                    "1",
+                    "finance",
+                    "generate-demand"
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Settlement demand invoice generated successfully\",\n  \"data\": {\n    \"requestId\": 1,\n    \"demandInvoice\": {\n      \"studentFeeInvoiceId\": 105,\n      \"invoiceNumber\": \"INV-000105\",\n      \"isDemand\": true,\n      \"status\": \"generated\",\n      \"paymentStatus\": \"unpaid\",\n      \"total\": 8500,\n      \"studentDeactiveRequestId\": 1\n    },\n    \"finalSettlement\": {\n      \"canGenerateDemand\": false,\n      \"canRecordDemandPayment\": true\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
+          "name": "18b. Record Demand Payment & Issue Financial NOC",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}",
+                "description": "JWT accessToken cookie (ACCOUNTANT / ADMIN)"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMethod\": \"cash\",\n  \"paymentDate\": \"2026-12-16\",\n  \"paymentReference\": \"DEM-RCPT-20261216\",\n  \"remarks\": \"Demand collected, NOC issued, prior open invoices settled\",\n  \"issueNoc\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/student-deactive-requests/{{requestId}}/finance/demand-payment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "student-deactive-requests",
+                "{{requestId}}",
+                "finance",
+                "demand-payment"
+              ]
+            },
+            "description": "1-Click Payment for the consolidated Demand Invoice (`is_demand = true`).\n\n**In a single atomic DB transaction:**\n1. Creates `student_fee_payment` + `payment_item` (`itemType = \"STUDENT_FEE_INVOICE\"`).\n2. Marks Demand Invoice `payment_status = \"paid\"`.\n3. Sets `settlement.finalDemandCollected = true` and `paymentReference`.\n4. When `issueNoc !== false` (default), issues Financial NOC (`NOC-FIN-xxxxxx`, `executionStatus = \"PAYMENT_RECEIVED\"`) and marks all pre-existing open invoices (`is_demand = false`, `payment_status IN (\"unpaid\", \"partial\")`) as `payment_status = \"settled\"`."
+          },
+          "response": [
+            {
+              "name": "200 OK — Demand Payment Recorded & NOC Issued",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Cookie",
+                    "value": "accessToken={{token}}"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"paymentMethod\": \"cash\",\n  \"paymentDate\": \"2026-12-16\",\n  \"paymentReference\": \"DEM-RCPT-20261216\",\n  \"issueNoc\": true\n}"
+                },
+                "url": {
+                  "raw": "{{base_url}}/student-deactive-requests/1/finance/demand-payment",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "student-deactive-requests",
+                    "1",
+                    "finance",
+                    "demand-payment"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "body": "{\n  \"success\": true,\n  \"message\": \"Demand payment recorded and Financial NOC issued successfully\",\n  \"data\": {\n    \"requestId\": 1,\n    \"demandInvoice\": {\n      \"studentFeeInvoiceId\": 105,\n      \"isDemand\": true,\n      \"paymentStatus\": \"paid\",\n      \"total\": 8500\n    },\n    \"paymentTransaction\": {\n      \"studentFeePaymentId\": 88,\n      \"amount\": 8500,\n      \"referenceNumber\": \"DEM-RCPT-20261216\",\n      \"transactionId\": \"TXN-...\"\n    }\n  }\n}"
+            }
+          ]
+        },
+        {
           "name": "19. Issue Financial NOC",
           "request": {
             "method": "POST",
@@ -1462,7 +1636,7 @@
                 "issue-noc"
               ]
             },
-            "description": "Issues Financial NOC (`status = APPROVED`, generates `nocNumber` like `NOC-FIN-000001`).\n\n**Guards:**\n- Library NOC (`LIBRARY === \"APPROVED\"`) must already be issued.\n- No `PENDING` penalties may remain in `student_penalties`.\n- `invoicesReconciled` and `futureBillingReviewed` must be `true`.\n- If `netPayable > 0`, `finalDemandCollected: true` and `paymentReference` (or `referenceNo`) are required (`executionStatus -> PAYMENT_RECEIVED`).\n- If `netRefundable > 0`, sets `executionStatus = \"REFUND_PENDING\"`."
+            "description": "Issues Financial NOC (`status = APPROVED`, generates `nocNumber` like `NOC-FIN-000001`) and marks all pre-existing open student invoices (`is_demand = false`, `payment_status IN (\"unpaid\", \"partial\")`) as `payment_status = \"settled\"`.\n\n**Guards:**\n- Library NOC (`LIBRARY === \"APPROVED\"`) must already be issued.\n- No `PENDING` penalties may remain in `student_penalties`.\n- `invoicesReconciled` and `futureBillingReviewed` must be `true`.\n- If `netPayable > 0`, the consolidated Demand Invoice (`finalDemandInvoiceId`) must be generated and fully `paid` (`executionStatus -> PAYMENT_RECEIVED`).\n- If `netRefundable > 0`, sets `executionStatus = \"REFUND_PENDING\"`."
           },
           "response": [
             {
@@ -1595,6 +1769,135 @@
               "body": "{\n  \"success\": true,\n  \"message\": \"Refund payment recorded successfully\",\n  \"data\": {\n    \"requestId\": 1,\n    \"clearanceRef\": \"CLR-000001\",\n    \"workflowState\": {\n      \"executionStatus\": \"REFUND_PAID\",\n      \"paymentReference\": \"NEFT-20261215-7741\",\n      \"refundVoucherNo\": \"RV-000001\",\n      \"refundPaymentDate\": \"2026-12-15\",\n      \"canRecordRefundPayment\": false\n    },\n    \"refundVoucher\": {\n      \"voucherNo\": \"RV-000001\",\n      \"clearanceRef\": \"CLR-000001\",\n      \"student\": {\n        \"id\": 42\n      },\n      \"amount\": 12000,\n      \"paymentDate\": \"2026-12-15\",\n      \"paymentReference\": \"NEFT-20261215-7741\",\n      \"recordedAt\": \"2026-12-15T10:15:00.000Z\"\n    }\n  }\n}"
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "4. Invoice List & Payment (Demand / Settled)",
+      "description": "Filter Demand Invoices (`isDemand=true`), view settled pre-deactivation invoices (`status=settled`), or pay a Demand Invoice through the standard Fee Payment API.",
+      "item": [
+        {
+          "name": "21. List Demand Invoices (isDemand=true)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/studentFeeInvoice/all?isDemand=true&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "studentFeeInvoice",
+                "all"
+              ],
+              "query": [
+                {
+                  "key": "isDemand",
+                  "value": "true"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Returns only Demand Invoices (`is_demand = true`) generated from deactivation settlements. Also supports `isDemand=false` for regular invoices."
+          }
+        },
+        {
+          "name": "22. List Settled Invoices (status=settled)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/studentFeeInvoice/all?status=settled&page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "studentFeeInvoice",
+                "all"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "settled"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Returns invoices marked `payment_status = \"settled\"` after Financial NOC issuance."
+          }
+        },
+        {
+          "name": "23. Pay Demand Invoice via Fee Payment API",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Cookie",
+                "value": "accessToken={{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentId\": 1,\n  \"studentFeeInvoiceId\": 105,\n  \"amount\": 8500,\n  \"paymentMethod\": \"bank_transfer\",\n  \"paymentDate\": \"2026-12-16\",\n  \"referenceNumber\": \"UTR-20261216-001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentFeePayment/payment/details",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "studentFeePayment",
+                "payment",
+                "details"
+              ]
+            },
+            "description": "Standard Fee Payment endpoint. Automatically syncs `student_deactive_finance_settlements` (`finalDemandCollected = true`) when an `is_demand = true` invoice becomes `paid`, and blocks payments against `settled` invoices (`400`)."
+          }
         }
       ]
     }

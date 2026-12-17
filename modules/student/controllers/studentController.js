@@ -248,7 +248,9 @@ export const getSectionStudentMapping = async (req, res) => {
     return res.status(200).send(result);
   } catch (error) {
     console.error("Error in getting section student mapping:", error);
-    return res.status(500).send("Internal Server Error");
+    return res
+      .status(error.statusCode || 500)
+      .send(error.statusCode ? error.message : "Internal Server Error");
   }
 };
 

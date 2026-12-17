@@ -21,12 +21,14 @@ export async function findStudentFeeInvoiceForPayment(studentFeeInvoiceId, optio
       "studentFeeInvoiceId",
       "studentId",
       "billingScheduleItemId",
+      "studentDeactiveRequestId",
       "instituteId",
       "baseAmount",
       "discountAmount",
       "total",
       "paidAmount",
       "status",
+      "isDemand",
       "paymentStatus",
     ],
     transaction: options.transaction,
@@ -172,6 +174,38 @@ export async function updateInvoicePaymentStatus(
       individualHooks: true,
     }
   );
+}
+
+export async function syncSettlementOnDemandPayment(
+  studentDeactiveRequestId,
+  finalDemandInvoiceId,
+  paymentReference,
+  updatedBy,
+  options = {}
+) {
+  if (
+    !studentDeactiveRequestId ||
+    !model.studentDeactiveFinanceSettlementModel ||
+    typeof model.studentDeactiveFinanceSettlementModel.update !== "function"
+  ) {
+    return [0];
+  }
+
+  const patch = {
+    finalDemandCollected: true,
+    updatedBy: updatedBy ? Number(updatedBy) : null,
+  };
+  if (paymentReference) {
+    patch.paymentReference = String(paymentReference).trim();
+  }
+
+  return scoped(model.studentDeactiveFinanceSettlementModel).update(patch, {
+    where: {
+      studentDeactiveRequestId: Number(studentDeactiveRequestId),
+      finalDemandInvoiceId: Number(finalDemandInvoiceId),
+    },
+    transaction: options.transaction,
+  });
 }
 
 export async function findStudentFeePaymentById(studentFeePaymentId, options = {}) {
@@ -386,7 +420,11 @@ export async function findGeneratedInvoicesForPaymentDetails(
   { billingScheduleItemId } = {},
   options = {}
 ) {
-  const where = { studentId, status: "generated" };
+  const where = {
+    studentId,
+    status: "generated",
+    paymentStatus: { [Op.ne]: "settled" },
+  };
   if (billingScheduleItemId != null) {
     where.billingScheduleItemId = Number(billingScheduleItemId);
   }
@@ -397,11 +435,13 @@ export async function findGeneratedInvoicesForPaymentDetails(
       "studentFeeInvoiceId",
       "studentId",
       "billingScheduleItemId",
+      "studentDeactiveRequestId",
       "baseAmount",
       "discountAmount",
       "total",
       "paidAmount",
       "paymentStatus",
+      "isDemand",
       "createDate",
       "dueDate",
       "status",

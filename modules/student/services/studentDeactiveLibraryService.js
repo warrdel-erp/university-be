@@ -3,7 +3,6 @@ import * as libraryServices from "../../library/services/libraryIssueBookTransac
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import { toMoneyNumber } from "../../../utility/decimalMoney.js";
-import { parseJsonColumnValue } from "../../../utility/jsonColumn.js";
 import {
   STUDENT_PENALTY_BOOK_REQUIRED_TYPES,
   STUDENT_PENALTY_TYPES,
@@ -32,25 +31,18 @@ function mapReturnConditionToUiStatus(issueItemRow) {
   return "Returned";
 }
 
-async function buildUnifiedLibraryBookList(requestRow, libraryApproval, options = {}) {
-  const plainApproval = toPlain(libraryApproval);
-  const snapshotJson = parseJsonColumnValue(plainApproval?.cycleSnapshotJson);
-  const snapshotBooks = Array.isArray(snapshotJson?.books)
-    ? snapshotJson.books
-    : [];
-
-  const snapshotItemIds = snapshotBooks
-    .map((b) => b.libraryBookIssueInventoryItemId)
-    .filter((id) => id != null);
-  const snapshotInventoryIds = snapshotBooks
-    .map((b) => b.inventoryId)
+async function buildUnifiedLibraryBookList(requestRow, penaltyRows = [], options = {}) {
+  const penaltyItemIds = (Array.isArray(penaltyRows) ? penaltyRows : [])
+    .map((p) => p.libraryBookIssueInventoryItemId)
     .filter((id) => id != null);
 
   const centralizedItems = await repo.findLibraryBooksForClearance(
     requestRow.studentId,
-    snapshotItemIds,
-    snapshotInventoryIds,
-    options
+    penaltyItemIds,
+    {
+      ...options,
+      sinceDate: requestRow.createdAt,
+    }
   );
 
   const refDate = todayDateString();
@@ -85,36 +77,16 @@ async function buildUnifiedLibraryBookList(requestRow, libraryApproval, options 
     });
   }
 
-  // Fallback to live issued books + snapshot rows when issue-item join table is not populated (e.g. unit mocks)
+  // Fallback to live issued books when issue-item join table is not populated (e.g. unit mocks)
   const liveIssued = await repo.findIssuedBooksForStudent(requestRow.studentId, options);
   const liveSnapshot = buildLibraryCycleSnapshot(liveIssued, refDate);
-  const liveInventorySet = new Set(liveSnapshot.books.map((b) => b.inventoryId));
-  const merged = [];
-
-  for (const book of liveSnapshot.books) {
-    merged.push({
-      ...book,
-      returnDate: null,
-      returnCondition: null,
-      returnRemarks: null,
-      status: "Pending",
-    });
-  }
-
-  for (const snap of snapshotBooks) {
-    if (!liveInventorySet.has(snap.inventoryId)) {
-      merged.push({
-        ...snap,
-        returnDate: null,
-        returnCondition: "GOOD",
-        returnRemarks: null,
-        status: "Returned",
-        isOverdue: false,
-      });
-    }
-  }
-
-  return merged;
+  return liveSnapshot.books.map((book) => ({
+    ...book,
+    returnDate: null,
+    returnCondition: null,
+    returnRemarks: null,
+    status: "Pending",
+  }));
 }
 
 export async function buildLibraryClearancePayload(
@@ -124,10 +96,8 @@ export async function buildLibraryClearancePayload(
 ) {
   const plainReq = toPlain(requestRow);
   const plainApproval = toPlain(libraryApproval);
-  const [allBooks, penaltyRows] = await Promise.all([
-    buildUnifiedLibraryBookList(plainReq, plainApproval, { transaction }),
-    repo.findPenaltiesByRequestId(plainReq.id, { transaction }),
-  ]);
+  const penaltyRows = await repo.findPenaltiesByRequestId(plainReq.id, { transaction });
+  const allBooks = await buildUnifiedLibraryBookList(plainReq, penaltyRows, { transaction });
 
   const penaltySummary = summarizePenalties(penaltyRows, "LIBRARY");
   const pendingBooks = allBooks.filter((b) => b.status === "Pending").length;
@@ -338,7 +308,7 @@ export async function returnBookInLibraryClearance({ requestId, body, authUser }
   );
 }
 
-async function resolvePenaltyBookLink(requestRow, targetApproval, body, transaction) {
+async function resolvePenaltyBookLink(requestRow, body, transaction) {
   const requiresBook = STUDENT_PENALTY_BOOK_REQUIRED_TYPES.includes(body.penaltyType);
   if (
     !requiresBook &&
@@ -355,7 +325,12 @@ async function resolvePenaltyBookLink(requestRow, targetApproval, body, transact
     );
   }
 
-  const allBooks = await buildUnifiedLibraryBookList(requestRow, targetApproval, { transaction });
+  const existingPenalties = await repo.findPenaltiesByRequestId(requestRow.id, {
+    transaction,
+  });
+  const allBooks = await buildUnifiedLibraryBookList(requestRow, existingPenalties, {
+    transaction,
+  });
   const match = allBooks.find((b) =>
     body.libraryBookIssueInventoryItemId != null
       ? Number(b.libraryBookIssueInventoryItemId) ===
@@ -418,7 +393,6 @@ export async function addLibraryPenalty({ requestId, body, files, authUser }) {
 
       const bookLink = await resolvePenaltyBookLink(
         requestRow,
-        targetApproval,
         body,
         transaction
       );
@@ -548,7 +522,6 @@ export async function updateLibraryPenalty({
 
       const bookLink = await resolvePenaltyBookLink(
         requestRow,
-        targetApproval,
         {
           penaltyType: nextPenaltyType,
           libraryBookIssueInventoryItemId: nextItemId,

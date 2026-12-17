@@ -7,6 +7,7 @@ import instituteModel from "./instituteModel.js";
 import campusModel from "./campusModel.js";
 import studentModel from "./studentModel.js";
 import feePolicyModel from "./feePolicyModel.js";
+import studentFeeInvoiceModel from "./studentFeeInvoiceModel.js";
 import users from "./userModel.js";
 import {
   FINANCE_EXECUTION_STATUSES,
@@ -104,6 +105,16 @@ const studentDeactiveFinanceSettlementModel = sequelize.define(
       allowNull: false,
       defaultValue: false,
       field: "final_demand_collected",
+    },
+    finalDemandInvoiceId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      unique: true,
+      field: "final_demand_invoice_id",
+      references: {
+        model: studentFeeInvoiceModel,
+        key: "student_fee_invoice_id",
+      },
     },
     feePolicyId: {
       type: DataTypes.INTEGER,

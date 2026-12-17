@@ -46,8 +46,10 @@ export async function getStudentFeeInvoiceById(req, res) {
 
 export async function listStudentFeeInvoicesByStudent(req, res) {
   try {
-    const { studentId } = req.query;
-    const data = await studentFeeInvoiceService.listStudentFeeInvoicesByStudentId(studentId);
+    const { studentId, isDemand } = req.query;
+    const data = await studentFeeInvoiceService.listStudentFeeInvoicesByStudentId(studentId, {
+      isDemand,
+    });
     return SuccessResponse(res, 200, "Student fee invoices fetched successfully", data);
   } catch (error) {
     return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
@@ -56,10 +58,11 @@ export async function listStudentFeeInvoicesByStudent(req, res) {
 
 export async function listAllStudentFeeInvoices(req, res) {
   try {
-    const { feePlanItemId, status, search, page, limit } = req.query;
+    const { feePlanItemId, status, isDemand, search, page, limit } = req.query;
     const data = await studentFeeInvoiceService.listAllStudentFeeInvoices({
       feePlanItemId,
       status,
+      isDemand,
       search,
       page,
       limit,

@@ -2,6 +2,7 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import * as repo from "../repository/libraryIssueBookTransactionRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { STUDENT_DEACTIVE_INTERMEDIATE_STATUS } from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -41,12 +42,23 @@ function assertUniqueInventoryIdsInPayload(inventoryItems) {
   }
 }
 
+async function resolveEligibleStudentId(memberId, transaction) {
+  const profile = await repo.resolveStudentIssueMemberProfile(memberId, transaction);
+  if (!profile) {
+    throw httpError("Student not found", 404);
+  }
+  if (profile.studentStatus === STUDENT_DEACTIVE_INTERMEDIATE_STATUS) {
+    throw httpError(
+      "Cannot issue book: student deactivation is in progress ('under_deactive')",
+      400,
+    );
+  }
+  return profile.studentId;
+}
+
 async function normalizeIssueMember(memberId, memberType, transaction) {
   if (memberType === "STUDENT") {
-    const studentId = await repo.resolveStudentIssueMemberId(memberId, transaction);
-    if (!studentId) {
-      throw httpError("Student not found", 404);
-    }
+    const studentId = await resolveEligibleStudentId(memberId, transaction);
     return { memberId: studentId, memberType };
   }
 
@@ -229,6 +241,9 @@ export async function updateLibraryIssueBookTransaction(body) {
     }
 
     if (inventoryItems !== undefined) {
+      if (inventoryItems.length > 0 && memberType === "STUDENT") {
+        await resolveEligibleStudentId(memberId, transaction);
+      }
       const returnDate = toDateOnlyString(new Date());
       assertReturnDateOnOrAfterIssueDate(issueDate, returnDate);
       await repo.returnAllActiveIssueItemsForTransaction(

@@ -4997,6 +4997,24 @@ studentDeactiveFinanceAdjustmentLineModel.belongsTo(feePolicyModel, {
   as: "feePolicy",
 });
 
+studentFeeInvoiceModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+studentDeactiveRequestModel.hasMany(studentFeeInvoiceModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveInvoices",
+});
+
+studentDeactiveFinanceSettlementModel.belongsTo(studentFeeInvoiceModel, {
+  foreignKey: "finalDemandInvoiceId",
+  as: "finalDemandInvoice",
+});
+studentFeeInvoiceModel.hasOne(studentDeactiveFinanceSettlementModel, {
+  foreignKey: "finalDemandInvoiceId",
+  as: "demandSettlement",
+});
+
 import { registerAuditedModels } from "../utility/audit/registerAuditHooks.js";
 
 registerAuditedModels(sequelize.models);

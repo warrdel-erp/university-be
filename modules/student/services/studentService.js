@@ -1449,6 +1449,7 @@ export async function sectionStudentMapping(data, createdBy) {
 
       const placement = await resolveClassSectionPlacementFromTermId(
         entryData.classSectionTermId,
+        { transaction },
       );
       if (placement?.classSectionsId) {
         await historyRepository.createHistory({
@@ -1475,7 +1476,7 @@ export async function getSectionStudentMapping(
   classSectionTermId,
   academicYearId,
   term,
-  { page = 1, limit = 10, search } = {},
+  { page = 1, limit = 10, search, batchId } = {},
 ) {
   const data = await studentRepository.getSectionStudentMapping(
     classSectionTermId,
