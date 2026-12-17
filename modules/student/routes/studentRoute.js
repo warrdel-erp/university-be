@@ -514,9 +514,17 @@ const promoteStudentBodySchema = z.union([
   ),
 ]);
 
+const emptyOrUndefinedToUndefined = (val) =>
+  val === "" || val === null || val === undefined || val === "undefined"
+    ? undefined
+    : val;
+
 const sectionStudentMappingQuerySchema = z.object({
-  classSectionTermId: z.coerce.number().int().nonnegative().optional(),
-  term: z.coerce.number().int().positive().optional(),
+  classSectionTermId: z.preprocess(
+    emptyOrUndefinedToUndefined,
+    z.coerce.number().int().nonnegative().optional(),
+  ),
+  term: z.preprocess(emptyOrUndefinedToUndefined, positiveIntegerId.optional()),
   batchId: optionalPositiveIntegerIdList,
   page: z.coerce
     .number()
