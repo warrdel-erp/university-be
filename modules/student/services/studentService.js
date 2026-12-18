@@ -767,6 +767,16 @@ const PROGRAM_LEVEL_EXCEL_KEYS = new Set([
   "programlevelid",
 ]);
 
+const PROTECTED_IMPORT_EXCEL_KEYS = new Set([
+  "studentid",
+  "uuid",
+  "userid",
+  "createdat",
+  "updatedat",
+  "deletedat",
+  "createdby",
+]);
+
 function createHttpError(message, statusCode = 400) {
   const error = new Error(message);
   error.statusCode = statusCode;
@@ -783,14 +793,25 @@ function isEmptyImportRow(row) {
   return true;
 }
 
-/** Removes redundant program/course-level headers from Excel rows since level is selected in the form. */
+/**
+ * Strips redundant program/course-level headers, system-managed fields, and blank cells
+ * so empty Excel cells do not trigger strict SQL errors on nullable INT/DATE/ENUM columns.
+ */
 function stripProgramLevelKeys(rawRow = {}) {
   const cleaned = {};
   for (const key of Object.keys(rawRow)) {
-    if (PROGRAM_LEVEL_EXCEL_KEYS.has(normalizeStatusHeaderKey(key))) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (
+      PROGRAM_LEVEL_EXCEL_KEYS.has(normalizedKey) ||
+      PROTECTED_IMPORT_EXCEL_KEYS.has(normalizedKey)
+    ) {
       continue;
     }
-    cleaned[key] = rawRow[key];
+    const val = rawRow[key];
+    if (val === undefined || val === null || String(val).trim() === "") {
+      continue;
+    }
+    cleaned[key] = val;
   }
   return cleaned;
 }

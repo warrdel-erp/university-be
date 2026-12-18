@@ -207,6 +207,49 @@ describe("POST /student/import route integration", () => {
     expect(mockAddStudent.mock.calls[0][0].courseLevelId).toBe(200);
   });
 
+  it("handles FormData undefined/null strings and strips blank optional Excel cells", async () => {
+    const buffer = createStudentWorkbookBuffer([
+      {
+        firstName: "Neha",
+        fatherName: "Ramesh",
+        email: "neha@example.com",
+        phoneNumber: "9000000004",
+        birthDate: "2004-10-12",
+        pPincode: "",
+        cPincode: "",
+        cancelDate: "",
+        specializationId: "",
+        uuid: "",
+        studentId: "",
+        CourseLevel: "",
+      },
+    ]);
+
+    const res = await request(app)
+      .post("/student/import")
+      .field("campusId", "11")
+      .field("instituteId", "12")
+      .field("sessionId", "31")
+      .field("courseLevelId", "undefined")
+      .field("affiliatedUniversityId", "null")
+      .field("roleId", "undefined")
+      .field("courseId", "40")
+      .field("classSectionTermId", "117")
+      .attach("student", buffer, "students.xlsx");
+
+    expect(res.status).toBe(200);
+    const payload = mockAddStudent.mock.calls[0][0];
+    expect(payload.courseLevelId).toBe(200);
+    expect(payload.affiliatedUniversityId).toBeNull();
+    expect(payload).not.toHaveProperty("pPincode");
+    expect(payload).not.toHaveProperty("cPincode");
+    expect(payload).not.toHaveProperty("cancelDate");
+    expect(payload).not.toHaveProperty("specializationId");
+    expect(payload).not.toHaveProperty("uuid");
+    expect(payload).not.toHaveProperty("studentId");
+    expect(payload).not.toHaveProperty("CourseLevel");
+  });
+
   it("returns 400 when uploaded file buffer is empty", async () => {
     const res = await request(app)
       .post("/student/import")
