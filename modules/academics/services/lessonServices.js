@@ -514,6 +514,7 @@ export async function addLesson(data, createdBy, updatedBy) {
     const window = await lectureWindowRepository.getLectureWindowById(
       data.lectureWindowId,
       data.academicYearId,
+      null,
       { transaction }
     );
     if (!window) {
@@ -603,6 +604,7 @@ export async function updateLesson(lessonId, data, updatedBy) {
         const window = await lectureWindowRepository.getLectureWindowById(
           data.lectureWindowId,
           data.academicYearId,
+          null,
           { transaction }
         );
         if (!window) {
@@ -930,7 +932,12 @@ export async function getSimpleLessonList(whereClause) {
 
 export async function linkLessonsToWindow(lectureWindowId, lessonIds, updatedBy, academicYearId) {
   return withAuditEvent(AUDIT_EVENTS.LESSON_WINDOW_LINK, async ({ transaction }) => {
-    const window = await lectureWindowRepository.getLectureWindowById(lectureWindowId, academicYearId, { transaction });
+    const window = await lectureWindowRepository.getLectureWindowById(
+      lectureWindowId,
+      academicYearId,
+      null,
+      { transaction }
+    );
     if (!window) {
       throw new Error("Lecture window not found");
     }
