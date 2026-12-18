@@ -155,14 +155,14 @@ export async function findFeePlanItemById(feePlanItemId, options = {}) {
 export async function findStudentById(studentId, options = {}) {
   return scoped(model.studentModel).findOne({
     where: { studentId },
-    attributes: options.attributes ?? ["studentId", "instituteId", "batchId"],
+    attributes: options.attributes ?? ["studentId", "instituteId", "batchId", "studentStatus"],
     transaction: options.transaction,
   });
 }
 
 export async function findStudentsByBatchId(batchId, options = {}) {
   return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findAll({
-    attributes: ["studentId", "instituteId", "batchId"],
+    attributes: ["studentId", "instituteId", "batchId", "studentStatus"],
     where: { batchId: Number(batchId) },
     transaction: options.transaction,
   });
@@ -171,7 +171,7 @@ export async function findStudentsByBatchId(batchId, options = {}) {
 export async function findStudentsByIds(studentIds, options = {}) {
   if (!studentIds.length) return [];
   return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findAll({
-    attributes: ["studentId", "instituteId", "batchId"],
+    attributes: ["studentId", "instituteId", "batchId", "studentStatus"],
     where: { studentId: { [Op.in]: studentIds } },
     transaction: options.transaction,
   });

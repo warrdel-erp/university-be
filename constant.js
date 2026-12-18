@@ -162,8 +162,32 @@ export const STUDENT_STATUS_OPTIONS = [
   { label: "Under Deactive", value: "under_deactive" },
 ];
 
+export const STUDENT_ACTIVE_STATUS = "active";
 export const STUDENT_DEACTIVE_INTERMEDIATE_STATUS = "under_deactive";
 export const STUDENT_DEACTIVE_FINAL_STATUS = "deactive";
+
+/** True when studentStatus is active or unset (legacy null). */
+export function isStudentStatusActive(studentStatus) {
+  return studentStatus == null || studentStatus === STUDENT_ACTIVE_STATUS;
+}
+
+/** Sequelize WHERE clause matching active ('active' or legacy NULL) students. */
+export function buildActiveStudentStatusWhere(Op) {
+  return {
+    [Op.or]: [
+      { studentStatus: STUDENT_ACTIVE_STATUS },
+      { studentStatus: null },
+    ],
+  };
+}
+
+/** Returns a consistent HTTP error message when blocking operations for non-active students. */
+export function formatInactiveStudentBlockMessage(studentStatus, actionLabel = "perform action") {
+  if (studentStatus === STUDENT_DEACTIVE_INTERMEDIATE_STATUS) {
+    return `Cannot ${actionLabel}: student deactivation is in progress ('under_deactive')`;
+  }
+  return `Cannot ${actionLabel}: student is inactive (status: '${studentStatus}')`;
+}
 
 export const STUDENT_STATUS_VALUES = STUDENT_STATUS_OPTIONS.map((o) => o.value);
 

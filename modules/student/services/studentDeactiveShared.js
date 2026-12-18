@@ -11,6 +11,7 @@ import {
 } from "../../../utility/decimalMoney.js";
 import { isCatalogItemRefundable } from "../../finance/services/refundFeePolicyService.js";
 import {
+  isStudentStatusActive,
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
   STUDENT_DEACTIVE_INTERMEDIATE_STATUS,
 } from "../../../constant.js";
@@ -58,7 +59,7 @@ export function resolveActingUserId(authUser) {
 }
 
 export function isStudentCurrentlyActive(studentStatus) {
-  return studentStatus == null || studentStatus === "active";
+  return isStudentStatusActive(studentStatus);
 }
 
 export function isStudentUnderDeactive(studentStatus) {
