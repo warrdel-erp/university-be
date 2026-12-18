@@ -251,7 +251,7 @@ const importStudentBodySchema = z.object({
   campusId: positiveIntegerId,
   instituteId: positiveIntegerId,
   sessionId: positiveIntegerId,
-  courseLevelId: positiveIntegerId,
+  courseLevelId: optionalPositiveIntegerId,
   courseId: positiveIntegerId,
   classSectionTermId: positiveIntegerId,
   affiliatedUniversityId: nullableAffiliatedUniversityId.optional(),
@@ -423,8 +423,20 @@ const mapStudentImportBody = (req, res, next) => {
     delete body.semesterId;
     delete body.classSectionsId;
 
-    if (body.affiliatedUniversityId === "") {
+    const isBlankToken = (val) =>
+      val === "" || val === null || val === undefined || val === "null" || val === "undefined";
+
+    if (isBlankToken(body.affiliatedUniversityId)) {
       body.affiliatedUniversityId = null;
+    }
+    if (isBlankToken(body.courseLevelId)) {
+      delete body.courseLevelId;
+    }
+    if (isBlankToken(body.universityId)) {
+      delete body.universityId;
+    }
+    if (isBlankToken(body.roleId)) {
+      delete body.roleId;
     }
 
     req.body = body;

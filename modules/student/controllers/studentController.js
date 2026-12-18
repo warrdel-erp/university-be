@@ -109,8 +109,18 @@ export const importStudentData = async (req, res) => {
     if (!excelFile) {
       return res.status(400).send("Excel file is required");
     }
+    if (!excelFile.data?.length) {
+      return res.status(400).send({ error: "Excel file is empty" });
+    }
 
-    const excelData = fileHandler.readExcelFile(excelFile.data);
+    let excelData;
+    try {
+      excelData = fileHandler.readExcelFile(excelFile.data);
+    } catch (readError) {
+      return res
+        .status(400)
+        .send({ error: readError.message || "Error reading the Excel file" });
+    }
     if (!excelData) {
       return res.status(400).send("Error reading the Excel file");
     }

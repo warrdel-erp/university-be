@@ -9,7 +9,7 @@ import studentDeactiveRequestModel from "./studentDeactiveRequestModel.js";
 
 const studentFeeInvoiceModel = sequelize.define(
   "student_fee_invoice",
-  { 
+  {
     universityId: {
       type: DataTypes.INTEGER,
       allowNull: true,
