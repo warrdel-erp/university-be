@@ -251,7 +251,7 @@ const importStudentBodySchema = z.object({
   campusId: positiveIntegerId,
   instituteId: positiveIntegerId,
   sessionId: positiveIntegerId,
-  courseLevelId: positiveIntegerId,
+  courseLevelId: optionalPositiveIntegerId,
   courseId: positiveIntegerId,
   classSectionTermId: positiveIntegerId,
   affiliatedUniversityId: nullableAffiliatedUniversityId.optional(),
