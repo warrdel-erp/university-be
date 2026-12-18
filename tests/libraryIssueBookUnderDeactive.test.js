@@ -29,6 +29,19 @@ const STUDENTS = {
     phoneNumber: "8888888888",
     studentStatus: "under_deactive",
   },
+  44: {
+    studentId: 44,
+    userId: 440,
+    universityId: 1,
+    instituteId: 10,
+    firstName: "Kabir",
+    middleName: null,
+    lastName: "Mehta",
+    scholarNumber: "SCH-044",
+    email: "kabir@test.edu",
+    phoneNumber: "7777777777",
+    studentStatus: "deactive",
+  },
 };
 
 const EMPLOYEES = {
@@ -365,5 +378,47 @@ describe("Library Book Issue Guard for under_deactive Students", () => {
       });
     expect(returnRes.statusCode).toBe(200);
     expect(INVENTORIES[101].status).toBe("available");
+  });
+
+  test("blocks POST and PATCH book issue for deactive, Cancel Student, and allows legacy null studentStatus", async () => {
+    STUDENTS[44].studentStatus = "deactive";
+    const blockedDeactive = await request(app)
+      .post("/libraryIssueBook")
+      .send({
+        memberId: 44,
+        memberType: "STUDENT",
+        issueDate: "2026-12-17",
+        dueDate: "2026-12-24",
+        inventoryItems: [{ inventoryId: 101 }],
+      });
+    expect(blockedDeactive.statusCode).toBe(400);
+    expect(blockedDeactive.body.message).toMatch(/deactive/i);
+
+    STUDENTS[44].studentStatus = "Cancel Student";
+    const blockedCancel = await request(app)
+      .post("/libraryIssueBook")
+      .send({
+        memberId: 44,
+        memberType: "STUDENT",
+        issueDate: "2026-12-17",
+        dueDate: "2026-12-24",
+        inventoryItems: [{ inventoryId: 101 }],
+      });
+    expect(blockedCancel.statusCode).toBe(400);
+    expect(blockedCancel.body.message).toMatch(/Cancel Student/i);
+
+    // Legacy null status remains eligible
+    STUDENTS[42].studentStatus = null;
+    await request(app)
+      .post("/libraryIssueBook")
+      .send({
+        memberId: 42,
+        memberType: "STUDENT",
+        issueDate: "2026-12-17",
+        dueDate: "2026-12-24",
+        inventoryItems: [{ inventoryId: 101 }],
+      })
+      .expect(201);
+    expect(INVENTORIES[101].status).toBe("issued");
   });
 });

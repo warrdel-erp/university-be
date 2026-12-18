@@ -2,7 +2,10 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import * as repo from "../repository/libraryIssueBookTransactionRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
-import { STUDENT_DEACTIVE_INTERMEDIATE_STATUS } from "../../../constant.js";
+import {
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -47,9 +50,9 @@ async function resolveEligibleStudentId(memberId, transaction) {
   if (!profile) {
     throw httpError("Student not found", 404);
   }
-  if (profile.studentStatus === STUDENT_DEACTIVE_INTERMEDIATE_STATUS) {
+  if (!isStudentStatusActive(profile.studentStatus)) {
     throw httpError(
-      "Cannot issue book: student deactivation is in progress ('under_deactive')",
+      formatInactiveStudentBlockMessage(profile.studentStatus, "issue book"),
       400,
     );
   }

@@ -7,7 +7,7 @@ import {
   decimalMultiply,
   toMoneyNumber,
 } from '../../../utility/decimalMoney.js';
-import { FEE_PLAN_PUBLISH_STATUS } from '../../../constant.js';
+import { FEE_PLAN_PUBLISH_STATUS, isStudentStatusActive } from '../../../constant.js';
 import { getTenantStore } from '../../../utility/requestContext.js';
 import { withAuditEvent } from '../../../utility/audit/withAuditEvent.js';
 import { AUDIT_EVENTS } from '../../../const/auditEvents.js';
@@ -1386,7 +1386,22 @@ export async function getSingleFeePlanItemDetails(feePlanItemId, options = {}) {
   const currentTermName = currentTerm ? buildTermName(course.termType, currentTerm) : null;
 
   const receiptAmount = sumSubItemsAmount(plainItem.feePlanSubItems);
-  const studentCount = studentRows.length;
+
+  const raisedInvoiceMap = new Map();
+  for (const invoice of raisedInvoices) {
+    const plainInv = invoice.get ? invoice.get({ plain: true }) : invoice;
+    raisedInvoiceMap.set(Number(plainInv.studentId), plainInv);
+  }
+
+  const eligibleStudentRows = studentRows.filter((st) => {
+    const plainSt = st.get ? st.get({ plain: true }) : st;
+    return (
+      isStudentStatusActive(plainSt.studentStatus) ||
+      raisedInvoiceMap.has(Number(plainSt.studentId))
+    );
+  });
+
+  const studentCount = eligibleStudentRows.length;
   const raisedInvoiceCount = raisedInvoices.length;
 
   const todayDateStr = new Date().toISOString().slice(0, 10);
@@ -1399,25 +1414,19 @@ export async function getSingleFeePlanItemDetails(feePlanItemId, options = {}) {
     status = "Upcoming";
   }
 
-  const raisedInvoiceMap = new Map();
-  for (const invoice of raisedInvoices) {
-    const plainInv = invoice.get ? invoice.get({ plain: true }) : invoice;
-    raisedInvoiceMap.set(Number(plainInv.studentId), plainInv);
-  }
-
   const isPaginated = options.page != null || options.limit != null;
-  const totalRecords = studentRows.length;
+  const totalRecords = eligibleStudentRows.length;
   let page = 1;
   let limit = totalRecords;
   let totalPages = 1;
-  let paginatedStudentRows = studentRows;
+  let paginatedStudentRows = eligibleStudentRows;
 
   if (isPaginated) {
     page = Math.max(1, Number(options.page) || 1);
     limit = Math.max(1, Number(options.limit) || 10);
     totalPages = Math.ceil(totalRecords / limit) || 1;
     const offset = (page - 1) * limit;
-    paginatedStudentRows = studentRows.slice(offset, offset + limit);
+    paginatedStudentRows = eligibleStudentRows.slice(offset, offset + limit);
   }
 
   const studentsList = paginatedStudentRows.map((st) => {

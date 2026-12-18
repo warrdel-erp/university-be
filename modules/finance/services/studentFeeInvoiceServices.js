@@ -13,7 +13,11 @@ import {
   decimalSum,
   toMoneyNumber,
 } from "../../../utility/decimalMoney.js";
-import { FEE_PLAN_PUBLISH_STATUS } from "../../../constant.js";
+import {
+  FEE_PLAN_PUBLISH_STATUS,
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
 import { getStudentBillingBreakdown } from "./studentBillingBreakdownServices.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
@@ -261,11 +265,17 @@ export async function generateStudentFeeInvoice({
     if (studentId != null) {
       const student = toPlain(
         await repo.findStudentById(studentId, {
-          attributes: ["studentId", "instituteId", "batchId"],
+          attributes: ["studentId", "instituteId", "batchId", "studentStatus"],
           transaction,
         })
       );
       if (!student) throw httpError("Student not found", 404);
+      if (!isStudentStatusActive(student.studentStatus)) {
+        throw httpError(
+          formatInactiveStudentBlockMessage(student.studentStatus, "generate invoice"),
+          400
+        );
+      }
       if (Number(student.batchId) !== itemBatchId) {
         throw httpError("Student does not belong to this fee plan batch", 400);
       }
@@ -290,7 +300,29 @@ export async function generateStudentFeeInvoice({
       throw httpError("No eligible students found for invoice generation", 400);
     }
 
-    const targetStudentIds = targetStudents.map((s) => Number(s.studentId));
+    const activeStudents = targetStudents.filter((s) =>
+      isStudentStatusActive(s.studentStatus)
+    );
+    const skippedInactiveStudentsCount =
+      targetStudents.length - activeStudents.length;
+
+    if (!activeStudents.length) {
+      if (targetStudents.length === 1) {
+        throw httpError(
+          formatInactiveStudentBlockMessage(
+            targetStudents[0].studentStatus,
+            "generate invoice"
+          ),
+          400
+        );
+      }
+      throw httpError(
+        "No active students found for invoice generation (all matching students are deactivated or inactive)",
+        400
+      );
+    }
+
+    const targetStudentIds = activeStudents.map((s) => Number(s.studentId));
     const effectiveScheduleItemId = effectiveScheduleItem ? Number(effectiveScheduleItem.billingScheduleItemId) : null;
 
     const existingStudentIdsSet = await repo.findExistingInvoiceStudentIdsByItem(
@@ -305,7 +337,7 @@ export async function generateStudentFeeInvoice({
       throw httpError("Invoice already exists for this student and schedule/fee plan item", 409);
     }
 
-    const eligibleStudents = targetStudents.filter(
+    const eligibleStudents = activeStudents.filter(
       (s) => !existingStudentIdsSet.has(Number(s.studentId))
     );
 
@@ -320,11 +352,12 @@ export async function generateStudentFeeInvoice({
         billingScheduleItemId: effectiveScheduleItemId,
         feePlanItemId: Number(feePlanItem.feePlanItemId),
         batchId: itemBatchId,
-        totalStudentsCount: targetStudents.length,
+        totalStudentsCount: activeStudents.length,
         generatedInvoicesCount: 0,
-        skippedInvoicesCount: targetStudents.length,
+        skippedInvoicesCount: activeStudents.length,
+        skippedInactiveStudentsCount,
         createdInvoiceIds: [],
-        message: "All students already have invoices generated for this billing schedule item",
+        message: "All active students already have invoices generated for this billing schedule item",
       };
     }
 
@@ -415,9 +448,10 @@ export async function generateStudentFeeInvoice({
       billingScheduleItemId: effectiveScheduleItemId,
       feePlanItemId: Number(feePlanItem.feePlanItemId),
       batchId: itemBatchId,
-      totalStudentsCount: targetStudents.length,
+      totalStudentsCount: activeStudents.length,
       generatedInvoicesCount: createdInvoiceIds.length,
-      skippedInvoicesCount: targetStudents.length - createdInvoiceIds.length,
+      skippedInvoicesCount: activeStudents.length - createdInvoiceIds.length,
+      skippedInactiveStudentsCount,
       createdInvoiceIds,
     };
   });
@@ -444,8 +478,15 @@ export async function generateAdhocStudentFeeInvoice({
   }
 
   const studentFeeInvoiceId = await withAuditEvent(AUDIT_EVENTS.STUDENT_FEE_INVOICE_ADHOC_GENERATE, async ({ transaction }) => {
-    if (!(await repo.findStudentById(studentId, { transaction }))) {
+    const student = toPlain(await repo.findStudentById(studentId, { transaction }));
+    if (!student) {
       throw httpError("Student not found", 404);
+    }
+    if (!isStudentStatusActive(student.studentStatus)) {
+      throw httpError(
+        formatInactiveStudentBlockMessage(student.studentStatus, "generate invoice"),
+        400
+      );
     }
 
     const catalogIds = [...new Set(feeLines.map((line) => line.feeTypeId))];

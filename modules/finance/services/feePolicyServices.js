@@ -7,6 +7,10 @@ import { resolveActiveAcademicYearContext } from "../../../utility/curriculumSub
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import {
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
+import {
   decimalAdd,
   decimalSubtract,
   decimalSum,
@@ -17,6 +21,17 @@ function httpError(message, statusCode = 400) {
   const err = new Error(message);
   err.statusCode = statusCode;
   return err;
+}
+
+function assertActiveStudentsForPolicyMapping(students = []) {
+  for (const st of students) {
+    if (!isStudentStatusActive(st.studentStatus)) {
+      throw httpError(
+        formatInactiveStudentBlockMessage(st.studentStatus, "assign fee policy"),
+        400
+      );
+    }
+  }
 }
 
 export function groupPolicyBatchesToCourses(policyBatches = []) {
@@ -306,6 +321,7 @@ export async function createFeePolicy(body, authUser = {}) {
     if (body.studentIds && body.studentIds.length) {
       const uniqueStudentIds = [...new Set(body.studentIds.map(Number))];
       const students = await feePolicyRepo.findStudentsByIds(uniqueStudentIds, { transaction });
+      assertActiveStudentsForPolicyMapping(students);
       const studentRows = students.map((st) => ({
         feePolicyId,
         studentId: st.studentId,
@@ -480,6 +496,7 @@ export async function updateFeePolicy(feePolicyId, body, authUser = {}) {
       if (Array.isArray(body.studentIds) && body.studentIds.length) {
         const uniqueStudentIds = [...new Set(body.studentIds.map(Number))];
         const students = await feePolicyRepo.findStudentsByIds(uniqueStudentIds, { transaction });
+        assertActiveStudentsForPolicyMapping(students);
         const studentRows = students.map((st) => ({
           feePolicyId,
           studentId: st.studentId,
