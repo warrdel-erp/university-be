@@ -212,3 +212,27 @@ export const scoped = (model, options = {}) => {
       ),
   };
 };
+
+const DEFAULT_CREATE_BLOCKED = ["universityId", "instituteId", "deletedAt"];
+const DEFAULT_UPDATE_BLOCKED = [
+  "universityId",
+  "instituteId",
+  "createdBy",
+  "createdAt",
+  "deletedAt",
+];
+
+/**
+ * Strips tenant and immutable audit/key fields from input payloads.
+ */
+export function sanitizeScopedPayload(data = {}, { mode = "update", extraBlocked = [] } = {}) {
+  const base = mode === "create" ? DEFAULT_CREATE_BLOCKED : DEFAULT_UPDATE_BLOCKED;
+  const blocked = new Set([...base, ...extraBlocked]);
+  const clean = {};
+  for (const [key, value] of Object.entries(data || {})) {
+    if (!blocked.has(key)) {
+      clean[key] = value;
+    }
+  }
+  return clean;
+}

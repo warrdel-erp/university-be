@@ -56,7 +56,7 @@ jest.unstable_mockModule("../utility/audit/withAuditEvent.js", () => ({
   withAuditEvent: jest.fn(async (_eventType, callback) => callback({ transaction: {} })),
 }));
 
-const { importLibraryBooksFromExcel } = await import(
+const { importLibraryBooksFromExcel, bulkUploadLibraryBooks } = await import(
   "../modules/library/services/libraryBookBulkUploadServices.js"
 );
 
@@ -222,9 +222,14 @@ describe("libraryBookBulkUploadServices - itemType, illustrations, status & loca
 
     expect(result.status).toBe("error");
     expect(result.totalErrors).toBe(3);
-    expect(result.message).toContain("Row 2: illustrations must be true/false, yes/no, or 1/0");
-    expect(result.message).toContain("Row 2: itemType must be print, Xerox or Digital");
-    expect(result.message).toContain("Row 2: status must be available or issued");
+    expect(result.message).toBe("Validation failed: 3 error(s) found");
+    expect(result.rowErrors).toEqual(
+      expect.arrayContaining([
+        "Row 2: illustrations must be true/false, yes/no, or 1/0",
+        "Row 2: itemType must be print, Xerox or Digital",
+        "Row 2: status must be available or issued",
+      ]),
+    );
     expect(mockBulkUploadRepo.bulkInsertLibraryBooks).not.toHaveBeenCalled();
     expect(mockBulkUploadRepo.bulkInsertLibraryBookInventory).not.toHaveBeenCalled();
   });
@@ -267,15 +272,12 @@ describe("libraryBookBulkUploadServices - itemType, illustrations, status & loca
 
     expect(result.status).toBe("error");
     expect(result.totalErrors).toBe(3);
-    expect(result.message).toContain(
+    expect(result.message).toBe("Validation failed: 3 error(s) found");
+    expect(result.rowErrors).toEqual([
       "Row 2: Aisle 'Aisle-1' not found in this library (available aisles: 1, 2)",
-    );
-    expect(result.message).toContain(
       "Row 3: Rack 'Rack-9' not found in aisle '1' (available racks: 1)",
-    );
-    expect(result.message).toContain(
       "Row 4: Row 'Row-99' not found in rack '1' of aisle '1' (available rows: 1, 2)",
-    );
+    ]);
     expect(mockBulkUploadRepo.bulkInsertLibraryBooks).not.toHaveBeenCalled();
     expect(mockBulkUploadRepo.bulkInsertLibraryBookInventory).not.toHaveBeenCalled();
   });
@@ -323,7 +325,53 @@ describe("libraryBookBulkUploadServices - itemType, illustrations, status & loca
 
     const mismatchResult = await importLibraryBooksFromExcel(mismatchedRows, 46, 46, 1, {});
     expect(mismatchResult.status).toBe("error");
-    expect(mismatchResult.message).toContain("Row 2: libraryRackId 101 does not belong to aisle '1'");
-    expect(mismatchResult.message).toContain("Row 2: libraryRowId 9999 not found in library 1");
+    expect(mismatchResult.totalErrors).toBe(2);
+    expect(mismatchResult.message).toBe("Validation failed: 2 error(s) found");
+    expect(mismatchResult.rowErrors).toEqual([
+      "Row 2: libraryRackId 101 does not belong to aisle '1'",
+      "Row 2: libraryRowId 9999 not found in library 1",
+    ]);
+  });
+
+  test("caps rowErrors at 50 with remaining count and propagates structured details from bulkUploadLibraryBooks", async () => {
+    const excelRows = Array.from({ length: 55 }, (_, index) => ({
+      title: `Book ${index + 1}`,
+      itemType: "Print",
+      illustrations: "Yes",
+      accessionNumber: `ACC-${String(index + 1).padStart(4, "0")}`,
+      status: "Available",
+      aisle: "MissingAisle",
+    }));
+
+    const result = await importLibraryBooksFromExcel(excelRows, 46, 46, 1, {});
+    expect(result.status).toBe("error");
+    expect(result.totalErrors).toBe(55);
+    expect(result.message).toBe("Validation failed: 55 error(s) found");
+    expect(result.rowErrors).toHaveLength(51);
+    expect(result.rowErrors[0]).toContain("Row 2: Aisle 'MissingAisle' not found");
+    expect(result.rowErrors[49]).toContain("Row 51: Aisle 'MissingAisle' not found");
+    expect(result.rowErrors[50]).toBe("... and 5 more error(s)");
+
+    const csvContent = [
+      "title,itemType,illustrations,accessionNumber,status,aisle",
+      "Book One,Print,Yes,ACC-9001,Available,MissingAisle",
+    ].join("\n");
+    const uploadFile = {
+      originalname: "books.csv",
+      buffer: Buffer.from(csvContent, "utf8"),
+    };
+
+    await expect(
+      bulkUploadLibraryBooks(uploadFile, { userId: 46 }, { libraryCreationId: 1 }),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: "Row 2: Aisle 'MissingAisle' not found in this library (available aisles: 1, 2)",
+      details: {
+        totalErrors: 1,
+        rowErrors: [
+          "Row 2: Aisle 'MissingAisle' not found in this library (available aisles: 1, 2)",
+        ],
+      },
+    });
   });
 });

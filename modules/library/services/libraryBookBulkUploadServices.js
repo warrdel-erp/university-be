@@ -519,14 +519,21 @@ function formatBulkUploadRowError(excelRowNumber, errorText) {
 }
 
 /** Cap error list in API response so clients are not flooded. */
+const BULK_UPLOAD_MAX_REPORTED_ERRORS = 50;
+
 function formatBulkUploadValidationErrors(errorMessages) {
   const totalErrors = errorMessages.length;
-  const shown = errorMessages.slice(0, 50);
-  let message = shown.join("; ");
-  if (totalErrors > 50) {
-    message += `; ... and ${totalErrors - 50} more error(s)`;
-  }
-  return { status: "error", message, totalErrors };
+  const shown = errorMessages.slice(0, BULK_UPLOAD_MAX_REPORTED_ERRORS);
+  const rowErrors =
+    totalErrors > BULK_UPLOAD_MAX_REPORTED_ERRORS
+      ? [...shown, `... and ${totalErrors - BULK_UPLOAD_MAX_REPORTED_ERRORS} more error(s)`]
+      : shown;
+  const message =
+    totalErrors === 1
+      ? shown[0]
+      : `Validation failed: ${totalErrors} error(s) found`;
+
+  return { status: "error", message, totalErrors, rowErrors };
 }
 
 /**
@@ -1603,6 +1610,7 @@ function throwIfBulkUploadFailed(result) {
 
   const details = {};
   if (result.totalErrors != null) details.totalErrors = result.totalErrors;
+  if (Array.isArray(result.rowErrors)) details.rowErrors = result.rowErrors;
   if (result.totalRows != null) details.totalRows = result.totalRows;
 
   throw bulkUploadHttpError(
