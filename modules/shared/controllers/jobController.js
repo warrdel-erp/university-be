@@ -1,4 +1,5 @@
 import * as jobService from "../services/jobService.js";
+import { sanitizeScopedPayload } from "../../../utility/scoped.js";
 
 export async function addJob(req, res) {
   try {
@@ -9,10 +10,15 @@ export async function addJob(req, res) {
       }
     }
 
+    const safeBody = sanitizeScopedPayload(req.body, {
+      mode: "create",
+      extraBlocked: ["jobId"],
+    });
+
     const data = {
+      ...safeBody,
       createdBy: req.user.userId,
       updatedBy: req.user.userId,
-      ...req.body,
     };
 
     const result = await jobService.addJob(data);
@@ -48,7 +54,15 @@ export async function getSingleJob(req, res) {
 export async function updateJob(req, res) {
   try {
     const jobId = req.params.id;
-    const result = await jobService.updateJob(jobId, req.body);
+    const safeBody = sanitizeScopedPayload(req.body, {
+      mode: "update",
+      extraBlocked: ["jobId"],
+    });
+    const payload = {
+      ...safeBody,
+      ...(req.user?.userId != null && { updatedBy: req.user.userId }),
+    };
+    const result = await jobService.updateJob(jobId, payload);
     return res.status(200).json({
       success: true,
       message: "Job updated successfully",
