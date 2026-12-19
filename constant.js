@@ -159,15 +159,35 @@ export const STUDENT_STATUS_OPTIONS = [
   { label: "Deactive", value: "deactive" },
   { label: "Transferred", value: "transferred" },
   { label: "Graduated", value: "graduated" },
-  { label: "Admission Cancelled", value: "Admission Cancelled" },
-  { label: "Withdrawn", value: "Withdrawn" },
-  { label: "Discontinued", value: "Discontinued" },
-  { label: "Transferred Out", value: "Transferred Out" },
-  { label: "On Academic Break", value: "On Academic Break" },
-  { label: "Suspended", value: "Suspended" },
-  { label: "Terminated", value: "Terminated" },
-  { label: "Deceased", value: "Deceased" },
+  { label: "Under Deactive", value: "under_deactive" },
 ];
+
+export const STUDENT_ACTIVE_STATUS = "active";
+export const STUDENT_DEACTIVE_INTERMEDIATE_STATUS = "under_deactive";
+export const STUDENT_DEACTIVE_FINAL_STATUS = "deactive";
+
+/** True when studentStatus is active or unset (legacy null). */
+export function isStudentStatusActive(studentStatus) {
+  return studentStatus == null || studentStatus === STUDENT_ACTIVE_STATUS;
+}
+
+/** Sequelize WHERE clause matching active ('active' or legacy NULL) students. */
+export function buildActiveStudentStatusWhere(Op) {
+  return {
+    [Op.or]: [
+      { studentStatus: STUDENT_ACTIVE_STATUS },
+      { studentStatus: null },
+    ],
+  };
+}
+
+/** Returns a consistent HTTP error message when blocking operations for non-active students. */
+export function formatInactiveStudentBlockMessage(studentStatus, actionLabel = "perform action") {
+  if (studentStatus === STUDENT_DEACTIVE_INTERMEDIATE_STATUS) {
+    return `Cannot ${actionLabel}: student deactivation is in progress ('under_deactive')`;
+  }
+  return `Cannot ${actionLabel}: student is inactive (status: '${studentStatus}')`;
+}
 
 export const STUDENT_STATUS_VALUES = STUDENT_STATUS_OPTIONS.map((o) => o.value);
 
@@ -180,14 +200,7 @@ export const STUDENT_CANCELLATION_STATUSES = [
   "deactive",
   "transferred",
   "graduated",
-  "Admission Cancelled",
-  "Withdrawn",
-  "Discontinued",
-  "Transferred Out",
-  "On Academic Break",
-  "Suspended",
-  "Terminated",
-  "Deceased",
+  "under_deactive",
 ];
 
 export const studentStatus = STUDENT_STATUS_VALUES;
@@ -669,9 +682,51 @@ export const STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS = [
 export const STUDENT_DEACTIVE_APPROVAL_STATUSES = [
   "PENDING",
   "IN_PROGRESS",
+  "ON_HOLD",
   "BLOCKED",
   "APPROVED",
   "REJECTED",
+];
+
+export const LIBRARY_RETURN_CONDITIONS = [
+  "GOOD",
+  "DAMAGED",
+  "LOST",
+];
+
+export const STUDENT_PENALTY_TYPES = [
+  "Damaged book",
+  "Lost book",
+  "Overdue fine",
+  "Damage to library property",
+  "Other",
+];
+
+export const STUDENT_PENALTY_BOOK_REQUIRED_TYPES = [
+  "Damaged book",
+  "Lost book",
+  "Overdue fine",
+];
+
+export const STUDENT_PENALTY_STATUSES = [
+  "PENDING",
+  "APPROVED",
+  "REJECTED",
+  "WITHDRAWN",
+];
+
+export const FINANCE_SETTLEMENT_OUTCOMES = [
+  "RECOVERABLE",
+  "REFUNDABLE",
+  "NIL",
+];
+
+export const FINANCE_EXECUTION_STATUSES = [
+  "PROVISIONAL",
+  "NIL_SETTLEMENT",
+  "PAYMENT_RECEIVED",
+  "REFUND_PENDING",
+  "REFUND_PAID",
 ];
 
 

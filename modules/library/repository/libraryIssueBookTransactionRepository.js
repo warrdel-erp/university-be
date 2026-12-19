@@ -11,6 +11,7 @@ function studentMemberAttributes() {
     "scholarNumber",
     "email",
     "phoneNumber",
+    "studentStatus",
   ];
 }
 
@@ -273,28 +274,40 @@ export async function countStudentMemberById(studentId, transaction) {
   });
 }
 
-export async function resolveStudentIssueMemberId(memberId, transaction) {
+export async function resolveStudentIssueMemberProfile(memberId, transaction) {
   const id = Number(memberId);
+  const attributes = ["studentId", "studentStatus"];
 
   const byStudentId = await scoped(model.studentModel).findOne({
     where: { studentId: id },
-    attributes: ["studentId"],
+    attributes,
     transaction,
   });
   if (byStudentId) {
-    return byStudentId.studentId;
+    return {
+      studentId: byStudentId.studentId,
+      studentStatus: byStudentId.studentStatus ?? null,
+    };
   }
 
   const byUserId = await scoped(model.studentModel).findOne({
     where: { userId: id },
-    attributes: ["studentId"],
+    attributes,
     transaction,
   });
   if (byUserId) {
-    return byUserId.studentId;
+    return {
+      studentId: byUserId.studentId,
+      studentStatus: byUserId.studentStatus ?? null,
+    };
   }
 
   return null;
+}
+
+export async function resolveStudentIssueMemberId(memberId, transaction) {
+  const profile = await resolveStudentIssueMemberProfile(memberId, transaction);
+  return profile ? profile.studentId : null;
 }
 
 export async function countTeacherMemberById(memberId, transaction) {
@@ -479,16 +492,63 @@ export async function returnIssueItemsForTransaction(
       returnTransactionIdByDate.set(returnDate, libraryReturnBookTransactionId);
     }
 
+    const returnCondition = returnItem.returnCondition || "GOOD";
+    const returnRemarks = returnItem.returnRemarks ?? null;
+
     await markIssueItemsReturned(
       [issueItem.libraryBookIssueInventoryItemId],
       libraryReturnBookTransactionId,
       transaction,
+      { returnCondition, returnRemarks },
     );
-    await markInventoriesAvailable([issueItem.inventoryId], transaction);
+    await markInventoriesReturnedByCondition([issueItem.inventoryId], returnCondition, transaction);
     matchedCount += 1;
   }
 
   return { matchedCount };
+}
+
+function getInventoryUpdateForReturnCondition(returnCondition = "GOOD") {
+  const base = {
+    issueDate: null,
+    dueDate: null,
+    studentId: null,
+    employeeId: null,
+  };
+  if (returnCondition === "DAMAGED") {
+    return { ...base, status: "damaged", condition: "damaged" };
+  }
+  if (returnCondition === "LOST") {
+    return { ...base, status: "lost", condition: "lost" };
+  }
+  return { ...base, status: "available" };
+}
+
+export async function markInventoriesReturnedByCondition(
+  inventoryIds,
+  returnCondition = "GOOD",
+  transaction,
+) {
+  if (!inventoryIds.length) return;
+
+  const scopedIds = [];
+  for (const inventoryId of inventoryIds) {
+    const row = await assertScopedInventory(inventoryId, transaction);
+    if (row) {
+      scopedIds.push(inventoryId);
+    }
+  }
+
+  if (!scopedIds.length) return;
+
+  return scoped(model.libraryBookInventoryModel).update(
+    getInventoryUpdateForReturnCondition(returnCondition),
+    {
+      where: { inventoryId: { [Op.in]: scopedIds } },
+      individualHooks: true,
+      transaction,
+    },
+  );
 }
 
 export async function markInventoriesIssued(inventoryIds, payload, transaction) {
@@ -519,42 +579,22 @@ export async function markInventoriesIssued(inventoryIds, payload, transaction) 
 }
 
 export async function markInventoriesAvailable(inventoryIds, transaction) {
-  if (!inventoryIds.length) return;
-
-  const scopedIds = [];
-  for (const inventoryId of inventoryIds) {
-    const row = await assertScopedInventory(inventoryId, transaction);
-    if (row) {
-      scopedIds.push(inventoryId);
-    }
-  }
-
-  if (!scopedIds.length) return;
-
-  return scoped(model.libraryBookInventoryModel).update(
-    {
-      status: "available",
-      issueDate: null,
-      dueDate: null,
-      studentId: null,
-      employeeId: null,
-    },
-    {
-      where: { inventoryId: { [Op.in]: scopedIds } },
-      individualHooks: true,
-      transaction,
-    },
-  );
+  return markInventoriesReturnedByCondition(inventoryIds, "GOOD", transaction);
 }
 
 export async function markIssueItemsReturned(
   libraryBookIssueInventoryItemIds,
   libraryReturnBookTransactionId,
   transaction,
+  { returnCondition = "GOOD", returnRemarks = null } = {},
 ) {
   if (!libraryBookIssueInventoryItemIds.length) return;
   return scoped(model.libraryBookIssueInventoryItemModel).update(
-    { libraryReturnBookTransactionId },
+    {
+      libraryReturnBookTransactionId,
+      returnCondition,
+      ...(returnRemarks !== undefined ? { returnRemarks } : {}),
+    },
     {
       where: {
         libraryBookIssueInventoryItemId: { [Op.in]: libraryBookIssueInventoryItemIds },
@@ -564,6 +604,45 @@ export async function markIssueItemsReturned(
       transaction,
     },
   );
+}
+
+export async function findActiveStudentIssueItem(
+  studentId,
+  { libraryBookIssueInventoryItemId, inventoryId },
+  transaction,
+) {
+  const itemWhere = { libraryReturnBookTransactionId: null };
+  if (libraryBookIssueInventoryItemId != null) {
+    itemWhere.libraryBookIssueInventoryItemId = Number(libraryBookIssueInventoryItemId);
+  } else if (inventoryId != null) {
+    itemWhere.inventoryId = Number(inventoryId);
+  } else {
+    return null;
+  }
+
+  return scoped(model.libraryBookIssueInventoryItemModel).findOne({
+    where: itemWhere,
+    include: [
+      {
+        model: model.libraryIssueBookTransactionModel,
+        as: "issueBookTransaction",
+        where: {
+          ...buildScope(model.libraryIssueBookTransactionModel),
+          memberId: Number(studentId),
+          memberType: "STUDENT",
+        },
+        required: true,
+        attributes: ["libraryIssueBookTransactionId", "memberId", "memberType", "issueDate", "dueDate"],
+      },
+      {
+        model: model.libraryBookInventoryModel,
+        as: "inventory",
+        required: true,
+        attributes: ["inventoryId", "libraryBookId", "accessionNumber", "status"],
+      },
+    ],
+    transaction,
+  });
 }
 
 export async function syncOutstandingInventoryDueDate(

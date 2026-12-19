@@ -8,6 +8,7 @@ import {
 } from "../../../utility/decimalMoney.js";
 import { resolveBatchCurrentPosition, buildCurrentTermsLabel } from "../../../utility/courseTerms.js";
 import { resolveActiveAcademicYearContext } from "../../../utility/curriculumSubjectsByActiveYear.js";
+import { isStudentStatusActive } from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -396,13 +397,20 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
     invoiceByStudentId.set(Number(plainInv.studentId), plainInv);
   }
 
+  // Exclude non-active (under_deactive, deactive, etc.) students unless an invoice was already raised for them
+  const billableStudents = students.filter(
+    (s) =>
+      isStudentStatusActive(s.studentStatus) ||
+      invoiceByStudentId.has(Number(s.studentId))
+  );
+
   // 9. Map and calculate breakdown for each student
   let totalRunDiscounts = 0;
   let totalRunAddCharges = 0;
   let totalRunNetBillable = 0;
   let billedCount = 0;
 
-  const studentsList = students.map((student) => {
+  const studentsList = billableStudents.map((student) => {
     const existingInvoice = invoiceByStudentId.get(Number(student.studentId)) || null;
 
     const { treatments, totalDiscount, totalAddCharge } = calculateTreatmentsForStudent(
@@ -430,8 +438,16 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
     if (existingInvoice) {
       isInvoiceRaised = true;
       billedCount += 1;
-      status = existingInvoice.paymentStatus === "paid" ? "Paid" : "Billed";
-      statusColor = existingInvoice.paymentStatus === "paid" ? "green" : "blue";
+      status =
+        existingInvoice.paymentStatus === "settled"
+          ? "Settled"
+          : existingInvoice.paymentStatus === "paid"
+            ? "Paid"
+            : "Billed";
+      statusColor =
+        existingInvoice.paymentStatus === "paid" || existingInvoice.paymentStatus === "settled"
+          ? "green"
+          : "blue";
     }
 
     totalRunDiscounts = decimalAdd(totalRunDiscounts, totalDiscount);
@@ -489,7 +505,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
   });
 
   // Batch header info
-  const primaryCourse = students[0]?.course || batch?.session?.course || {};
+  const primaryCourse = billableStudents[0]?.course || students[0]?.course || batch?.session?.course || {};
   const batchYear = batch?.batch ? Number(batch.batch) : null;
   const courseDuration = Number(primaryCourse.courseDuration) || 0;
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
@@ -780,8 +796,16 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   let status = "Ready";
   let statusColor = "green";
   if (existingInvoice) {
-    status = existingInvoice.paymentStatus === "paid" ? "Paid" : "Billed";
-    statusColor = existingInvoice.paymentStatus === "paid" ? "green" : "blue";
+    status =
+      existingInvoice.paymentStatus === "settled"
+        ? "Settled"
+        : existingInvoice.paymentStatus === "paid"
+          ? "Paid"
+          : "Billed";
+    statusColor =
+      existingInvoice.paymentStatus === "paid" || existingInvoice.paymentStatus === "settled"
+        ? "green"
+        : "blue";
   }
 
   const course = student.course || {};

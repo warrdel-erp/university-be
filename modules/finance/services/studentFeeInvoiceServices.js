@@ -13,7 +13,11 @@ import {
   decimalSum,
   toMoneyNumber,
 } from "../../../utility/decimalMoney.js";
-import { FEE_PLAN_PUBLISH_STATUS } from "../../../constant.js";
+import {
+  FEE_PLAN_PUBLISH_STATUS,
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
 import { getStudentBillingBreakdown } from "./studentBillingBreakdownServices.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
@@ -133,6 +137,8 @@ function buildInvoiceCascade(invoice, split, payment) {
     baseAmount: invoice.baseAmount,
     discountAmount: invoice.discountAmount,
     status: invoice.status,
+    isDemand: Boolean(invoice.isDemand),
+    studentDeactiveRequestId: invoice.studentDeactiveRequestId ?? null,
     paymentStatus: payment.paymentStatus,
     paidAmount: invoice.paidAmount,
     studentId: invoice.studentId,
@@ -189,6 +195,8 @@ function formatStudentFeeInvoiceListRow(row) {
     supplementalFeesTotal: split.supplementalFeesTotal,
     total: split.total,
     status: p.status,
+    isDemand: Boolean(p.isDemand),
+    studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
     ...paymentSummaryFromPlain(p, split.total),
     supplementalFees: split.supplementalFees.map((l) => ({
       name: l.name,
@@ -257,11 +265,17 @@ export async function generateStudentFeeInvoice({
     if (studentId != null) {
       const student = toPlain(
         await repo.findStudentById(studentId, {
-          attributes: ["studentId", "instituteId", "batchId"],
+          attributes: ["studentId", "instituteId", "batchId", "studentStatus"],
           transaction,
         })
       );
       if (!student) throw httpError("Student not found", 404);
+      if (!isStudentStatusActive(student.studentStatus)) {
+        throw httpError(
+          formatInactiveStudentBlockMessage(student.studentStatus, "generate invoice"),
+          400
+        );
+      }
       if (Number(student.batchId) !== itemBatchId) {
         throw httpError("Student does not belong to this fee plan batch", 400);
       }
@@ -286,7 +300,29 @@ export async function generateStudentFeeInvoice({
       throw httpError("No eligible students found for invoice generation", 400);
     }
 
-    const targetStudentIds = targetStudents.map((s) => Number(s.studentId));
+    const activeStudents = targetStudents.filter((s) =>
+      isStudentStatusActive(s.studentStatus)
+    );
+    const skippedInactiveStudentsCount =
+      targetStudents.length - activeStudents.length;
+
+    if (!activeStudents.length) {
+      if (targetStudents.length === 1) {
+        throw httpError(
+          formatInactiveStudentBlockMessage(
+            targetStudents[0].studentStatus,
+            "generate invoice"
+          ),
+          400
+        );
+      }
+      throw httpError(
+        "No active students found for invoice generation (all matching students are deactivated or inactive)",
+        400
+      );
+    }
+
+    const targetStudentIds = activeStudents.map((s) => Number(s.studentId));
     const effectiveScheduleItemId = effectiveScheduleItem ? Number(effectiveScheduleItem.billingScheduleItemId) : null;
 
     const existingStudentIdsSet = await repo.findExistingInvoiceStudentIdsByItem(
@@ -301,7 +337,7 @@ export async function generateStudentFeeInvoice({
       throw httpError("Invoice already exists for this student and schedule/fee plan item", 409);
     }
 
-    const eligibleStudents = targetStudents.filter(
+    const eligibleStudents = activeStudents.filter(
       (s) => !existingStudentIdsSet.has(Number(s.studentId))
     );
 
@@ -316,11 +352,12 @@ export async function generateStudentFeeInvoice({
         billingScheduleItemId: effectiveScheduleItemId,
         feePlanItemId: Number(feePlanItem.feePlanItemId),
         batchId: itemBatchId,
-        totalStudentsCount: targetStudents.length,
+        totalStudentsCount: activeStudents.length,
         generatedInvoicesCount: 0,
-        skippedInvoicesCount: targetStudents.length,
+        skippedInvoicesCount: activeStudents.length,
+        skippedInactiveStudentsCount,
         createdInvoiceIds: [],
-        message: "All students already have invoices generated for this billing schedule item",
+        message: "All active students already have invoices generated for this billing schedule item",
       };
     }
 
@@ -411,9 +448,10 @@ export async function generateStudentFeeInvoice({
       billingScheduleItemId: effectiveScheduleItemId,
       feePlanItemId: Number(feePlanItem.feePlanItemId),
       batchId: itemBatchId,
-      totalStudentsCount: targetStudents.length,
+      totalStudentsCount: activeStudents.length,
       generatedInvoicesCount: createdInvoiceIds.length,
-      skippedInvoicesCount: targetStudents.length - createdInvoiceIds.length,
+      skippedInvoicesCount: activeStudents.length - createdInvoiceIds.length,
+      skippedInactiveStudentsCount,
       createdInvoiceIds,
     };
   });
@@ -440,8 +478,15 @@ export async function generateAdhocStudentFeeInvoice({
   }
 
   const studentFeeInvoiceId = await withAuditEvent(AUDIT_EVENTS.STUDENT_FEE_INVOICE_ADHOC_GENERATE, async ({ transaction }) => {
-    if (!(await repo.findStudentById(studentId, { transaction }))) {
+    const student = toPlain(await repo.findStudentById(studentId, { transaction }));
+    if (!student) {
       throw httpError("Student not found", 404);
+    }
+    if (!isStudentStatusActive(student.studentStatus)) {
+      throw httpError(
+        formatInactiveStudentBlockMessage(student.studentStatus, "generate invoice"),
+        400
+      );
     }
 
     const catalogIds = [...new Set(feeLines.map((line) => line.feeTypeId))];
@@ -503,7 +548,7 @@ export async function getStudentFeeInvoiceById(studentFeeInvoiceId) {
   return formatStudentFeeInvoiceResponse(row);
 }
 
-export async function listStudentFeeInvoicesByStudentId(studentId) {
+export async function listStudentFeeInvoicesByStudentId(studentId, options = {}) {
   const student = await repo.findStudentById(studentId, {
     attributes: ["studentId", "firstName", "middleName", "lastName", "scholarNumber"],
   });
@@ -511,7 +556,7 @@ export async function listStudentFeeInvoicesByStudentId(studentId) {
 
   return {
     student: formatStudentFeeInvoiceListStudent(student),
-    invoices: (await repo.findStudentFeeInvoicesByStudentId(studentId)).map(
+    invoices: (await repo.findStudentFeeInvoicesByStudentId(studentId, options)).map(
       formatStudentFeeInvoiceListRow
     ),
   };
@@ -534,6 +579,8 @@ function formatFeesInvoiceTableRow(row) {
     balanceDue: payment.balanceDue,
     status: p.paymentStatus.toUpperCase(),
     paymentStatus: p.paymentStatus,
+    isDemand: Boolean(p.isDemand),
+    studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
     createDate: p.createDate,
     dueDate: p.dueDate,
   };
@@ -542,6 +589,7 @@ function formatFeesInvoiceTableRow(row) {
 export async function listAllStudentFeeInvoices({
   feePlanItemId,
   status = "all",
+  isDemand,
   search,
   page = 1,
   limit = 10,
@@ -576,6 +624,7 @@ export async function listAllStudentFeeInvoices({
   const queryResult = await repo.findStudentFeeInvoicesOverview({
     feePlanItemId,
     status,
+    isDemand,
     search,
     page,
     limit,
@@ -623,6 +672,8 @@ export async function listAllStudentFeeInvoices({
       status: p.paymentStatus ? p.paymentStatus.toUpperCase() : "UNPAID",
       paymentStatus: p.paymentStatus || "unpaid",
       invoiceStatus: p.status,
+      isDemand: Boolean(p.isDemand),
+      studentDeactiveRequestId: p.studentDeactiveRequestId ?? null,
       createDate: p.createDate,
       dueDate: p.dueDate,
       billingScheduleItemId: p.billingScheduleItemId || null,
@@ -644,6 +695,7 @@ export async function listAllStudentFeeInvoices({
     totalInvoicesCount: queryResult.totalInvoicesCount ?? invoicesCount,
     paidInvoicesCount: queryResult.paidInvoicesCount || 0,
     pendingInvoicesCount: queryResult.pendingInvoicesCount || 0,
+    settledInvoicesCount: queryResult.settledInvoicesCount || 0,
     unpaidInvoicesCount: queryResult.unpaidInvoicesCount || queryResult.pendingInvoicesCount || 0,
     status,
     pagination: {
