@@ -1819,6 +1819,7 @@ function calculateNextPromotionTerm(currentTerm, termsPerYear, totalTerms) {
   return {
     nextTerm,
     crossYear: nextYearGroup > currentYearGroup,
+    repeatFirstTerm: (currentYearGroup - 1) * termsPerYear + 1,
   };
 }
 
@@ -2206,30 +2207,35 @@ export async function promoteStudent(data) {
   }
 
   const targetTerm = Number(targetTermPlain.term);
-  if (targetTerm !== promotionStep.nextTerm) {
+  const isYearRepeatTarget = promotionStep.crossYear && targetTerm === promotionStep.repeatFirstTerm;
+  if (targetTerm !== promotionStep.nextTerm && !isYearRepeatTarget) {
     throw new Error(
       "Target classSectionTermId must be the next term after the student's current term",
     );
   }
+  if (isYearRepeatTarget) {
+    const curAyId = currentSection?.academicYearId ?? null;
+    const tgtAyId = targetSection.academicYearId ?? null;
+    if (curAyId && tgtAyId && Number(tgtAyId) === Number(curAyId)) {
+      throw new Error("Repeat first-term section must belong to the next academic year");
+    }
+  }
 
   const currentClassSectionTermId = Number(studentPlain.classSectionTermId);
-  const currentAcademicYearId =
-    currentSection?.academicYearId ??
-    studentPlain.studentClassSectionTerm?.classSection?.academicYearId ??
-    studentPlain.studentSession?.academicYearId;
-
   const nextSessionId = targetSection.sessionId;
   const targetClassSectionsId = targetSection.classSectionsId;
   const oldClassSectionId =
     currentSection?.classSectionsId ?? currentTermRow.classSectionsId ?? null;
   const createdBy = data.createdBy ?? null;
+  const historyStatus = data.previousHistoryStatus === "failed" ? "failed" : "passed";
 
-  return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
+  const runPromotion = async (transaction) => {
     const result = await studentRepository.promoteStudent(
       data.studentId,
       {
         classSectionTermId: targetClassSectionTermId,
         sessionId: nextSessionId,
+        ...(targetSection.batchId != null && { batchId: Number(targetSection.batchId) }),
       },
       transaction,
     );
@@ -2240,7 +2246,7 @@ export async function promoteStudent(data) {
           studentId: data.studentId,
           classSectionsId: oldClassSectionId,
           classSectionTermId: currentClassSectionTermId,
-          status: "passed",
+          status: historyStatus,
           createdBy,
         },
         transaction,
@@ -2278,6 +2284,14 @@ export async function promoteStudent(data) {
         },
       },
     };
+  };
+
+  if (data.transaction) {
+    return runPromotion(data.transaction);
+  }
+
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
+    return runPromotion(transaction);
   });
 }
 
