@@ -11,6 +11,7 @@ function studentMemberAttributes() {
     "scholarNumber",
     "email",
     "phoneNumber",
+    "studentStatus",
   ];
 }
 
@@ -273,28 +274,40 @@ export async function countStudentMemberById(studentId, transaction) {
   });
 }
 
-export async function resolveStudentIssueMemberId(memberId, transaction) {
+export async function resolveStudentIssueMemberProfile(memberId, transaction) {
   const id = Number(memberId);
+  const attributes = ["studentId", "studentStatus"];
 
   const byStudentId = await scoped(model.studentModel).findOne({
     where: { studentId: id },
-    attributes: ["studentId"],
+    attributes,
     transaction,
   });
   if (byStudentId) {
-    return byStudentId.studentId;
+    return {
+      studentId: byStudentId.studentId,
+      studentStatus: byStudentId.studentStatus ?? null,
+    };
   }
 
   const byUserId = await scoped(model.studentModel).findOne({
     where: { userId: id },
-    attributes: ["studentId"],
+    attributes,
     transaction,
   });
   if (byUserId) {
-    return byUserId.studentId;
+    return {
+      studentId: byUserId.studentId,
+      studentStatus: byUserId.studentStatus ?? null,
+    };
   }
 
   return null;
+}
+
+export async function resolveStudentIssueMemberId(memberId, transaction) {
+  const profile = await resolveStudentIssueMemberProfile(memberId, transaction);
+  return profile ? profile.studentId : null;
 }
 
 export async function countTeacherMemberById(memberId, transaction) {

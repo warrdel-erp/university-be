@@ -11,10 +11,14 @@ import {
   ATTENDANCE_IGNORED_STATUSES,
   ATTENDANCE_PRESENT_STATUSES,
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
-  STUDENT_STATUS_VALUES,
+  STUDENT_DEACTIVE_FINAL_STATUS,
+  STUDENT_DEACTIVE_INTERMEDIATE_STATUS,
 } from "../../../constant.js";
 import {
+  buildFinanceCycleSnapshot,
+  buildLibraryCycleSnapshot,
   buildOperationalReadiness,
+  canFinalizeDeactiveStudentStatus,
   computeFinanceSubStatus,
   fetchStudentDepartmentSnapshots,
   formatApprovalRow,
@@ -24,6 +28,7 @@ import {
   generateNocNumber,
   httpError,
   isStudentCurrentlyActive,
+  isStudentUnderDeactive,
   resolveActingUserId,
   resolveSupportingDocuments,
   resolveTargetDepartmentForAction,
@@ -48,6 +53,8 @@ export {
   getFinanceClearanceWorkspace,
   saveFinanceProgress,
   decideFinancePenalty,
+  generateFinanceDemandInvoice,
+  recordFinanceDemandPayment,
   issueFinanceNoc,
   recordRefundPayment,
 } from "./studentDeactiveFinanceService.js";
@@ -109,12 +116,35 @@ function formatRequestResponse(requestRow, approvals = [], options = {}) {
     financeSubStatus = undefined,
     penaltyRows = [],
     settlementRow = null,
+    liveLibrarySnapshot = null,
+    liveFinanceSnapshot = null,
+    liveCheck = null,
   } = typeof options === "boolean" ? { includeMyApproval: options } : options;
 
   const plain = toPlain(requestRow);
-  const formattedApprovals = approvals.map((a) => formatApprovalRow(a, penaltyRows));
+  const formattedApprovals = approvals.map((a) =>
+    formatApprovalRow(a, penaltyRows, {
+      liveLibrarySnapshot,
+      liveFinanceSnapshot,
+      settlementRow,
+    })
+  );
+  const resolvedLiveCheck =
+    liveCheck ||
+    (liveLibrarySnapshot || liveFinanceSnapshot
+      ? buildRoleScopedLiveCheck({
+          librarySnapshot: liveLibrarySnapshot,
+          financeSnapshot: liveFinanceSnapshot,
+        })
+      : null);
   const adminFlags = includeAdminFlags
-    ? computeAdminProgressFlags(plain, formattedApprovals, penaltyRows, settlementRow)
+    ? computeAdminProgressFlags(
+        plain,
+        formattedApprovals,
+        penaltyRows,
+        settlementRow,
+        resolvedLiveCheck
+      )
     : {};
 
   return {
@@ -276,9 +306,10 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
     throw httpError("Authenticated user context not found", 401);
   }
 
-  if (!STUDENT_STATUS_VALUES.includes(body.toStatus) || body.toStatus === "active") {
+  const targetStatus = body.toStatus || STUDENT_DEACTIVE_FINAL_STATUS;
+  if (targetStatus !== STUDENT_DEACTIVE_FINAL_STATUS) {
     throw httpError(
-      `Invalid target status '${body.toStatus}'. Must be an inactive student status.`,
+      `Invalid target status '${targetStatus}'. Final deactivation status must be '${STUDENT_DEACTIVE_FINAL_STATUS}'.`,
       400
     );
   }
@@ -300,13 +331,6 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
         throw httpError(`Student with ID ${body.studentId} not found`, 404);
       }
 
-      if (!isStudentCurrentlyActive(student.studentStatus)) {
-        throw httpError(
-          `Student is already inactive (current status: '${student.studentStatus}')`,
-          400
-        );
-      }
-
       const existingOpen = await repo.findOpenRequestForStudent(body.studentId, {
         transaction,
       });
@@ -314,6 +338,13 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
         throw httpError(
           `An open deactivation request (ID ${existingOpen.id}) already exists for this student`,
           409
+        );
+      }
+
+      if (!isStudentCurrentlyActive(student.studentStatus)) {
+        throw httpError(
+          `Student is already inactive (current status: '${student.studentStatus}')`,
+          400
         );
       }
 
@@ -334,7 +365,7 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
         studentId: student.studentId,
         actionType: body.actionType,
         fromStatus: student.studentStatus || "active",
-        toStatus: body.toStatus,
+        toStatus: targetStatus,
         reason: body.reason,
         requestDate,
         effectiveDate: body.effectiveDate,
@@ -377,6 +408,12 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
           createdBy: Number(actingUserId),
         },
       ];
+
+      await repo.applyStudentDeactivationStatus(
+        student.studentId,
+        { studentStatus: STUDENT_DEACTIVE_INTERMEDIATE_STATUS },
+        { transaction }
+      );
 
       const created = await repo.createDeactiveRequestWithApprovals(
         requestPayload,
@@ -429,6 +466,36 @@ function groupPenaltiesByRequestId(penaltyRows = []) {
     map.set(plain.studentDeactiveRequestId, list);
   }
   return map;
+}
+
+async function loadLiveSnapshotsByStudentMap(
+  studentIds = [],
+  { includeLibrary = false, includeFinance = false, transaction = undefined } = {}
+) {
+  const [issuedBooksByStudent, invoicesByStudent] = await Promise.all([
+    includeLibrary
+      ? repo.findLiveIssuedBooksByStudentIds(studentIds, { transaction })
+      : Promise.resolve(new Map()),
+    includeFinance
+      ? repo.findLiveInvoicesByStudentIds(studentIds, { transaction })
+      : Promise.resolve(new Map()),
+  ]);
+
+  const libraryByStudentId = new Map();
+  for (const [sid, books] of issuedBooksByStudent.entries()) {
+    libraryByStudentId.set(sid, buildLibraryCycleSnapshot(books));
+  }
+
+  const financeByStudentId = new Map();
+  for (const [sid, invoices] of invoicesByStudent.entries()) {
+    const { billedScheduleIds: _omitted, ...finSnapshot } = buildFinanceCycleSnapshot(
+      invoices,
+      []
+    );
+    financeByStudentId.set(sid, finSnapshot);
+  }
+
+  return { libraryByStudentId, financeByStudentId };
 }
 
 function groupSettlementsByRequestId(settlementRows = []) {
@@ -501,16 +568,26 @@ async function listFinanceScopedRequests(query, pagination, viewerProfile) {
     }
   );
 
+  const pageStudentIds = result.rows.map(
+    (approvalRow) => approvalRow.deactiveRequest?.studentId ?? approvalRow.studentId
+  );
+  const liveSnapshots = await loadLiveSnapshotsByStudentMap(pageStudentIds, {
+    includeFinance: true,
+  });
+
   const requests = result.rows.map((approvalRow) => {
     const plainApproval = toPlain(approvalRow);
     const { deactiveRequest, ...approvalOnly } = plainApproval;
     const state = stateByRequestId.get(deactiveRequest.id) || {};
+    const liveFinanceSnapshot =
+      liveSnapshots.financeByStudentId.get(Number(deactiveRequest.studentId)) ?? null;
     return formatRequestResponse(deactiveRequest, [approvalOnly], {
       includeMyApproval: true,
       operationalReadiness: state.readiness,
       financeSubStatus: state.financeSubStatus,
       penaltyRows: state.reqPenalties || [],
       settlementRow: state.settlement || null,
+      liveFinanceSnapshot,
     });
   });
 
@@ -549,15 +626,25 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
 
     const result = await repo.findDepartmentScopedRequests(department, query, pagination);
     const penaltiesByReqId = groupPenaltiesByRequestId(result.penaltyRows);
+    const pageStudentIds = result.rows.map(
+      (approvalRow) => approvalRow.deactiveRequest?.studentId ?? approvalRow.studentId
+    );
+    const liveSnapshots = await loadLiveSnapshotsByStudentMap(pageStudentIds, {
+      includeLibrary: department === "LIBRARY",
+      includeFinance: department === "FINANCE",
+    });
 
     const requests = result.rows.map((approvalRow) => {
       const plainApproval = toPlain(approvalRow);
       const { deactiveRequest, ...approvalOnly } = plainApproval;
       const reqPenalties = penaltiesByReqId.get(deactiveRequest.id) || [];
+      const sid = Number(deactiveRequest.studentId);
 
       return formatRequestResponse(deactiveRequest, [approvalOnly], {
         includeMyApproval: true,
         penaltyRows: reqPenalties,
+        liveLibrarySnapshot: liveSnapshots.libraryByStudentId.get(sid) ?? null,
+        liveFinanceSnapshot: liveSnapshots.financeByStudentId.get(sid) ?? null,
       });
     });
 
@@ -596,16 +683,26 @@ export async function listStudentDeactiveRequests({ query = {}, authUser }) {
 
   const penaltiesByRequestId = groupPenaltiesByRequestId(result.penaltyRows);
   const settlementByRequestId = groupSettlementsByRequestId(result.financeSettlementRows);
+  const liveSnapshots = await loadLiveSnapshotsByStudentMap(
+    result.rows.map((r) => r.studentId),
+    { includeLibrary: true, includeFinance: true }
+  );
 
   const requests = result.rows.map((reqRow) => {
     const plainReq = toPlain(reqRow);
     const deptApprovals = approvalsByRequestId.get(plainReq.id) || [];
     const reqPenalties = penaltiesByRequestId.get(plainReq.id) || [];
     const settlementRow = settlementByRequestId.get(plainReq.id) || null;
+    const sid = Number(plainReq.studentId);
+    const liveLibrarySnapshot = liveSnapshots.libraryByStudentId.get(sid) ?? null;
+    const liveFinanceSnapshot = liveSnapshots.financeByStudentId.get(sid) ?? null;
+
     return formatRequestResponse(plainReq, deptApprovals, {
       includeAdminFlags: true,
       penaltyRows: reqPenalties,
       settlementRow,
+      liveLibrarySnapshot,
+      liveFinanceSnapshot,
     });
   });
 
@@ -689,6 +786,9 @@ export async function updateStudentDeactiveApprovalStatus({
         );
       }
 
+      let librarySnapshot = null;
+      let financeSnapshot = null;
+
       if (targetDepartment === "FINANCE" && body.status === "APPROVED") {
         await finalizeFinanceApprovalWithinTx({
           requestRow,
@@ -707,12 +807,17 @@ export async function updateStudentDeactiveApprovalStatus({
           studentBatchId = student?.batchId ?? null;
         }
 
-        const { librarySnapshot, financeSnapshot } =
-          await fetchStudentDepartmentSnapshots(requestRow.studentId, studentBatchId, {
+        const snapshots = await fetchStudentDepartmentSnapshots(
+          requestRow.studentId,
+          studentBatchId,
+          {
             includeLibrary: targetDepartment === "LIBRARY",
             includeFinance: targetDepartment === "FINANCE",
             transaction,
-          });
+          }
+        );
+        librarySnapshot = snapshots.librarySnapshot;
+        financeSnapshot = snapshots.financeSnapshot;
 
         if (targetDepartment === "LIBRARY" && body.status === "APPROVED") {
           const activeBooksCount = librarySnapshot?.activeBooksCount ?? 0;
@@ -792,6 +897,18 @@ export async function updateStudentDeactiveApprovalStatus({
             },
             { transaction }
           );
+
+          const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
+            lock: true,
+            transaction,
+          });
+          if (isStudentUnderDeactive(student?.studentStatus)) {
+            await repo.applyStudentDeactivationStatus(
+              requestRow.studentId,
+              { studentStatus: requestRow.fromStatus || "active" },
+              { transaction }
+            );
+          }
         }
       }
 
@@ -802,6 +919,27 @@ export async function updateStudentDeactiveApprovalStatus({
       ]);
       const plainUpdated = toPlain(updatedRequest);
       const allApprovals = plainUpdated?.approvals || [];
+
+      const needLibraryLive =
+        !librarySnapshot &&
+        (viewerProfile.viewerRole === "ADMIN" || targetDepartment === "LIBRARY");
+      const needFinanceLive =
+        !financeSnapshot &&
+        (viewerProfile.viewerRole === "ADMIN" || targetDepartment === "FINANCE");
+
+      if (needLibraryLive || needFinanceLive) {
+        const refreshedSnapshots = await fetchStudentDepartmentSnapshots(
+          requestRow.studentId,
+          plainUpdated?.student?.batchId ?? null,
+          {
+            includeLibrary: needLibraryLive,
+            includeFinance: needFinanceLive,
+            transaction,
+          }
+        );
+        if (needLibraryLive) librarySnapshot = refreshedSnapshots.librarySnapshot;
+        if (needFinanceLive) financeSnapshot = refreshedSnapshots.financeSnapshot;
+      }
 
       if (viewerProfile.viewerRole !== "ADMIN") {
         const ownApproval = allApprovals.filter(
@@ -824,6 +962,8 @@ export async function updateStudentDeactiveApprovalStatus({
             financeSubStatus,
             penaltyRows: latestPenalties,
             settlementRow: latestSettlement,
+            liveLibrarySnapshot: librarySnapshot,
+            liveFinanceSnapshot: financeSnapshot,
           }),
           studentStatusApplied: false,
         };
@@ -833,6 +973,8 @@ export async function updateStudentDeactiveApprovalStatus({
         includeAdminFlags: true,
         penaltyRows: latestPenalties,
         settlementRow: latestSettlement,
+        liveLibrarySnapshot: librarySnapshot,
+        liveFinanceSnapshot: financeSnapshot,
       });
     }
   );
@@ -990,11 +1132,14 @@ function buildFinancialReviewSection(
     });
   }
 
-  const formattedFin = formatApprovalRow(finApproval, penaltyRows);
+  const formattedFin = formatApprovalRow(finApproval, penaltyRows, {
+    liveFinanceSnapshot,
+    settlementRow,
+  });
   return {
     departmentPenalties,
     approvedRecoveriesTotal: libPenaltyMeta.approvedPenaltyTotal,
-    financeSnapshot: formattedFin?.cycleSnapshotJson ?? null,
+    financeSnapshot: liveFinanceSnapshot ?? formattedFin?.cycleSnapshotJson ?? null,
     liveFinanceSnapshot,
     settlementSummary: settlementRow ? toPlain(settlementRow) : null,
     financeSettlement: formattedFin
@@ -1054,12 +1199,23 @@ function formatReviewPayload(
         );
 
   const formattedVisibleApprovals = visibleApprovals.map((a) =>
-    formatApprovalRow(a, penaltyRows)
+    formatApprovalRow(a, penaltyRows, {
+      liveLibrarySnapshot: liveCheck?.library ?? null,
+      liveFinanceSnapshot: liveCheck?.finance ?? null,
+      settlementRow,
+    })
+  );
+  const formattedAllApprovals = allApprovals.map((a) =>
+    formatApprovalRow(a, penaltyRows, {
+      liveLibrarySnapshot: liveCheck?.library ?? null,
+      liveFinanceSnapshot: liveCheck?.finance ?? null,
+      settlementRow,
+    })
   );
   const libApproval = allApprovals.find((a) => a.department === "LIBRARY");
   const adminFlags = computeAdminProgressFlags(
     plainRequest,
-    allApprovals.map((a) => formatApprovalRow(a, penaltyRows)),
+    formattedAllApprovals,
     penaltyRows,
     settlementRow,
     liveCheck
@@ -1290,6 +1446,18 @@ export async function finalizeStudentDeactiveRequest({
           { transaction }
         );
 
+        const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
+          lock: true,
+          transaction,
+        });
+        if (isStudentUnderDeactive(student?.studentStatus)) {
+          await repo.applyStudentDeactivationStatus(
+            requestRow.studentId,
+            { studentStatus: requestRow.fromStatus || "active" },
+            { transaction }
+          );
+        }
+
         const updated = await repo.findDeactiveRequestById(requestRow.id, {
           transaction,
         });
@@ -1333,7 +1501,7 @@ export async function finalizeStudentDeactiveRequest({
       if (!student) {
         throw httpError(`Student with ID ${requestRow.studentId} not found`, 404);
       }
-      if (!isStudentCurrentlyActive(student.studentStatus)) {
+      if (!canFinalizeDeactiveStudentStatus(student.studentStatus)) {
         throw httpError(
           `Student is already inactive (current status: '${student.studentStatus}')`,
           400
@@ -1367,6 +1535,19 @@ export async function finalizeStudentDeactiveRequest({
       const liveUnpaidInvoices = financeSnapshot?.unpaidInvoicesCount ?? 0;
       const livePendingDue = financeSnapshot?.pendingDueAmount ?? 0;
 
+      if (settlementRow?.finalDemandInvoiceId) {
+        const demandInvoice = await repo.findStudentFeeInvoiceById(
+          settlementRow.finalDemandInvoiceId,
+          { transaction }
+        );
+        if (!demandInvoice || demandInvoice.paymentStatus !== "paid") {
+          throw httpError(
+            `Cannot finalize student deactivation: demand invoice #${settlementRow.finalDemandInvoiceId} is not fully paid yet`,
+            400
+          );
+        }
+      }
+
       if (settlementExecuted) {
         if (
           (liveUnpaidInvoices > 0 || livePendingDue > 0) &&
@@ -1399,7 +1580,7 @@ export async function finalizeStudentDeactiveRequest({
 
       const effectiveDateStr = formatDateOnly(requestRow.effectiveDate);
       const studentPatch = {
-        studentStatus: requestRow.toStatus,
+        studentStatus: STUDENT_DEACTIVE_FINAL_STATUS,
         cancelDate: effectiveDateStr
           ? new Date(`${effectiveDateStr}T00:00:00.000Z`)
           : now,

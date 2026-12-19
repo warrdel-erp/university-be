@@ -142,7 +142,16 @@ export function formatStudentFeePayment(row) {
   };
 }
 
-export async function recordStudentFeePaymentFromDetails(body, createdBy) {
+/**
+ * Executes a validated student fee payment inside an active Sequelize transaction.
+ * Shared by `/studentFeePayment/payment/details` and the deactivation demand-payment flow.
+ */
+export async function executeStudentFeePaymentInTx({
+  body,
+  createdBy,
+  transaction,
+  requireFullDemandPayment = false,
+}) {
   const paymentType = body.paymentType ?? "INCOMING";
   if (paymentType !== "INCOMING") {
     throw httpError("Only INCOMING payments are supported for student fee invoices");
@@ -170,183 +179,223 @@ export async function recordStudentFeePaymentFromDetails(body, createdBy) {
     );
   }
 
-  const { studentFeePaymentId, resolvedLines } = await executeWithDeadlockRetry(async () => {
-    return withAuditEvent(AUDIT_EVENTS.STUDENT_FEE_PAYMENT_RECORD, async ({ transaction }) => {
-      if (body.transactionId) {
-        const existingPayment = await paymentRepo.findPaymentByTransactionId(body.transactionId, {
-          transaction,
-        });
-        if (existingPayment) {
-          throw httpError(`A payment with transactionId '${body.transactionId}' already exists`, 409);
-        }
+  if (body.transactionId) {
+    const existingPayment = await paymentRepo.findPaymentByTransactionId(body.transactionId, {
+      transaction,
+    });
+    if (existingPayment) {
+      throw httpError(`A payment with transactionId '${body.transactionId}' already exists`, 409);
+    }
+  }
+
+  // 1. Resolve true referenceId for all items prior to locking
+  const preparedItems = [];
+  for (const line of body.paymentItems) {
+    let referenceId = line.referenceId || line.studentFeeInvoiceId;
+    const billingScheduleItemId = line.billingScheduleItemId || line.billing_schedule_item_id;
+    const referenceType =
+      line.referenceType ||
+      (billingScheduleItemId || line.studentFeeInvoiceId ? "STUDENT_FEE_INVOICE" : "STUDENT_FEE_INVOICE");
+    const amount = toMoneyNumber(line.amount);
+
+    if (decimalCompare(amount, 0) <= 0) {
+      throw httpError("Each payment item amount must be greater than 0");
+    }
+
+    if (referenceType === "STUDENT_FEE_INVOICE") {
+      if (body.payeeType !== "STUDENT") {
+        throw httpError("payeeType must be STUDENT for student fee invoice payment items", 400);
       }
 
-      // 1. Resolve true referenceId for all items prior to locking
-      const preparedItems = [];
-      for (const line of body.paymentItems) {
-        let referenceId = line.referenceId || line.studentFeeInvoiceId;
-        const billingScheduleItemId = line.billingScheduleItemId || line.billing_schedule_item_id;
-        const referenceType =
-          line.referenceType ||
-          (billingScheduleItemId || line.studentFeeInvoiceId ? "STUDENT_FEE_INVOICE" : "STUDENT_FEE_INVOICE");
-        const amount = toMoneyNumber(line.amount);
-
-        if (decimalCompare(amount, 0) <= 0) {
-          throw httpError("Each payment item amount must be greater than 0");
+      if (!referenceId && billingScheduleItemId) {
+        const inv = await paymentRepo.findInvoiceByBillingScheduleItemAndStudent(
+          billingScheduleItemId,
+          body.payeeId,
+          { transaction }
+        );
+        if (!inv) {
+          throw httpError(
+            `No generated invoice found for billingScheduleItemId ${billingScheduleItemId} and student ${body.payeeId}`,
+            404
+          );
         }
-
-        if (referenceType === "STUDENT_FEE_INVOICE") {
-          if (body.payeeType !== "STUDENT") {
-            throw httpError("payeeType must be STUDENT for student fee invoice payment items", 400);
-          }
-
-          if (!referenceId && billingScheduleItemId) {
-            const inv = await paymentRepo.findInvoiceByBillingScheduleItemAndStudent(
-              billingScheduleItemId,
-              body.payeeId,
-              { transaction }
-            );
-            if (!inv) {
-              throw httpError(
-                `No generated invoice found for billingScheduleItemId ${billingScheduleItemId} and student ${body.payeeId}`,
-                404
-              );
-            }
-            referenceId = inv.studentFeeInvoiceId;
-          }
-
-          if (!referenceId) {
-            throw httpError("Either referenceId or billingScheduleItemId is required for each payment item", 400);
-          }
-        }
-
-        preparedItems.push({
-          ...line,
-          referenceId: Number(referenceId),
-          referenceType,
-          amount,
-        });
+        referenceId = inv.studentFeeInvoiceId;
       }
 
-      // 2. Sort items strictly in ascending order by referenceId to ensure locks are ALWAYS requested in the exact same sequence (prevents deadlocks)
-      preparedItems.sort((a, b) => Number(a.referenceId) - Number(b.referenceId));
+      if (!referenceId) {
+        throw httpError("Either referenceId or billingScheduleItemId is required for each payment item", 400);
+      }
+    }
 
-      const lines = [];
+    preparedItems.push({
+      ...line,
+      referenceId: Number(referenceId),
+      referenceType,
+      amount,
+    });
+  }
 
-      // 3. Acquire row locks and validate payment totals in sorted order
-      for (const line of preparedItems) {
-        const { referenceId, referenceType, amount } = line;
+  // 2. Sort items strictly in ascending order by referenceId to ensure locks are ALWAYS requested in the exact same sequence (prevents deadlocks)
+  preparedItems.sort((a, b) => Number(a.referenceId) - Number(b.referenceId));
 
-        if (referenceType === "STUDENT_FEE_INVOICE") {
-          const invoiceTotals = await paymentRepo.getInvoicePaymentTotals(referenceId, {
-            transaction,
-          });
-          if (!invoiceTotals) {
-            throw httpError(`Student fee invoice not found: ${referenceId}`, 404);
-          }
+  const lines = [];
 
-          const invoicePlain = toPlain(invoiceTotals.invoice);
-          const invoiceTotal = invoiceTotals.total;
-          const previousPaidAmount = invoiceTotals.paidAmount;
-          const dueAmount = Math.max(0, decimalSubtract(invoiceTotal, previousPaidAmount));
+  // 3. Acquire row locks and validate payment totals in sorted order
+  for (const line of preparedItems) {
+    const { referenceId, referenceType, amount } = line;
 
-          if (Number(body.payeeId) !== Number(invoicePlain.studentId)) {
-            throw httpError("payeeId does not match the invoice student", 400);
-          }
-
-          if (invoicePlain.status !== "generated") {
-            throw httpError(`Invoice must be generated before recording payment: ${referenceId}`);
-          }
-
-          if (decimalCompare(previousPaidAmount, invoiceTotal) >= 0) {
-            throw httpError("Invoice is already fully paid", 400);
-          }
-          if (decimalCompare(amount, dueAmount) > 0) {
-            throw httpError(
-              `Payment amount exceeds due amount (total - paidAmount). Maximum payable: ${dueAmount}`,
-              400
-            );
-          }
-
-          lines.push({
-            referenceId,
-            referenceType,
-            amount,
-            total: invoiceTotal,
-            previousPaidAmount,
-            newPaidAmount: decimalAdd(previousPaidAmount, amount),
-          });
-          continue;
-        }
-
-        if (referenceType === "STUDENT_LIBRARY_INVOICE") {
-          throw httpError("STUDENT_LIBRARY_INVOICE payment items are not supported yet", 400);
-        }
-
-        lines.push({ referenceId, referenceType, amount });
+    if (referenceType === "STUDENT_FEE_INVOICE") {
+      const invoiceTotals = await paymentRepo.getInvoicePaymentTotals(referenceId, {
+        transaction,
+      });
+      if (!invoiceTotals) {
+        throw httpError(`Student fee invoice not found: ${referenceId}`, 404);
       }
 
-      const paymentDate =
-        body.paymentDate || new Date().toISOString().slice(0, 10);
+      const invoicePlain = toPlain(invoiceTotals.invoice);
+      const invoiceTotal = invoiceTotals.total;
+      const previousPaidAmount = invoiceTotals.paidAmount;
+      const dueAmount = Math.max(0, decimalSubtract(invoiceTotal, previousPaidAmount));
 
-      const payment = await paymentRepo.createStudentFeePayment(
-        {
-          paymentType,
-          payeeId: body.payeeId,
-          payeeType: body.payeeType,
-          amount: paymentTotal,
-          paymentMethod: body.paymentMethod,
-          paymentDate,
-          referenceNumber: body.referenceNumber,
-          transactionId: body.transactionId,
-          receivedBy: body.receivedBy ?? null,
-          remark: body.remark ?? null,
-          createdBy,
-        },
+      if (Number(body.payeeId) !== Number(invoicePlain.studentId)) {
+        throw httpError("payeeId does not match the invoice student", 400);
+      }
+
+      if (invoicePlain.status !== "generated") {
+        throw httpError(`Invoice must be generated before recording payment: ${referenceId}`);
+      }
+
+      if (invoicePlain.paymentStatus === "settled") {
+        throw httpError(`Invoice ${referenceId} is already settled and closed`, 400);
+      }
+
+      if (decimalCompare(previousPaidAmount, invoiceTotal) >= 0) {
+        throw httpError("Invoice is already fully paid", 400);
+      }
+      if (decimalCompare(amount, dueAmount) > 0) {
+        throw httpError(
+          `Payment amount exceeds due amount (total - paidAmount). Maximum payable: ${dueAmount}`,
+          400
+        );
+      }
+      if (requireFullDemandPayment && decimalCompare(amount, dueAmount) !== 0) {
+        throw httpError(
+          `Full demand amount (${dueAmount}) is required for settlement demand payment`,
+          400
+        );
+      }
+
+      lines.push({
+        referenceId,
+        referenceType,
+        amount,
+        total: invoiceTotal,
+        previousPaidAmount,
+        newPaidAmount: decimalAdd(previousPaidAmount, amount),
+        isDemand: Boolean(invoicePlain.isDemand),
+        studentDeactiveRequestId: invoicePlain.studentDeactiveRequestId ?? null,
+      });
+      continue;
+    }
+
+    if (referenceType === "STUDENT_LIBRARY_INVOICE") {
+      throw httpError("STUDENT_LIBRARY_INVOICE payment items are not supported yet", 400);
+    }
+
+    lines.push({ referenceId, referenceType, amount });
+  }
+
+  const paymentDate =
+    body.paymentDate || new Date().toISOString().slice(0, 10);
+
+  const payment = await paymentRepo.createStudentFeePayment(
+    {
+      ...(body.universityId != null ? { universityId: body.universityId } : {}),
+      ...(body.instituteId != null ? { instituteId: body.instituteId } : {}),
+      ...(body.campusId != null ? { campusId: body.campusId } : {}),
+      paymentType,
+      payeeId: body.payeeId,
+      payeeType: body.payeeType,
+      amount: paymentTotal,
+      paymentMethod: body.paymentMethod,
+      paymentDate,
+      referenceNumber: body.referenceNumber,
+      transactionId: body.transactionId,
+      receivedBy: body.receivedBy ?? null,
+      remark: body.remark ?? null,
+      createdBy,
+    },
+    { transaction }
+  );
+
+  for (const line of lines) {
+    await paymentRepo.createPaymentItem(
+      {
+        paymentId: payment.studentFeePaymentId,
+        referenceId: line.referenceId,
+        referenceType: line.referenceType,
+        amount: line.amount,
+      },
+      { transaction }
+    );
+
+    if (line.referenceType === "STUDENT_FEE_INVOICE") {
+      const totalsAfter = await paymentRepo.getInvoicePaymentTotals(line.referenceId, {
+        transaction,
+      });
+      const paidAfter = toMoneyNumber(totalsAfter.paidAmount);
+      let paymentStatus = "unpaid";
+      if (decimalCompare(paidAfter, 0) > 0) {
+        paymentStatus =
+          decimalCompare(paidAfter, totalsAfter.total) < 0 ? "partial" : "paid";
+      }
+
+      line.amountsAfterPayment = {
+        total: totalsAfter.total,
+        paidAmount: paidAfter,
+        dueAmount: decimalSubtract(totalsAfter.total, paidAfter),
+        paymentStatus,
+      };
+
+      await paymentRepo.updateInvoicePaymentStatus(
+        line.referenceId,
+        paymentStatus,
+        paidAfter,
         { transaction }
       );
 
-      for (const line of lines) {
-        await paymentRepo.createPaymentItem(
-          {
-            paymentId: payment.studentFeePaymentId,
-            referenceId: line.referenceId,
-            referenceType: line.referenceType,
-            amount: line.amount,
-          },
+      if (line.isDemand && line.studentDeactiveRequestId && paymentStatus === "paid") {
+        const paymentRef =
+          body.referenceNumber ||
+          body.transactionId ||
+          `PAY-${payment.studentFeePaymentId}`;
+        await paymentRepo.syncSettlementOnDemandPayment(
+          line.studentDeactiveRequestId,
+          line.referenceId,
+          paymentRef,
+          createdBy,
           { transaction }
         );
-
-        if (line.referenceType === "STUDENT_FEE_INVOICE") {
-          const totalsAfter = await paymentRepo.getInvoicePaymentTotals(line.referenceId, {
-            transaction,
-          });
-          const paidAfter = toMoneyNumber(totalsAfter.paidAmount);
-          let paymentStatus = "unpaid";
-          if (decimalCompare(paidAfter, 0) > 0) {
-            paymentStatus =
-              decimalCompare(paidAfter, totalsAfter.total) < 0 ? "partial" : "paid";
-          }
-
-          line.amountsAfterPayment = {
-            total: totalsAfter.total,
-            paidAmount: paidAfter,
-            dueAmount: decimalSubtract(totalsAfter.total, paidAfter),
-            paymentStatus,
-          };
-
-          await paymentRepo.updateInvoicePaymentStatus(
-            line.referenceId,
-            paymentStatus,
-            paidAfter,
-            { transaction }
-          );
-        }
       }
+    }
+  }
 
-      return { studentFeePaymentId: payment.studentFeePaymentId, resolvedLines: lines };
+  return {
+    studentFeePaymentId: payment.studentFeePaymentId,
+    paymentTotal,
+    resolvedLines: lines,
+  };
+}
+
+export async function recordStudentFeePaymentFromDetails(body, createdBy) {
+  const { studentFeePaymentId, paymentTotal, resolvedLines } =
+    await executeWithDeadlockRetry(async () => {
+      return withAuditEvent(
+        AUDIT_EVENTS.STUDENT_FEE_PAYMENT_RECORD,
+        async ({ transaction }) =>
+          executeStudentFeePaymentInTx({ body, createdBy, transaction })
+      );
     });
-  });
 
   const payment = await paymentRepo.findStudentFeePaymentById(studentFeePaymentId);
 
@@ -482,6 +531,7 @@ export async function getPaymentDetails(studentId, { billingScheduleItemId } = {
   const balanceDueAmounts = [];
 
   for (const invoice of invoices) {
+    if (invoice.paymentStatus === "settled") continue;
     const baseAmount = toMoneyNumber(
       invoice.baseAmount != null
         ? invoice.baseAmount
@@ -522,6 +572,8 @@ export async function getPaymentDetails(studentId, { billingScheduleItemId } = {
       paidAmount,
       balanceDue,
       status: invoice.status,
+      isDemand: Boolean(invoice.isDemand),
+      studentDeactiveRequestId: invoice.studentDeactiveRequestId ?? null,
       paymentStatus,
       createDate: invoice.createDate,
       dueDate: invoice.dueDate ?? null,

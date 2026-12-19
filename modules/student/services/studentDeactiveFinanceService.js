@@ -1,5 +1,8 @@
+import { v4 as uuidv4 } from "uuid";
 import * as repo from "../repository/studentDeactiveRequestRepository.js";
+import * as feeTypeCatalogRepo from "../../finance/repository/feeTypeCatalogRepository.js";
 import { evaluateStudentRefundPolicyAdjustments } from "../../finance/services/refundFeePolicyService.js";
+import { executeStudentFeePaymentInTx } from "../../finance/services/studentFeePaymentServices.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import {
@@ -10,6 +13,7 @@ import {
 } from "../../../utility/decimalMoney.js";
 import {
   assertFinanceOrAdminAccess,
+  buildFinanceCycleSnapshot,
   buildOperationalReadiness,
   computeFinanceSubStatus,
   computeSettlementNumbers,
@@ -26,10 +30,43 @@ import {
   toPlain,
 } from "./studentDeactiveShared.js";
 
+function formatDemandInvoiceSummary(row) {
+  if (!row) return null;
+  const plain = toPlain(row);
+  const total = toMoneyNumber(plain.total ?? 0);
+  const paidAmount = toMoneyNumber(plain.paidAmount ?? 0);
+  const balanceDue = Math.max(0, decimalSubtract(total, paidAmount));
+  return {
+    studentFeeInvoiceId: plain.studentFeeInvoiceId,
+    invoiceNo: plain.studentFeeInvoiceId,
+    studentId: plain.studentId,
+    studentDeactiveRequestId: plain.studentDeactiveRequestId ?? null,
+    isDemand: Boolean(plain.isDemand),
+    status: plain.status,
+    paymentStatus: plain.paymentStatus,
+    createDate: formatDateOnly(plain.createDate),
+    dueDate: formatDateOnly(plain.dueDate),
+    baseAmount: toMoneyNumber(plain.baseAmount ?? total),
+    discountAmount: toMoneyNumber(plain.discountAmount ?? 0),
+    total,
+    paidAmount,
+    balanceDue,
+    items: (plain.feeInvoiceItems || []).map((item) => ({
+      studentFeeInvoiceItemsId: item.studentFeeInvoiceItemsId ?? null,
+      feeTypeId: item.feeTypeId ?? null,
+      name: item.feeTypeCatalog?.name || "Settlement Demand",
+      amount: toMoneyNumber(item.amount ?? 0),
+      waiver: toMoneyNumber(item.waiver ?? 0),
+    })),
+  };
+}
+
 function buildProposedFinancialDocuments(
   adjustmentLines = [],
   settlementSummary = {},
-  settlementRecord = null
+  settlementRecord = null,
+  demandInvoice = null,
+  actionFlags = {}
 ) {
   const docs = [];
   const invoiceAdjustMap = new Map();
@@ -60,13 +97,33 @@ function buildProposedFinancialDocuments(
     });
   }
 
+  const isDemandPaid =
+    demandInvoice?.paymentStatus === "paid" ||
+    settlementRecord?.executionStatus === "PAYMENT_RECEIVED";
+
   if (settlementSummary.approvedPenaltiesTotal > 0) {
+    const isRecoverableWithDemand =
+      settlementSummary.settlementOutcome === "RECOVERABLE";
     docs.push({
       documentType: "ADDITIONAL_DEMAND",
       source: "Approved recoveries",
       sourceId: null,
       amount: settlementSummary.approvedPenaltiesTotal,
-      status: settlementRecord?.submittedAt ? "ISSUED" : "PROPOSED",
+      ...(isRecoverableWithDemand
+        ? {
+            studentFeeInvoiceId: demandInvoice?.studentFeeInvoiceId ?? null,
+            coveredByFinalDemand: true,
+          }
+        : {}),
+      status: isRecoverableWithDemand
+        ? isDemandPaid
+          ? "PAID"
+          : demandInvoice
+          ? "DEMAND_GENERATED"
+          : "PROPOSED"
+        : settlementRecord?.submittedAt
+        ? "ISSUED"
+        : "PROPOSED",
     });
   }
 
@@ -87,15 +144,24 @@ function buildProposedFinancialDocuments(
   } else if (settlementSummary.settlementOutcome === "RECOVERABLE") {
     docs.push({
       documentType: "FINAL_DEMAND",
+      documentNumber: demandInvoice
+        ? `INV-${demandInvoice.studentFeeInvoiceId}`
+        : null,
+      studentFeeInvoiceId: demandInvoice?.studentFeeInvoiceId ?? null,
+      isDemand: true,
+      paymentStatus: demandInvoice?.paymentStatus ?? null,
+      canGenerateDemand: Boolean(actionFlags.canGenerateDemand),
+      canRecordDemandPayment: Boolean(actionFlags.canRecordDemandPayment),
       source: "Final settlement",
-      sourceId: null,
+      sourceId: demandInvoice?.studentFeeInvoiceId ?? null,
       amount: settlementSummary.netAmount,
-      status:
-        settlementRecord?.executionStatus === "PAYMENT_RECEIVED"
-          ? "PAID"
-          : settlementRecord?.submittedAt
-          ? "ISSUED"
-          : "PROPOSED",
+      status: isDemandPaid
+        ? "PAID"
+        : demandInvoice
+        ? "DEMAND_GENERATED"
+        : settlementRecord?.submittedAt
+        ? "ISSUED"
+        : "PROPOSED",
     });
   }
 
@@ -166,9 +232,16 @@ export async function buildFinanceWorkspacePayload(
   ]);
 
   const plainSettlement = toPlain(settlement);
-  const { buildFinanceCycleSnapshot } = await import("./studentDeactiveShared.js");
+  const nonDemandInvoices = (liveData.invoices || []).filter((inv) => !inv?.isDemand);
   const { billedScheduleIds: _omitted, ...financeSnapshot } =
-    buildFinanceCycleSnapshot(liveData.invoices, liveData.schedules);
+    buildFinanceCycleSnapshot(nonDemandInvoices, liveData.schedules);
+
+  const demandInvoiceRow = plainSettlement?.finalDemandInvoiceId
+    ? await repo.findStudentFeeInvoiceById(plainSettlement.finalDemandInvoiceId, {
+        transaction,
+      })
+    : null;
+  const demandInvoice = formatDemandInvoiceSummary(demandInvoiceRow);
 
   const operationalReadiness = buildOperationalReadiness(libApproval, penaltyRows);
   const penaltySummary = summarizePenalties(penaltyRows, "LIBRARY");
@@ -199,7 +272,7 @@ export async function buildFinanceWorkspacePayload(
   } else {
     const evaluated = await evaluateStudentRefundPolicyAdjustments({
       student: plainReq.student || { studentId: plainReq.studentId, batchId: studentBatchId },
-      invoices: liveData.invoices,
+      invoices: nonDemandInvoices,
       effectiveDate: formatDateOnly(plainReq.effectiveDate),
       referenceDate: formatDateOnly(plainReq.referenceDate || plainReq.requestDate),
       transaction,
@@ -250,33 +323,80 @@ export async function buildFinanceWorkspacePayload(
   const totalPaymentsAmount = transactions.length
     ? decimalSum(transactions.map((t) => t.amount))
     : financeSnapshot.paidTotal;
+  const demandAllocatedTotal = demandInvoice
+    ? decimalSum(
+        allocations
+          .filter(
+            (a) =>
+              a.referenceType === "STUDENT_FEE_INVOICE" &&
+              Number(a.referenceId) === Number(demandInvoice.studentFeeInvoiceId)
+          )
+          .map((a) => a.amount)
+      )
+    : 0;
+  const regularPaymentsTotal = Math.max(
+    0,
+    decimalSubtract(totalPaymentsAmount, demandAllocatedTotal)
+  );
   const unallocatedAmount = Math.max(
     0,
-    decimalSubtract(totalPaymentsAmount, financeSnapshot.postedTotal)
+    decimalSubtract(regularPaymentsTotal, financeSnapshot.postedTotal)
   );
 
   const invoicesReconciled = Boolean(plainSettlement?.invoicesReconciled);
   const futureBillingReviewed = Boolean(plainSettlement?.futureBillingReviewed);
-  const finalDemandCollected = Boolean(plainSettlement?.finalDemandCollected);
-  const paymentReference = plainSettlement?.paymentReference ?? null;
+  const demandPaid = demandInvoice?.paymentStatus === "paid";
+  const finalDemandCollected = Boolean(plainSettlement?.finalDemandCollected) || demandPaid;
+  const demandAllocRef = demandInvoice
+    ? allocations.find(
+        (a) =>
+          a.referenceType === "STUDENT_FEE_INVOICE" &&
+          Number(a.referenceId) === Number(demandInvoice.studentFeeInvoiceId)
+      )?.paymentReference || null
+    : null;
+  const paymentReference = plainSettlement?.paymentReference ?? demandAllocRef ?? null;
 
   const financeSubStatus = computeFinanceSubStatus(
     finApproval,
     {
       ...plainSettlement,
+      finalDemandCollected,
+      paymentReference,
       settlementOutcome: settlementSummary.settlementOutcome,
     },
     operationalReadiness
   );
 
-  const canIssueNoc =
+  const canEditWorkspace =
     plainReq.overallStatus === "PENDING" &&
-    !["APPROVED", "REJECTED"].includes(finApproval?.status) &&
+    !["APPROVED", "REJECTED"].includes(finApproval?.status);
+
+  const canGenerateDemand =
+    canEditWorkspace &&
+    operationalReadiness.operationalCleared &&
+    invoicesReconciled &&
+    futureBillingReviewed &&
+    settlementSummary.settlementOutcome === "RECOVERABLE" &&
+    settlementSummary.netAmount > 0 &&
+    !demandInvoice;
+
+  const canRecordDemandPayment =
+    canEditWorkspace &&
+    operationalReadiness.operationalCleared &&
+    invoicesReconciled &&
+    futureBillingReviewed &&
+    Boolean(demandInvoice) &&
+    !demandPaid;
+
+  const canIssueNoc =
+    canEditWorkspace &&
     operationalReadiness.operationalCleared &&
     invoicesReconciled &&
     futureBillingReviewed &&
     (settlementSummary.settlementOutcome !== "RECOVERABLE" ||
-      (finalDemandCollected && Boolean(String(paymentReference || "").trim())));
+      (demandInvoice
+        ? demandPaid
+        : finalDemandCollected && Boolean(String(paymentReference || "").trim())));
 
   const canRecordRefundPayment =
     plainReq.overallStatus === "APPROVED" &&
@@ -301,13 +421,14 @@ export async function buildFinanceWorkspacePayload(
       releaseDeposit,
       futureBillingReviewed,
       finalDemandCollected,
+      finalDemandInvoiceId: demandInvoice?.studentFeeInvoiceId ?? null,
       executionStatus: plainSettlement?.executionStatus || "PROVISIONAL",
       paymentReference,
       refundVoucherNo: plainSettlement?.refundVoucherNo ?? null,
       refundPaymentDate: formatDateOnly(plainSettlement?.refundPaymentDate),
-      canEdit:
-        plainReq.overallStatus === "PENDING" &&
-        !["APPROVED", "REJECTED"].includes(finApproval?.status),
+      canEdit: canEditWorkspace,
+      canGenerateDemand,
+      canRecordDemandPayment,
       canIssueNoc,
       canRecordRefundPayment,
     },
@@ -365,16 +486,23 @@ export async function buildFinanceWorkspacePayload(
       proposedDocuments: buildProposedFinancialDocuments(
         adjustmentLines,
         settlementSummary,
-        plainSettlement
+        plainSettlement,
+        demandInvoice,
+        { canGenerateDemand, canRecordDemandPayment }
       ),
+      demandInvoice,
+      canGenerateDemand,
+      canRecordDemandPayment,
       readinessChecklist: {
         invoicesReconciled,
         futureBillingReviewed,
         operationalClearanceResolved: operationalReadiness.operationalCleared,
         ...(settlementSummary.settlementOutcome === "RECOVERABLE"
           ? {
+              finalDemandInvoiceGenerated: Boolean(demandInvoice),
               finalDemandPaymentConfirmed:
-                finalDemandCollected && Boolean(String(paymentReference || "").trim()),
+                Boolean(demandInvoice ? demandPaid : finalDemandCollected) &&
+                Boolean(String(paymentReference || "").trim()),
             }
           : {}),
       },
@@ -691,10 +819,11 @@ export async function finalizeFinanceApprovalWithinTx({
     transaction,
   });
   const studentBatchId = student?.batchId ?? null;
-  const [invoices, existingSettlement] = await Promise.all([
+  const [rawInvoices, existingSettlement] = await Promise.all([
     repo.findGeneratedInvoicesForStudent(requestRow.studentId, { transaction }),
     repo.findFinanceSettlementByRequestId(requestRow.id, { lock: true, transaction }),
   ]);
+  const invoices = rawInvoices.filter((inv) => !inv?.isDemand);
 
   const billedScheduleIds = invoices
     .map((inv) => inv.billingScheduleItemId)
@@ -705,7 +834,6 @@ export async function finalizeFinanceApprovalWithinTx({
     { transaction }
   );
 
-  const { buildFinanceCycleSnapshot } = await import("./studentDeactiveShared.js");
   const { billedScheduleIds: _omitted, ...financeSnapshot } =
     buildFinanceCycleSnapshot(invoices, schedules);
 
@@ -761,26 +889,59 @@ export async function finalizeFinanceApprovalWithinTx({
     );
   }
 
-  const effectivePaymentRef = String(
+  let effectivePaymentRef = String(
     body.paymentReference ??
       body.referenceNo ??
       existingSettlement?.paymentReference ??
       finApproval.referenceNo ??
       ""
   ).trim();
+  let resolvedFinalDemandCollected = finalDemandCollected;
 
   if (settlementSummary.settlementOutcome === "RECOVERABLE") {
-    if ((existingSettlement || hasChecklist) && !finalDemandCollected && !body.referenceNo) {
+    if (existingSettlement?.finalDemandInvoiceId) {
+      const demandInvoiceRow = await repo.findStudentFeeInvoiceById(
+        existingSettlement.finalDemandInvoiceId,
+        { lock: true, transaction }
+      );
+      if (!demandInvoiceRow || demandInvoiceRow.paymentStatus !== "paid") {
+        throw httpError(
+          `Demand invoice #${existingSettlement.finalDemandInvoiceId} must be paid before issuing Financial NOC`,
+          400
+        );
+      }
+      if (!effectivePaymentRef) {
+        const latestPayment = await repo.findLatestPaymentForInvoice(
+          existingSettlement.finalDemandInvoiceId,
+          { transaction }
+        );
+        effectivePaymentRef = String(
+          latestPayment?.referenceNumber ||
+            latestPayment?.transactionId ||
+            (latestPayment?.studentFeePaymentId
+              ? `PAY-${latestPayment.studentFeePaymentId}`
+              : "")
+        ).trim();
+      }
+      resolvedFinalDemandCollected = true;
+    } else if (requireChecklist) {
       throw httpError(
-        "Confirm final demand collection before issuing Financial NOC for a recoverable settlement",
+        "Generate and pay the demand invoice before issuing Financial NOC for a recoverable settlement",
         400
       );
-    }
-    if (!effectivePaymentRef) {
-      throw httpError(
-        "paymentReference / referenceNo is required when net settlement is recoverable",
-        400
-      );
+    } else {
+      if ((existingSettlement || hasChecklist) && !finalDemandCollected && !body.referenceNo) {
+        throw httpError(
+          "Confirm final demand collection before issuing Financial NOC for a recoverable settlement",
+          400
+        );
+      }
+      if (!effectivePaymentRef) {
+        throw httpError(
+          "paymentReference / referenceNo is required when net settlement is recoverable",
+          400
+        );
+      }
     }
   } else {
     const hasDepositOrPenalty =
@@ -829,7 +990,9 @@ export async function finalizeFinanceApprovalWithinTx({
       releaseDeposit,
       futureBillingReviewed: hasChecklist ? true : futureBillingReviewed,
       finalDemandCollected:
-        settlementSummary.settlementOutcome === "RECOVERABLE" ? true : finalDemandCollected,
+        settlementSummary.settlementOutcome === "RECOVERABLE"
+          ? resolvedFinalDemandCollected || true
+          : finalDemandCollected,
       feePolicyId: evaluated.appliedPolicy?.feePolicyId ?? null,
       postedInvoicesTotal: settlementSummary.postedInvoicesTotal,
       paymentsReceivedTotal: settlementSummary.paymentsReceivedTotal,
@@ -884,7 +1047,7 @@ export async function finalizeFinanceApprovalWithinTx({
     finApproval.id,
     {
       status: "APPROVED",
-      pendingCount: financeSnapshot.unpaidInvoicesCount,
+      pendingCount: 0,
       dueAmount: resolvedDueAmount,
       refundableAmount: resolvedRefundable,
       cycleSnapshotJson: financeSnapshot,
@@ -898,6 +1061,10 @@ export async function finalizeFinanceApprovalWithinTx({
     },
     { transaction }
   );
+
+  await repo.markStudentOpenInvoicesSettled(requestRow.studentId, requestRow.id, {
+    transaction,
+  });
 }
 
 /**
@@ -1077,6 +1244,439 @@ export async function recordRefundPayment({ requestId, body, authUser }) {
           paymentReference,
           recordedAt: now.toISOString(),
         },
+      };
+    }
+  );
+}
+
+/**
+ * Generates ONE consolidated demand invoice (`is_demand = true`, `status = "generated"`)
+ * covering net recoverable dues + approved penalties for a RECOVERABLE deactivation settlement.
+ */
+export async function generateFinanceDemandInvoice({ requestId, body = {}, authUser }) {
+  const actingUserId = resolveActingUserId(authUser);
+  if (!actingUserId) {
+    throw httpError("Authenticated user context not found", 401);
+  }
+
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  assertFinanceOrAdminAccess(viewerProfile);
+
+  return withAuditEvent(
+    AUDIT_EVENTS.STUDENT_DEACTIVE_DEMAND_GENERATE,
+    async ({ transaction }) => {
+      const { requestRow, approvalRows, targetApproval } =
+        await loadRequestAndApprovalForDepartment(requestId, "FINANCE", {
+          transaction,
+          lock: true,
+        });
+
+      if (requestRow.overallStatus !== "PENDING") {
+        throw httpError(
+          `Cannot generate demand invoice because request is already '${requestRow.overallStatus}'`,
+          400
+        );
+      }
+      if (["APPROVED", "REJECTED"].includes(targetApproval.status)) {
+        throw httpError(
+          `Cannot generate demand invoice because FINANCE clearance is already '${targetApproval.status}'`,
+          400
+        );
+      }
+
+      const libApproval = approvalRows.find((a) => a.department === "LIBRARY");
+      if (!libApproval || libApproval.status !== "APPROVED") {
+        throw httpError(
+          `Cannot generate demand invoice until LIBRARY clearance is approved (current status: '${libApproval?.status || "PENDING"}')`,
+          400
+        );
+      }
+
+      const penaltyRows = await repo.findPenaltiesByRequestId(requestRow.id, { transaction });
+      const penaltySummary = summarizePenalties(penaltyRows, "LIBRARY");
+      if (penaltySummary.pendingCount > 0) {
+        throw httpError(
+          "Pending LIBRARY penalty must be decided in Finance Tab 4 before generating demand invoice",
+          400
+        );
+      }
+
+      const existingSettlement = await repo.findFinanceSettlementByRequestId(requestRow.id, {
+        lock: true,
+        transaction,
+      });
+
+      if (existingSettlement?.finalDemandInvoiceId) {
+        throw httpError(
+          `Demand invoice (ID ${existingSettlement.finalDemandInvoiceId}) has already been generated for this request`,
+          409
+        );
+      }
+
+      const invoicesReconciled =
+        body.invoicesReconciled !== undefined
+          ? Boolean(body.invoicesReconciled)
+          : Boolean(existingSettlement?.invoicesReconciled);
+      const futureBillingReviewed =
+        body.futureBillingReviewed !== undefined
+          ? Boolean(body.futureBillingReviewed)
+          : Boolean(existingSettlement?.futureBillingReviewed);
+
+      if (!invoicesReconciled || !futureBillingReviewed) {
+        throw httpError(
+          "Complete invoice reconciliation and future billing review before generating demand invoice",
+          400
+        );
+      }
+
+      const releaseDeposit =
+        body.releaseDeposit !== undefined
+          ? Boolean(body.releaseDeposit)
+          : existingSettlement?.releaseDeposit !== undefined
+          ? Boolean(existingSettlement.releaseDeposit)
+          : true;
+
+      const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
+        transaction,
+      });
+      const studentBatchId = student?.batchId ?? null;
+      const rawInvoices = await repo.findGeneratedInvoicesForStudent(requestRow.studentId, {
+        transaction,
+      });
+      const nonDemandInvoices = rawInvoices.filter((inv) => !inv?.isDemand);
+
+      const billedScheduleIds = nonDemandInvoices
+        .map((inv) => inv.billingScheduleItemId)
+        .filter((id) => id != null);
+      const schedules = await repo.findUnbilledSchedulesForBatch(
+        studentBatchId,
+        billedScheduleIds,
+        { transaction }
+      );
+
+      const { billedScheduleIds: _omitted, ...financeSnapshot } =
+        buildFinanceCycleSnapshot(nonDemandInvoices, schedules);
+
+      const evaluated = await evaluateStudentRefundPolicyAdjustments({
+        student: student || { studentId: requestRow.studentId, batchId: studentBatchId },
+        invoices: nonDemandInvoices,
+        effectiveDate: formatDateOnly(requestRow.effectiveDate),
+        referenceDate: formatDateOnly(requestRow.referenceDate || requestRow.requestDate),
+        transaction,
+      });
+
+      const settlementSummary = computeSettlementNumbers({
+        postedInvoicesTotal: financeSnapshot.postedTotal,
+        paymentsReceivedTotal: financeSnapshot.paidTotal,
+        feeAdjustmentsTotal: evaluated.totalAdjustment,
+        approvedPenaltiesTotal: penaltySummary.approvedPenaltyTotal,
+        refundableDepositHeld: financeSnapshot.refundableDepositPaid,
+        releaseDeposit,
+      });
+
+      if (
+        settlementSummary.settlementOutcome !== "RECOVERABLE" ||
+        settlementSummary.netAmount <= 0
+      ) {
+        throw httpError(
+          `Demand invoice can only be generated when settlement outcome is RECOVERABLE (current: '${settlementSummary.settlementOutcome}', netAmount: ${settlementSummary.netAmount})`,
+          400
+        );
+      }
+
+      let catalog = null;
+      if (body.feeTypeCatalogId) {
+        catalog = await feeTypeCatalogRepo.findFeeTypeCatalogById(
+          Number(body.feeTypeCatalogId),
+          { transaction }
+        );
+        if (!catalog) {
+          throw httpError(`Fee type catalog with ID ${body.feeTypeCatalogId} not found`, 404);
+        }
+      } else {
+        catalog = await repo.findOrCreateSettlementDemandFeeCatalog(
+          requestRow.universityId,
+          requestRow.instituteId,
+          requestRow.campusId ?? null,
+          { transaction }
+        );
+      }
+
+      const createDate = body.createDate || todayDateString();
+      const dueDate = body.dueDate ?? createDate;
+
+      const createdInvoiceRow = await repo.createDemandInvoiceWithItem(
+        {
+          universityId: requestRow.universityId,
+          instituteId: requestRow.instituteId,
+          campusId: requestRow.campusId ?? null,
+          studentId: requestRow.studentId,
+          feePlanItemId: null,
+          billingScheduleItemId: null,
+          studentDeactiveRequestId: requestRow.id,
+          isDemand: true,
+          createDate,
+          dueDate,
+          baseAmount: settlementSummary.netAmount,
+          discountAmount: 0,
+          total: settlementSummary.netAmount,
+          paidAmount: 0,
+          status: "generated",
+          paymentStatus: "unpaid",
+        },
+        {
+          feeTypeId: catalog?.feeTypeCatalogId ?? 1,
+          amount: settlementSummary.netAmount,
+          waiver: 0,
+          isMainItem: false,
+        },
+        { transaction }
+      );
+
+      await repo.upsertFinanceSettlement(
+        requestRow.id,
+        targetApproval.id,
+        buildSettlementDefaults(requestRow, actingUserId),
+        {
+          workflowStage: Math.max(Number(existingSettlement?.workflowStage ?? 0), 4),
+          maxStage: Math.max(Number(existingSettlement?.maxStage ?? 0), 4),
+          reviewStarted: true,
+          invoicesReconciled: true,
+          futureBillingReviewed: true,
+          releaseDeposit,
+          finalDemandCollected: false,
+          finalDemandInvoiceId: createdInvoiceRow.studentFeeInvoiceId,
+          updatedBy: Number(actingUserId),
+        },
+        { transaction }
+      );
+
+      if (targetApproval.status === "PENDING") {
+        await repo.updateApprovalRowById(
+          targetApproval.id,
+          { status: "IN_PROGRESS", updatedBy: Number(actingUserId) },
+          { transaction }
+        );
+      }
+
+      const updated = await repo.findDeactiveRequestById(requestRow.id, { transaction });
+      const plainUpdated = toPlain(updated);
+      const workspace = await buildFinanceWorkspacePayload(
+        plainUpdated,
+        plainUpdated.approvals || approvalRows,
+        { transaction }
+      );
+
+      return {
+        ...workspace,
+        demandInvoice: formatDemandInvoiceSummary(createdInvoiceRow),
+      };
+    }
+  );
+}
+
+/**
+ * Records full payment for the generated demand invoice (`student_fee_payment` + `payment_item`),
+ * marks the demand invoice `paid`, issues Financial NOC (`NOC-FIN-xxxxxx`), and marks
+ * pre-existing open invoices `settled` — all in a single atomic transaction.
+ */
+export async function recordFinanceDemandPayment({ requestId, body = {}, authUser }) {
+  const actingUserId = resolveActingUserId(authUser);
+  if (!actingUserId) {
+    throw httpError("Authenticated user context not found", 401);
+  }
+
+  const viewerProfile = await repo.resolveUserRoleProfile(authUser);
+  assertFinanceOrAdminAccess(viewerProfile);
+
+  return withAuditEvent(
+    AUDIT_EVENTS.STUDENT_DEACTIVE_DEMAND_PAYMENT,
+    async ({ transaction }) => {
+      const { requestRow, approvalRows, targetApproval } =
+        await loadRequestAndApprovalForDepartment(requestId, "FINANCE", {
+          transaction,
+          lock: true,
+        });
+
+      if (requestRow.overallStatus !== "PENDING") {
+        throw httpError(
+          `Cannot record demand payment because request is already '${requestRow.overallStatus}'`,
+          400
+        );
+      }
+      if (["APPROVED", "REJECTED"].includes(targetApproval.status)) {
+        throw httpError(
+          `FINANCE clearance is already finalized as '${targetApproval.status}'`,
+          400
+        );
+      }
+
+      const existingSettlement = await repo.findFinanceSettlementByRequestId(requestRow.id, {
+        lock: true,
+        transaction,
+      });
+
+      if (!existingSettlement?.finalDemandInvoiceId) {
+        throw httpError(
+          "No demand invoice found for this request. Generate the demand invoice first.",
+          400
+        );
+      }
+
+      const demandInvoice = await repo.findStudentFeeInvoiceById(
+        existingSettlement.finalDemandInvoiceId,
+        { lock: true, transaction }
+      );
+      if (!demandInvoice) {
+        throw httpError(
+          `Demand invoice with ID ${existingSettlement.finalDemandInvoiceId} not found`,
+          404
+        );
+      }
+
+      const requestedPaymentRef = String(
+        body.paymentReference || body.referenceNumber || ""
+      ).trim();
+
+      if (requestedPaymentRef) {
+        const dup = await repo.findSettlementByPaymentReference(
+          requestRow.universityId,
+          requestedPaymentRef,
+          requestRow.id,
+          { transaction }
+        );
+        if (dup) {
+          throw httpError(
+            `Payment reference '${requestedPaymentRef}' is already used on request ID ${dup.studentDeactiveRequestId}`,
+            409
+          );
+        }
+      }
+
+      const invoiceTotal = toMoneyNumber(demandInvoice.total ?? 0);
+      const invoicePaid = toMoneyNumber(demandInvoice.paidAmount ?? 0);
+      const dueAmount = Math.max(0, decimalSubtract(invoiceTotal, invoicePaid));
+
+      let paymentExecution = null;
+      let resolvedRef = requestedPaymentRef;
+      let resolvedTransactionId = String(body.transactionId || "").trim();
+
+      if (demandInvoice.paymentStatus !== "paid" && dueAmount > 0) {
+        if (
+          body.amount !== undefined &&
+          Math.abs(toMoneyNumber(body.amount) - dueAmount) > 0.009
+        ) {
+          throw httpError(
+            `Full demand amount (${dueAmount}) is required for settlement demand payment`,
+            400
+          );
+        }
+
+        resolvedRef = resolvedRef || uuidv4();
+        resolvedTransactionId = resolvedTransactionId || uuidv4();
+        const paymentDate = body.paymentDate || todayDateString();
+
+        paymentExecution = await executeStudentFeePaymentInTx({
+          body: {
+            universityId: requestRow.universityId,
+            instituteId: requestRow.instituteId,
+            campusId: requestRow.campusId ?? null,
+            payeeId: requestRow.studentId,
+            payeeType: "STUDENT",
+            paymentType: "INCOMING",
+            amount: dueAmount,
+            paymentMethod: body.paymentMethod || "cash",
+            paymentDate,
+            referenceNumber: resolvedRef,
+            transactionId: resolvedTransactionId,
+            receivedBy: body.receivedBy ?? null,
+            remark:
+              body.remark ??
+              body.remarks ??
+              `Settlement demand payment for ${formatClearanceRef(requestRow.id)}`,
+            paymentItems: [
+              {
+                referenceId: demandInvoice.studentFeeInvoiceId,
+                referenceType: "STUDENT_FEE_INVOICE",
+                amount: dueAmount,
+              },
+            ],
+          },
+          createdBy: Number(actingUserId),
+          transaction,
+          requireFullDemandPayment: true,
+        });
+      } else if (!resolvedRef) {
+        const latestPayment = await repo.findLatestPaymentForInvoice(
+          demandInvoice.studentFeeInvoiceId,
+          { transaction }
+        );
+        resolvedRef = String(
+          existingSettlement.paymentReference ||
+            latestPayment?.referenceNumber ||
+            latestPayment?.transactionId ||
+            (latestPayment?.studentFeePaymentId
+              ? `PAY-${latestPayment.studentFeePaymentId}`
+              : "")
+        ).trim();
+      }
+
+      await repo.upsertFinanceSettlement(
+        requestRow.id,
+        targetApproval.id,
+        buildSettlementDefaults(requestRow, actingUserId),
+        {
+          reviewStarted: true,
+          invoicesReconciled: true,
+          futureBillingReviewed: true,
+          finalDemandCollected: true,
+          ...(resolvedRef ? { paymentReference: resolvedRef } : {}),
+          updatedBy: Number(actingUserId),
+        },
+        { transaction }
+      );
+
+      const shouldIssueNoc = body.issueNoc !== false;
+      if (shouldIssueNoc) {
+        await finalizeFinanceApprovalWithinTx({
+          requestRow,
+          approvalRows,
+          finApproval: targetApproval,
+          body: {
+            paymentReference: resolvedRef,
+            finalDemandCollected: true,
+            invoicesReconciled: true,
+            futureBillingReviewed: true,
+            ...(body.remarks !== undefined ? { remarks: body.remarks } : {}),
+          },
+          actingUserId,
+          transaction,
+          requireChecklist: true,
+        });
+      }
+
+      const [updatedRequest, updatedDemandInvoice] = await Promise.all([
+        repo.findDeactiveRequestById(requestRow.id, { transaction }),
+        repo.findStudentFeeInvoiceById(demandInvoice.studentFeeInvoiceId, { transaction }),
+      ]);
+      const plainUpdated = toPlain(updatedRequest);
+      const workspace = await buildFinanceWorkspacePayload(
+        plainUpdated,
+        plainUpdated.approvals || approvalRows,
+        { transaction }
+      );
+
+      return {
+        ...workspace,
+        demandInvoice: formatDemandInvoiceSummary(updatedDemandInvoice),
+        paymentTransaction: paymentExecution
+          ? {
+              studentFeePaymentId: paymentExecution.studentFeePaymentId,
+              amount: paymentExecution.paymentTotal,
+              referenceNumber: resolvedRef,
+              transactionId: resolvedTransactionId || null,
+            }
+          : null,
       };
     }
   );

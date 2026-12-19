@@ -21,6 +21,8 @@ import {
   saveFinanceProgress,
   holdFinanceClearance,
   decideFinancePenalty,
+  generateFinanceDemand,
+  recordFinanceDemandPayment,
   issueFinanceNoc,
   recordRefundPayment,
   getStudentLastAttendanceDate,
@@ -29,10 +31,10 @@ import {
   LIBRARY_RETURN_CONDITIONS,
   STUDENT_DEACTIVE_APPROVAL_DEPARTMENTS,
   STUDENT_DEACTIVE_APPROVAL_STATUSES,
+  STUDENT_DEACTIVE_FINAL_STATUS,
   STUDENT_DEACTIVE_REFERENCE_DATE_TYPES,
   STUDENT_DEACTIVE_REQUEST_STATUSES,
   STUDENT_PENALTY_TYPES,
-  STUDENT_STATUS_VALUES,
 } from "../../../constant.js";
 
 const router = Router();
@@ -98,13 +100,17 @@ const positiveIntSchema = z.coerce
   .int("Must be an integer")
   .positive("Must be a positive integer");
 
-const inactiveTargetStatuses = STUDENT_STATUS_VALUES.filter((s) => s !== "active");
-
 const createStudentDeactiveRequestBodySchema = z
   .object({
     studentId: positiveIntSchema,
     actionType: z.string().trim().min(1, "actionType is required").max(50),
-    toStatus: z.enum(inactiveTargetStatuses),
+    toStatus: z.preprocess(
+      emptyToUndefined,
+      z
+        .enum([STUDENT_DEACTIVE_FINAL_STATUS])
+        .optional()
+        .default(STUDENT_DEACTIVE_FINAL_STATUS)
+    ),
     reason: z.string().trim().min(1, "reason is required").max(255),
     requestDate: optionalDateStringSchema,
     effectiveDate: dateStringSchema,
@@ -289,6 +295,7 @@ const addLibraryPenaltyBodySchema = z.object({
     emptyToUndefined,
     positiveIntSchema.optional().nullable()
   ),
+  returnDate: optionalDateStringSchema,
   amount: z.coerce.number().positive("amount must be greater than 0"),
   reason: z.string().trim().min(1, "reason is required"),
   supportingEvidence: optionalSupportingDocumentsSchema,
@@ -304,6 +311,7 @@ const updateLibraryPenaltyBodySchema = z.object({
     emptyToUndefined,
     positiveIntSchema.optional().nullable()
   ),
+  returnDate: optionalDateStringSchema,
   amount: z.preprocess(
     emptyToUndefined,
     z.coerce.number().positive("amount must be greater than 0").optional()
@@ -352,6 +360,46 @@ const financePenaltyDecisionBodySchema = z
     message: "remarks is required when rejecting a penalty",
     path: ["remarks"],
   });
+
+const generateFinanceDemandBodySchema = z.object({
+  feeTypeCatalogId: z.preprocess(emptyToUndefined, positiveIntSchema.optional()),
+  createDate: optionalDateStringSchema,
+  dueDate: optionalDateStringSchema,
+  invoicesReconciled: optionalBooleanSchema,
+  futureBillingReviewed: optionalBooleanSchema,
+  releaseDeposit: optionalBooleanSchema,
+});
+
+const recordDemandPaymentBodySchema = z.object({
+  amount: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().positive("amount must be greater than 0").optional()
+  ),
+  paymentMethod: z.preprocess(
+    emptyToUndefined,
+    z.enum(["credit_card", "bank_transfer", "cash", "cheque"]).optional().default("cash")
+  ),
+  paymentDate: optionalDateStringSchema,
+  paymentReference: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(150).optional()
+  ),
+  referenceNumber: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(150).optional()
+  ),
+  transactionId: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(150).optional()
+  ),
+  receivedBy: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().max(150).optional()
+  ),
+  remark: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  issueNoc: optionalBooleanSchema.default(true),
+});
 
 const issueFinanceNocBodySchema = z.object({
   invoicesReconciled: optionalBooleanSchema,
@@ -566,6 +614,22 @@ router.patch(
   checkAccessAny(financeClearancePermissions),
   validate({ params: penaltyParamsSchema, body: financePenaltyDecisionBodySchema }),
   decideFinancePenalty
+);
+
+router.post(
+  "/:id/finance/generate-demand",
+  userAuth,
+  checkAccessAny(financeClearancePermissions),
+  validate({ params: approvalActionParamsSchema, body: generateFinanceDemandBodySchema }),
+  generateFinanceDemand
+);
+
+router.post(
+  "/:id/finance/demand-payment",
+  userAuth,
+  checkAccessAny(financeClearancePermissions),
+  validate({ params: approvalActionParamsSchema, body: recordDemandPaymentBodySchema }),
+  recordFinanceDemandPayment
 );
 
 router.post(

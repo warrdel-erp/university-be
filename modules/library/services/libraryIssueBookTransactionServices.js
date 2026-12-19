@@ -2,6 +2,10 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import * as repo from "../repository/libraryIssueBookTransactionRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import {
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -11,6 +15,12 @@ function httpError(message, statusCode = 400) {
 
 function toDateOnlyString(value) {
   if (!value) return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
   return String(value).slice(0, 10);
 }
 
@@ -41,12 +51,23 @@ function assertUniqueInventoryIdsInPayload(inventoryItems) {
   }
 }
 
+async function resolveEligibleStudentId(memberId, transaction) {
+  const profile = await repo.resolveStudentIssueMemberProfile(memberId, transaction);
+  if (!profile) {
+    throw httpError("Student not found", 404);
+  }
+  if (!isStudentStatusActive(profile.studentStatus)) {
+    throw httpError(
+      formatInactiveStudentBlockMessage(profile.studentStatus, "issue book"),
+      400,
+    );
+  }
+  return profile.studentId;
+}
+
 async function normalizeIssueMember(memberId, memberType, transaction) {
   if (memberType === "STUDENT") {
-    const studentId = await repo.resolveStudentIssueMemberId(memberId, transaction);
-    if (!studentId) {
-      throw httpError("Student not found", 404);
-    }
+    const studentId = await resolveEligibleStudentId(memberId, transaction);
     return { memberId: studentId, memberType };
   }
 
@@ -229,6 +250,9 @@ export async function updateLibraryIssueBookTransaction(body) {
     }
 
     if (inventoryItems !== undefined) {
+      if (inventoryItems.length > 0 && memberType === "STUDENT") {
+        await resolveEligibleStudentId(memberId, transaction);
+      }
       const returnDate = toDateOnlyString(new Date());
       assertReturnDateOnOrAfterIssueDate(issueDate, returnDate);
       await repo.returnAllActiveIssueItemsForTransaction(

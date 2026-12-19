@@ -48,6 +48,26 @@ const BULK_LOCATION_HEADER_MAP = { aisle: "aisleName", rack: "rackName", row: "r
 /** Applied when cell is empty and column has a sensible default. */
 const BULK_FIELD_DEFAULTS = { itemType: "print", status: "available", illustrations: false };
 
+const CANONICAL_BULK_ITEM_TYPES = Object.freeze({
+  print: "print",
+  xerox: "Xerox",
+  digital: "Digital",
+});
+
+const CANONICAL_BULK_INVENTORY_STATUSES = Object.freeze({
+  available: "available",
+  issued: "issued",
+});
+
+const BULK_BOOLEAN_VALUE_MAP = Object.freeze({
+  true: true,
+  "1": true,
+  yes: true,
+  false: false,
+  "0": false,
+  no: false,
+});
+
 /** Rows per transaction — balances memory vs commit size for large files (~6k+ rows). */
 const BULK_UPLOAD_BATCH_SIZE = 500;
 
@@ -332,10 +352,19 @@ function parseBulkExcelCellValue(cellValue, modelFieldName) {
     return parsed === null ? [] : [parsed];
   }
   if (modelFieldName === "illustrations") {
-    if (cellValue === true || cellValue === false) return cellValue;
-    const text = String(cellValue).toLowerCase();
-    if (text === "true" || text === "1") return true;
-    if (text === "false" || text === "0") return false;
+    if (typeof cellValue === "boolean") return cellValue;
+    const text = String(cellValue).trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(BULK_BOOLEAN_VALUE_MAP, text)
+      ? BULK_BOOLEAN_VALUE_MAP[text]
+      : String(cellValue).trim();
+  }
+  if (modelFieldName === "itemType") {
+    const text = String(cellValue).trim();
+    return CANONICAL_BULK_ITEM_TYPES[text.toLowerCase()] ?? text;
+  }
+  if (modelFieldName === "status") {
+    const text = String(cellValue).trim();
+    return CANONICAL_BULK_INVENTORY_STATUSES[text.toLowerCase()] ?? text;
   }
   // Store as exact trimmed string (no number coercion) for unique keys
   if (modelFieldName === "isbn" || modelFieldName === "title" || modelFieldName === "accessionNumber") {
@@ -356,8 +385,14 @@ function getBulkExcelCellValidationError(modelFieldName, parsedValue, rawCellVal
   if (BULK_DATE_FIELDS.includes(modelFieldName) && !isBulkExcelCellEmpty(rawCellValue) && parsedValue === null) {
     return `${modelFieldName} has invalid date format`;
   }
+  if (modelFieldName === "illustrations" && typeof parsedValue !== "boolean") {
+    return "illustrations must be true/false, yes/no, or 1/0";
+  }
   if (modelFieldName === "itemType" && parsedValue && !["print", "Xerox", "Digital"].includes(parsedValue)) {
     return "itemType must be print, Xerox or Digital";
+  }
+  if (modelFieldName === "status" && parsedValue && !["available", "issued"].includes(parsedValue)) {
+    return "status must be available or issued";
   }
   return null;
 }
@@ -484,14 +519,21 @@ function formatBulkUploadRowError(excelRowNumber, errorText) {
 }
 
 /** Cap error list in API response so clients are not flooded. */
+const BULK_UPLOAD_MAX_REPORTED_ERRORS = 50;
+
 function formatBulkUploadValidationErrors(errorMessages) {
   const totalErrors = errorMessages.length;
-  const shown = errorMessages.slice(0, 50);
-  let message = shown.join("; ");
-  if (totalErrors > 50) {
-    message += `; ... and ${totalErrors - 50} more error(s)`;
-  }
-  return { status: "error", message, totalErrors };
+  const shown = errorMessages.slice(0, BULK_UPLOAD_MAX_REPORTED_ERRORS);
+  const rowErrors =
+    totalErrors > BULK_UPLOAD_MAX_REPORTED_ERRORS
+      ? [...shown, `... and ${totalErrors - BULK_UPLOAD_MAX_REPORTED_ERRORS} more error(s)`]
+      : shown;
+  const message =
+    totalErrors === 1
+      ? shown[0]
+      : `Validation failed: ${totalErrors} error(s) found`;
+
+  return { status: "error", message, totalErrors, rowErrors };
 }
 
 /**
@@ -649,7 +691,7 @@ async function validateAccessionNumbersBeforeUpload(parsedRows) {
 /**
  * Run every check that can fail before we open a DB transaction.
  */
-async function runAllPreUploadValidations(parsedRows) {
+async function runAllPreUploadValidations(parsedRows, libraryCreationId) {
   const [categoryRows, subjectRows] = await Promise.all([
     libraryBookBulkUploadRepository.findLibraryCategoriesForBulkUpload(),
     libraryBookBulkUploadRepository.findAllSubjectsForBulkUpload(),
@@ -669,6 +711,7 @@ async function runAllPreUploadValidations(parsedRows) {
       validSubjectIds,
     ),
     ...(await validateAccessionNumbersBeforeUpload(parsedRows)),
+    ...(await validateAndResolveLocationsBeforeUpload(parsedRows, libraryCreationId)),
   ];
 
   if (errors.length > 0) {
@@ -933,49 +976,367 @@ function registerBookInLookupIndexes(libraryBookId, bookPayload, bookIndexByTitl
 }
 
 // =============================================================================
-// LOCATION RESOLUTION — Aisle/Rack/Row names → foreign key IDs
+// LOCATION RESOLUTION — Scoped Floor/Aisle/Rack/Row validation & ID resolution
 // =============================================================================
 
-/** Cache location name lookups within one upload to avoid repeated DB hits. */
-async function fetchLibraryLocationIdByName(locationName, locationCache, fetchIdByName) {
-  const cacheKey = String(locationName).trim().toLowerCase();
-  if (locationCache.has(cacheKey)) {
-    return locationCache.get(cacheKey);
-  }
-  const locationId = await fetchIdByName(locationName);
-  locationCache.set(cacheKey, locationId);
-  return locationId;
+function toPlainRecord(record) {
+  return record?.get ? record.get({ plain: true }) : record;
 }
 
-/** Optional: Excel may omit aisle/rack/row; IDs stay null (allowed for bulk data). */
-async function resolveBulkUploadLocationIdsForRow(location, aisleCache, rackCache, rowCache) {
-  let libraryAisleId = null;
-  let libraryRackId = null;
-  let libraryRowId = null;
+function normalizeLocationKey(value) {
+  return String(value ?? "").trim().toLowerCase();
+}
 
-  if (location.aisleName) {
-    libraryAisleId = await fetchLibraryLocationIdByName(
-      location.aisleName,
-      aisleCache,
-      libraryStructureRepository.getAisleIdByName,
-    );
-  }
-  if (location.rackName) {
-    libraryRackId = await fetchLibraryLocationIdByName(
-      location.rackName,
-      rackCache,
-      libraryStructureRepository.getRackIdByName,
-    );
-  }
-  if (location.rowName) {
-    libraryRowId = await fetchLibraryLocationIdByName(
-      location.rowName,
-      rowCache,
-      libraryStructureRepository.getRowIdByName,
-    );
+function formatAvailableLocationHint(pluralLabel, items) {
+  const uniqueNames = [
+    ...new Set(
+      (items || [])
+        .map((item) => String(item?.name ?? "").trim())
+        .filter(Boolean),
+    ),
+  ];
+
+  if (!uniqueNames.length) {
+    return ` (no ${pluralLabel} configured)`;
   }
 
-  return { libraryAisleId, libraryRackId, libraryRowId };
+  const preview = uniqueNames.slice(0, 10).join(", ");
+  const suffix = uniqueNames.length > 10 ? `, ... (+${uniqueNames.length - 10} more)` : "";
+  return ` (available ${pluralLabel}: ${preview}${suffix})`;
+}
+
+function buildLibraryLocationIndex(floorRows = []) {
+  const floors = [];
+  const floorById = new Map();
+  const aisleById = new Map();
+  const rackById = new Map();
+  const rowById = new Map();
+  const allAisles = [];
+  const allRacks = [];
+  const allRows = [];
+
+  for (const rawFloor of floorRows) {
+    const plainFloor = toPlainRecord(rawFloor);
+    const floor = {
+      libraryFloorId: Number(plainFloor.libraryFloorId),
+      name: plainFloor.name ?? String(plainFloor.libraryFloorId),
+      aisles: [],
+      racks: [],
+      rows: [],
+    };
+
+    for (const rawAisle of plainFloor.aisles || []) {
+      const plainAisle = toPlainRecord(rawAisle);
+      const aisle = {
+        libraryAisleId: Number(plainAisle.libraryAisleId),
+        libraryFloorId: floor.libraryFloorId,
+        name: plainAisle.name ?? String(plainAisle.libraryAisleId),
+        racks: [],
+        rows: [],
+      };
+
+      for (const rawRack of plainAisle.racks || []) {
+        const plainRack = toPlainRecord(rawRack);
+        const rack = {
+          libraryRackId: Number(plainRack.libraryRackId),
+          libraryAisleId: aisle.libraryAisleId,
+          name: plainRack.name ?? String(plainRack.libraryRackId),
+          rows: [],
+        };
+
+        for (const rawRow of plainRack.rows || []) {
+          const plainRow = toPlainRecord(rawRow);
+          const rowNode = {
+            libraryRowId: Number(plainRow.libraryRowId),
+            libraryRackId: rack.libraryRackId,
+            name: plainRow.name ?? String(plainRow.libraryRowId),
+          };
+          rack.rows.push(rowNode);
+          aisle.rows.push(rowNode);
+          floor.rows.push(rowNode);
+          allRows.push(rowNode);
+          rowById.set(rowNode.libraryRowId, rowNode);
+        }
+
+        aisle.racks.push(rack);
+        floor.racks.push(rack);
+        allRacks.push(rack);
+        rackById.set(rack.libraryRackId, rack);
+      }
+
+      floor.aisles.push(aisle);
+      allAisles.push(aisle);
+      aisleById.set(aisle.libraryAisleId, aisle);
+    }
+
+    floors.push(floor);
+    floorById.set(floor.libraryFloorId, floor);
+  }
+
+  return {
+    floors,
+    floorById,
+    aisleById,
+    rackById,
+    rowById,
+    allAisles,
+    allRacks,
+    allRows,
+  };
+}
+
+function resolveLocationNode({
+  levelLabel,
+  pluralLabel,
+  idField,
+  rawId,
+  rawName,
+  byIdMap,
+  parentError,
+  candidates,
+  parentContextLabel,
+  libraryCreationId,
+  disambiguate,
+  skipNameLookup,
+}) {
+  if (rawId != null) {
+    const node = byIdMap.get(Number(rawId));
+    if (!node) {
+      return {
+        node: null,
+        error: `${idField} ${rawId} not found in library ${libraryCreationId}`,
+        failed: true,
+      };
+    }
+
+    const hierarchyError = parentError?.(node);
+    if (hierarchyError) {
+      return { node: null, error: hierarchyError, failed: true };
+    }
+
+    if (rawName && normalizeLocationKey(node.name) !== normalizeLocationKey(rawName)) {
+      return {
+        node: null,
+        error: `${levelLabel.toLowerCase()} '${rawName}' does not match ${idField} ${rawId} ('${node.name}')`,
+        failed: true,
+      };
+    }
+
+    return { node, error: null, failed: false };
+  }
+
+  if (!rawName || skipNameLookup) {
+    return { node: null, error: null, failed: false };
+  }
+
+  const targetKey = normalizeLocationKey(rawName);
+  let matches = candidates.filter((item) => normalizeLocationKey(item.name) === targetKey);
+  if (matches.length > 1 && disambiguate) {
+    const narrowed = disambiguate(matches);
+    if (narrowed.length > 0) {
+      matches = narrowed;
+    }
+  }
+
+  if (matches.length === 0) {
+    return {
+      node: null,
+      error: `${levelLabel} '${rawName}' not found ${parentContextLabel}${formatAvailableLocationHint(pluralLabel, candidates)}`,
+      failed: true,
+    };
+  }
+
+  if (matches.length > 1) {
+    return {
+      node: null,
+      error: `Multiple ${pluralLabel} named '${rawName}' found; please specify parent location or ${idField}`,
+      failed: true,
+    };
+  }
+
+  return { node: matches[0], error: null, failed: false };
+}
+
+function rowHasLocationInput(row) {
+  return Boolean(
+    row.book.libraryFloorId != null ||
+      row.inventory.libraryAisleId != null ||
+      row.inventory.libraryRackId != null ||
+      row.inventory.libraryRowId != null ||
+      row.location.aisleName ||
+      row.location.rackName ||
+      row.location.rowName,
+  );
+}
+
+function filterMatchesByChild(matches, childListKey, childIdKey, childId, childName) {
+  if (childId != null) {
+    return matches.filter((parent) =>
+      parent[childListKey].some((child) => child[childIdKey] === Number(childId)),
+    );
+  }
+  if (childName) {
+    const targetKey = normalizeLocationKey(childName);
+    return matches.filter((parent) =>
+      parent[childListKey].some((child) => normalizeLocationKey(child.name) === targetKey),
+    );
+  }
+  return [];
+}
+
+function findAncestorMismatch(node, idKey, rawId, idField, ancestors) {
+  for (const ancestor of ancestors) {
+    if (!ancestor.node) continue;
+    const belongs = ancestor.node[ancestor.listKey].some((item) => item[idKey] === node[idKey]);
+    return belongs ? null : `${idField} ${rawId} does not belong to ${ancestor.label}`;
+  }
+  return null;
+}
+
+function pickFirstActiveScope(scopes, fallbackList, fallbackLabel) {
+  for (const scope of scopes) {
+    if (scope.node) {
+      return { candidates: scope.node[scope.listKey], contextLabel: scope.contextLabel };
+    }
+  }
+  return { candidates: fallbackList, contextLabel: fallbackLabel };
+}
+
+function validateAndResolveSingleRowLocation(row, locationIndex, libraryCreationId) {
+  const { rowNumber, book, inventory, location } = row;
+  const rowErrors = [];
+
+  let targetFloor = null;
+  let floorFailed = false;
+  if (book.libraryFloorId != null) {
+    targetFloor = locationIndex.floorById.get(Number(book.libraryFloorId)) ?? null;
+    if (!targetFloor) {
+      floorFailed = true;
+      rowErrors.push(
+        formatBulkUploadRowError(
+          rowNumber,
+          `libraryFloorId ${book.libraryFloorId} not found in library ${libraryCreationId}${formatAvailableLocationHint("floors", locationIndex.floors)}`,
+        ),
+      );
+    }
+  }
+
+  const floorScope = targetFloor
+    ? { node: targetFloor, label: `floor '${targetFloor.name}'`, contextLabel: `in floor '${targetFloor.name}'` }
+    : null;
+
+  const aisleScope = pickFirstActiveScope(
+    floorScope ? [{ ...floorScope, listKey: "aisles" }] : [],
+    locationIndex.allAisles,
+    "in this library",
+  );
+  const aisleResult = resolveLocationNode({
+    levelLabel: "Aisle",
+    pluralLabel: "aisles",
+    idField: "libraryAisleId",
+    rawId: inventory.libraryAisleId,
+    rawName: location.aisleName,
+    byIdMap: locationIndex.aisleById,
+    parentError: (aisle) =>
+      findAncestorMismatch(aisle, "libraryAisleId", inventory.libraryAisleId, "libraryAisleId", [
+        floorScope ? { ...floorScope, listKey: "aisles" } : {},
+      ]),
+    candidates: aisleScope.candidates,
+    parentContextLabel: aisleScope.contextLabel,
+    libraryCreationId,
+    skipNameLookup: floorFailed,
+    disambiguate: (matches) =>
+      filterMatchesByChild(matches, "racks", "libraryRackId", inventory.libraryRackId, location.rackName),
+  });
+  if (aisleResult.error) rowErrors.push(formatBulkUploadRowError(rowNumber, aisleResult.error));
+
+  const resolvedAisle = aisleResult.node;
+  const aisleAncestors = [
+    resolvedAisle ? { node: resolvedAisle, listKey: "racks", label: `aisle '${resolvedAisle.name}'`, contextLabel: `in aisle '${resolvedAisle.name}'` } : {},
+    floorScope ? { ...floorScope, listKey: "racks" } : {},
+  ];
+  const rackScope = pickFirstActiveScope(aisleAncestors, locationIndex.allRacks, "in this library");
+  const rackResult = resolveLocationNode({
+    levelLabel: "Rack",
+    pluralLabel: "racks",
+    idField: "libraryRackId",
+    rawId: inventory.libraryRackId,
+    rawName: location.rackName,
+    byIdMap: locationIndex.rackById,
+    parentError: (rack) =>
+      findAncestorMismatch(rack, "libraryRackId", inventory.libraryRackId, "libraryRackId", aisleAncestors),
+    candidates: rackScope.candidates,
+    parentContextLabel: rackScope.contextLabel,
+    libraryCreationId,
+    skipNameLookup: floorFailed || aisleResult.failed,
+    disambiguate: (matches) =>
+      filterMatchesByChild(matches, "rows", "libraryRowId", inventory.libraryRowId, location.rowName),
+  });
+  if (rackResult.error) rowErrors.push(formatBulkUploadRowError(rowNumber, rackResult.error));
+
+  const resolvedRack = rackResult.node;
+  const rowAncestors = [
+    resolvedRack
+      ? {
+          node: resolvedRack,
+          listKey: "rows",
+          label: `rack '${resolvedRack.name}'`,
+          contextLabel: `in rack '${resolvedRack.name}'${resolvedAisle ? ` of aisle '${resolvedAisle.name}'` : ""}`,
+        }
+      : {},
+    resolvedAisle ? { node: resolvedAisle, listKey: "rows", label: `aisle '${resolvedAisle.name}'`, contextLabel: `in aisle '${resolvedAisle.name}'` } : {},
+    floorScope ? { ...floorScope, listKey: "rows" } : {},
+  ];
+  const rowScope = pickFirstActiveScope(rowAncestors, locationIndex.allRows, "in this library");
+  const rowResult = resolveLocationNode({
+    levelLabel: "Row",
+    pluralLabel: "rows",
+    idField: "libraryRowId",
+    rawId: inventory.libraryRowId,
+    rawName: location.rowName,
+    byIdMap: locationIndex.rowById,
+    parentError: (rowNode) =>
+      findAncestorMismatch(rowNode, "libraryRowId", inventory.libraryRowId, "libraryRowId", rowAncestors),
+    candidates: rowScope.candidates,
+    parentContextLabel: rowScope.contextLabel,
+    libraryCreationId,
+    skipNameLookup: floorFailed || aisleResult.failed || rackResult.failed,
+  });
+  if (rowResult.error) rowErrors.push(formatBulkUploadRowError(rowNumber, rowResult.error));
+
+  row.resolvedLocation = {
+    libraryAisleId: resolvedAisle?.libraryAisleId ?? null,
+    libraryRackId: resolvedRack?.libraryRackId ?? null,
+    libraryRowId: rowResult.node?.libraryRowId ?? null,
+  };
+
+  return rowErrors;
+}
+
+async function validateAndResolveLocationsBeforeUpload(parsedRows, libraryCreationId) {
+  const rowsWithLocations = parsedRows.filter(rowHasLocationInput);
+  if (!rowsWithLocations.length) {
+    for (const row of parsedRows) {
+      row.resolvedLocation = { libraryAisleId: null, libraryRackId: null, libraryRowId: null };
+    }
+    return [];
+  }
+
+  const floorRows = await libraryStructureRepository.findLibraryStructureByLibraryCreationId(
+    Number(libraryCreationId),
+  );
+  const locationIndex = buildLibraryLocationIndex(floorRows);
+  const errors = [];
+
+  for (const row of parsedRows) {
+    if (!rowHasLocationInput(row)) {
+      row.resolvedLocation = { libraryAisleId: null, libraryRackId: null, libraryRowId: null };
+      continue;
+    }
+    errors.push(...validateAndResolveSingleRowLocation(row, locationIndex, libraryCreationId));
+  }
+
+  return errors;
 }
 
 // =============================================================================
@@ -998,9 +1359,6 @@ async function persistBulkUploadBatchInTransaction({
   libraryCreationId,
   createdBy,
   updatedBy,
-  aisleCache,
-  rackCache,
-  rowCache,
   transaction,
 }) {
   const pendingBooksByCacheKey = new Map();
@@ -1079,10 +1437,13 @@ async function persistBulkUploadBatchInTransaction({
   // --- Phase C: every Excel row becomes one inventory row ---
   const inventoryInsertPayloads = [];
 
-  for (const { book, inventory, location } of parsedRowBatch) {
+  for (const { book, inventory, resolvedLocation } of parsedRowBatch) {
     const libraryBookId = bookCache[buildBulkUploadBookCacheKey(book)];
-    const { libraryAisleId, libraryRackId, libraryRowId } =
-      await resolveBulkUploadLocationIdsForRow(location, aisleCache, rackCache, rowCache);
+    const { libraryAisleId, libraryRackId, libraryRowId } = resolvedLocation ?? {
+      libraryAisleId: inventory.libraryAisleId ?? null,
+      libraryRackId: inventory.libraryRackId ?? null,
+      libraryRowId: inventory.libraryRowId ?? null,
+    };
 
     const { userId, ...inventoryFields } = inventory;
     let employeeId = null;
@@ -1188,9 +1549,6 @@ async function executeBulkUploadInTransaction({
       buildExistingBookLookupIndexes(existingBooks);
 
     const bookCache = {};
-    const aisleCache = new Map();
-    const rackCache = new Map();
-    const rowCache = new Map();
     const rowBatches = splitBulkUploadRowsIntoBatches(parsedRows, BULK_UPLOAD_BATCH_SIZE);
     const totalBatches = rowBatches.length;
     const transactionStartedAt = Date.now();
@@ -1213,9 +1571,6 @@ async function executeBulkUploadInTransaction({
         libraryCreationId,
         createdBy,
         updatedBy,
-        aisleCache,
-        rackCache,
-        rowCache,
         transaction: txn,
       });
 
@@ -1255,6 +1610,7 @@ function throwIfBulkUploadFailed(result) {
 
   const details = {};
   if (result.totalErrors != null) details.totalErrors = result.totalErrors;
+  if (Array.isArray(result.rowErrors)) details.rowErrors = result.rowErrors;
   if (result.totalRows != null) details.totalRows = result.totalRows;
 
   throw bulkUploadHttpError(
@@ -1335,7 +1691,7 @@ export async function importLibraryBooksFromExcel(
     return parseResult.result;
   }
 
-  const preUpload = await runAllPreUploadValidations(parseResult.parsedRows);
+  const preUpload = await runAllPreUploadValidations(parseResult.parsedRows, libraryCreationId);
   if (!preUpload.ok) {
     return preUpload.result;
   }

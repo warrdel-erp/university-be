@@ -23,6 +23,7 @@ export async function findStudentById(studentId, options = {}) {
       "sessionId",
       "instituteId",
       "universityId",
+      "studentStatus",
     ],
     include: [
       {
@@ -281,6 +282,7 @@ export async function findStudentsByBatch({ batchId, studentId, search } = {}, o
       "sessionId",
       "instituteId",
       "universityId",
+      "studentStatus",
     ],
     include: [
       {

@@ -44,6 +44,7 @@ import {
   resolveSourcePeriodsByDateWiseIds,
 } from "../../../utility/attendancePlacement.js";
 import { parseCustomDate } from "../../../utility/dateFormat.js";
+import { scoped } from "../../../utility/scoped.js";
 import { STUDENT_STATUS_OPTIONS, studentStatus } from "../../../constant.js";
 
 const DEFAULT_IMPORT_STUDENT_STATUS = "active";
@@ -343,6 +344,7 @@ export async function addStudent(
         info.instituteId,
         sessionId ?? info.sessionId,
         info.admisssionDate ?? info.admissionDate,
+        { transaction },
       );
     }
     info.email = info.email.toLowerCase();
@@ -558,7 +560,9 @@ async function generateScholarNumber(
   instituteId,
   sessionId,
   admissionDate,
+  options = {},
 ) {
+  const { transaction, scholarNumberCache, usedScholarNumbers } = options;
   const getCourseCodeDetail = await getCourseCode(courseId);
   const getInstitueCodeDetail = await getInstituteCode(instituteId);
   const courseCode = getCourseCodeDetail?.get("courseCode");
@@ -594,20 +598,42 @@ async function generateScholarNumber(
   }
 
   const scholarNumberPrefix = `${institueCode}/${courseCode}/${admissionYear}`;
-  const getPreviousScholarNumber =
-    await studentRepository.getPreviousScholarNumber(scholarNumberPrefix);
-  const previousScholarNumber = getPreviousScholarNumber
-    ? getPreviousScholarNumber.get("scholarNumber")
-    : null;
+  let previousScholarNumber = scholarNumberCache?.get(scholarNumberPrefix) ?? null;
 
+  if (!previousScholarNumber) {
+    const getPreviousScholarNumber =
+      await studentRepository.getPreviousScholarNumber(
+        scholarNumberPrefix,
+        transaction ? { transaction } : undefined,
+      );
+    previousScholarNumber = getPreviousScholarNumber
+      ? getPreviousScholarNumber.get("scholarNumber")
+      : null;
+  }
+
+  let nextScholarNumber;
   if (previousScholarNumber) {
     const scholarNumberParts = previousScholarNumber.split("/");
     const lastPart = scholarNumberParts[scholarNumberParts.length - 1];
-    const nextCounter = parseInt(lastPart, 10) + 1;
-    return `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+    const parsedCounter = parseInt(lastPart, 10);
+    const nextCounter = Number.isFinite(parsedCounter) ? parsedCounter + 1 : 100001;
+    nextScholarNumber = `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+  } else {
+    nextScholarNumber = `${scholarNumberPrefix}/100001`;
   }
 
-  return `${scholarNumberPrefix}/100001`;
+  while (usedScholarNumbers?.has(nextScholarNumber)) {
+    const parts = nextScholarNumber.split("/");
+    const lastPart = parts[parts.length - 1];
+    const nextCounter = parseInt(lastPart, 10) + 1;
+    nextScholarNumber = `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+  }
+
+  if (scholarNumberCache) {
+    scholarNumberCache.set(scholarNumberPrefix, nextScholarNumber);
+  }
+
+  return nextScholarNumber;
 }
 
 export async function getAllStudents(payload) {
@@ -734,99 +760,263 @@ async function resolveImportRoleId(roleId) {
   return resolveStudentRoleId();
 }
 
-export async function importStudentData(excelData, data) {
+const PROGRAM_LEVEL_EXCEL_KEYS = new Set([
+  "courselevel",
+  "courselevelid",
+  "programlevel",
+  "programlevelid",
+]);
+
+const PROTECTED_IMPORT_EXCEL_KEYS = new Set([
+  "studentid",
+  "uuid",
+  "userid",
+  "createdat",
+  "updatedat",
+  "deletedat",
+  "createdby",
+]);
+
+function createHttpError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function isEmptyImportRow(row) {
+  if (!row || typeof row !== "object") return true;
+  for (const val of Object.values(row)) {
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Strips redundant program/course-level headers, system-managed fields, and blank cells
+ * so empty Excel cells do not trigger strict SQL errors on nullable INT/DATE/ENUM columns.
+ */
+function stripProgramLevelKeys(rawRow = {}) {
+  const cleaned = {};
+  for (const key of Object.keys(rawRow)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (
+      PROGRAM_LEVEL_EXCEL_KEYS.has(normalizedKey) ||
+      PROTECTED_IMPORT_EXCEL_KEYS.has(normalizedKey)
+    ) {
+      continue;
+    }
+    const val = rawRow[key];
+    if (val === undefined || val === null || String(val).trim() === "") {
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  return cleaned;
+}
+
+/** Uses the selected `courseLevelId` from the request, or falls back to the course's level. */
+async function resolveImportCourseLevelId(data, transaction) {
+  if (data.courseLevelId != null && data.courseLevelId !== "") {
+    const parsed = Number(data.courseLevelId);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+
+  if (data.courseId && model.courseModel?.findOne) {
+    const courseRecord = await scoped(model.courseModel).findOne({
+      where: { courseId: Number(data.courseId) },
+      attributes: ["course_levelId"],
+      transaction,
+    });
+    if (courseRecord?.course_levelId) {
+      return Number(courseRecord.course_levelId);
+    }
+  }
+
+  throw createHttpError("courseLevelId is required for import", 400);
+}
+
+function matchStudentCodeMasterEntries(studentRow, codeMasterLookup) {
+  const matchedPairs = [];
+
+  for (const key of Object.keys(studentRow)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (
+      normalizedKey === "studentstatus" ||
+      normalizedKey === "status" ||
+      PROGRAM_LEVEL_EXCEL_KEYS.has(normalizedKey)
+    ) {
+      continue;
+    }
+
+    const matchedCodeMaster = codeMasterLookup[key.trim().toLowerCase()];
+    if (!matchedCodeMaster) continue;
+
+    const rawValue = studentRow[key];
+    if (rawValue === undefined || rawValue === null) continue;
+    const cellToken = String(rawValue).trim().toLowerCase();
+    if (!cellToken) continue;
+
+    for (const codeObj of matchedCodeMaster.codes || []) {
+      const codeToken = String(codeObj?.code ?? "").trim().toLowerCase();
+      if (codeToken && codeToken === cellToken) {
+        matchedPairs.push({
+          dataId: matchedCodeMaster.employeeCodeMasterId,
+          codeId: codeObj.employeeCodeMasterTypeId,
+        });
+      }
+    }
+  }
+
+  return matchedPairs;
+}
+
+function validateAndNormalizeImportRow(convertedData, rowNumber, seenEmails) {
+  const firstName = String(convertedData.firstName ?? "").trim();
+  if (!firstName) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: firstName`, 400);
+  }
+
+  const fatherName = String(convertedData.fatherName ?? "").trim();
+  if (!fatherName) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: fatherName`, 400);
+  }
+
+  const email = String(convertedData.email ?? "").trim().toLowerCase();
+  if (!email) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: email`, 400);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw createHttpError(`Row ${rowNumber}: Invalid email "${email}"`, 400);
+  }
+  if (seenEmails.has(email)) {
+    throw createHttpError(
+      `Row ${rowNumber}: Duplicate email "${email}" (already present in row ${seenEmails.get(email)})`,
+      409,
+    );
+  }
+  seenEmails.set(email, rowNumber);
+
+  const phoneNumber = String(convertedData.phoneNumber ?? "").trim();
+  if (!phoneNumber) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: phoneNumber`, 400);
+  }
+
+  const birthDate = parseCustomDate(convertedData.birthDate);
+  if (!birthDate) {
+    throw createHttpError(`Row ${rowNumber}: Invalid or missing birthDate`, 400);
+  }
+
+  const enrollDate = parseCustomDate(convertedData.enrollDate);
+  const admissionDate = parseCustomDate(
+    convertedData.admissionDate ?? convertedData.admisssionDate,
+  );
+
+  convertedData.firstName = firstName;
+  convertedData.fatherName = fatherName;
+  convertedData.email = email;
+  convertedData.phoneNumber = phoneNumber;
+  convertedData.birthDate = birthDate;
+  convertedData.enrollDate = enrollDate;
+  convertedData.admisssionDate = admissionDate;
+}
+
+export async function importStudentData(excelData, data = {}) {
+  if (!Array.isArray(excelData) || excelData.length === 0) {
+    throw createHttpError("Excel file contains no student records", 400);
+  }
+
+  const nonEmptyRows = [];
+  for (const [index, student] of excelData.entries()) {
+    if (!isEmptyImportRow(student)) {
+      nonEmptyRows.push({ rowNumber: index + 1, student });
+    }
+  }
+  if (nonEmptyRows.length === 0) {
+    throw createHttpError("Excel file contains no student records", 400);
+  }
+
   return withAuditEvent(AUDIT_EVENTS.STUDENT_IMPORT, async ({ transaction }) => {
     const studentMapping = [];
     const results = [];
     const importRoleId = await resolveImportRoleId(data.roleId);
+    const resolvedCourseLevelId = await resolveImportCourseLevelId(data, transaction);
+
+    const classSectionTermId = Number(data.classSectionTermId);
+    if (!classSectionTermId) {
+      throw createHttpError("classSectionTermId is required for import", 400);
+    }
+    const placement = await resolveClassSectionPlacementFromTermId(
+      classSectionTermId,
+      { transaction },
+    );
+    if (!placement) {
+      throw createHttpError("classSectionTermId not found", 404);
+    }
+
+    const mapperAcademicYearId = await resolveAcademicYearIdForClassMapping({
+      academicYearId: data.academicYearId,
+      sessionId: data.sessionId,
+    });
 
     // Step 1: Fetch all employee code master data
     const codeAndType = await getEmployeeCodesTypesForStudentImport();
 
     // Step 2: Create a lookup map for quick access
-    const codeMasterLookup = codeAndType.reduce((acc, item) => {
-      acc[item.codeMasterType.toLowerCase()] = item;
-      return acc;
-    }, {});
+    const codeMasterLookup = {};
+    for (const item of codeAndType) {
+      codeMasterLookup[item.codeMasterType.toLowerCase()] = item;
+    }
 
-    for (const [index, student] of excelData.entries()) {
-      // Step 3: Merge excel student row with additional payload
-      const convertedData = { ...student, ...data };
-      applyImportedStudentStatus(convertedData, index + 1);
-      const matchedPairs = [];
+    const seenEmails = new Map();
+    const scholarNumberCache = new Map();
+    const usedScholarNumbers = new Set();
 
-      // Step 4: Match student data to code master entries
-      for (const key in convertedData) {
-        if (key === "studentStatus") continue;
-        const matchedCodeMaster = codeMasterLookup[key.toLowerCase()];
-        if (matchedCodeMaster) {
-          const matchingCodes = matchedCodeMaster.codes.filter(
-            (codeObj) =>
-              codeObj.code.toLowerCase() === convertedData[key].toLowerCase(),
-          );
-
-          for (const matchedCode of matchingCodes) {
-            matchedPairs.push({
-              dataId: matchedCodeMaster.employeeCodeMasterId,
-              codeId: matchedCode.employeeCodeMasterTypeId,
-            });
-
-            if (key.toLowerCase() === "courselevel") {
-              convertedData["courseLevelId"] =
-                matchedCode.employeeCodeMasterTypeId;
-              delete convertedData["CourseLevel"];
-            }
-          }
-        }
-      }
-
-      // Step 5: Add default annual income
-      convertedData.annualIncome = 0;
-
-      //  Step 6: Generate scholar number BEFORE inserting the student
-      const scholarNumberData = await generateScholarNumber(
-        convertedData.courseId,
-        convertedData.instituteId,
-        convertedData.sessionId,
-        convertedData.admissionDate ?? convertedData.admisssionDate,
-      );
-      // convertedData.scholarNumber = scholarNumber;
-      const number = convertedData.scholarNumber
-        ? convertedData.scholarNumber
-        : scholarNumberData;
-      convertedData.scholarNumber = number;
-
-      const formatDob = await parseCustomDate(convertedData.birthDate);
-
-      const formatEnrollDate = await parseCustomDate(convertedData.enrollDate);
-
-      const formatAdmissionDate = await parseCustomDate(
-        convertedData.admissionDate,
-      );
-
-      convertedData.birthDate = formatDob;
-      convertedData.enrollDate = formatEnrollDate;
-      convertedData.admisssionDate = formatAdmissionDate;
-
-      const mapperAcademicYearId = await resolveAcademicYearIdForClassMapping({
-        academicYearId: convertedData.academicYearId,
-        sessionId: convertedData.sessionId,
-      });
+    for (const { rowNumber, student } of nonEmptyRows) {
+      const cleanedExcelRow = stripProgramLevelKeys(student);
+      // Step 3: Merge excel row with selected payload; form courseLevelId always takes precedence
+      const convertedData = {
+        ...cleanedExcelRow,
+        ...data,
+        courseLevelId: resolvedCourseLevelId,
+        classSectionTermId: placement.classSectionTermId,
+      };
       delete convertedData.academicYearId;
 
-      //  Step 7: Insert student with scholar number
-      const classSectionTermId = Number(convertedData.classSectionTermId);
-      if (!classSectionTermId) {
-        throw new Error("classSectionTermId is required for import");
-      }
-      const placement = await resolveClassSectionPlacementFromTermId(
-        classSectionTermId,
-        { transaction },
+      applyImportedStudentStatus(convertedData, rowNumber);
+      validateAndNormalizeImportRow(convertedData, rowNumber, seenEmails);
+
+      // Step 4: Match Excel dropdown columns (excluding status/program level) to code master entries
+      const matchedPairs = matchStudentCodeMasterEntries(
+        cleanedExcelRow,
+        codeMasterLookup,
       );
-      if (!placement) {
-        throw new Error("classSectionTermId not found");
+
+      // Step 5: Add default annual income
+      const rawIncome = convertedData.annualIncome;
+      convertedData.annualIncome =
+        rawIncome !== undefined && rawIncome !== "" && Number.isFinite(Number(rawIncome))
+          ? Number(rawIncome)
+          : 0;
+
+      // Step 6: Preserve manual scholar number or generate sequentially inside transaction
+      const manualScholarNumber = String(convertedData.scholarNumber ?? "").trim();
+      if (manualScholarNumber) {
+        convertedData.scholarNumber = manualScholarNumber;
+      } else {
+        convertedData.scholarNumber = await generateScholarNumber(
+          convertedData.courseId,
+          convertedData.instituteId,
+          convertedData.sessionId,
+          convertedData.admisssionDate,
+          { transaction, scholarNumberCache, usedScholarNumbers },
+        );
       }
-      convertedData.classSectionTermId = placement.classSectionTermId;
+      usedScholarNumbers.add(convertedData.scholarNumber);
+
       if (!convertedData.batchId) {
         const resolvedBatchId =
           placement.classSection?.batchId ??
@@ -836,6 +1026,10 @@ export async function importStudentData(excelData, data) {
           convertedData.batchId = Number(resolvedBatchId);
         }
       }
+
+      convertedData.affiliatedUniversityId = normalizeAffiliatedUniversityId(
+        convertedData.affiliatedUniversityId,
+      );
 
       const studentPayload = buildStudentRowPayload({
         ...convertedData,
@@ -887,13 +1081,15 @@ export async function importStudentData(excelData, data) {
         sessionId: result.dataValues.sessionId,
       });
 
-      // Optional metadata (uncomment if needed)
-      const metaDataEntries = matchedPairs.map((pair) => ({
-        studentId: result.dataValues.studentId,
-        codes: pair.dataId,
-        types: pair.codeId,
-        createdBy: result.dataValues.createdBy,
-      }));
+      const metaDataEntries = [];
+      for (const pair of matchedPairs) {
+        metaDataEntries.push({
+          studentId: result.dataValues.studentId,
+          codes: pair.dataId,
+          types: pair.codeId,
+          createdBy: result.dataValues.createdBy,
+        });
+      }
       if (metaDataEntries.length > 0) {
         await studentRepository.studentMetaData(metaDataEntries, transaction);
       }
@@ -910,25 +1106,33 @@ export async function importStudentData(excelData, data) {
       );
 
       // Bulk record in history
-      const historyEntries = studentMapping.map((mapping) => ({
-        studentId: mapping.studentId,
-        classSectionsId: mapping.classSectionsId,
-        classSectionTermId: mapping.classSectionTermId,
-        status: "current",
-        createdBy: mapping.createdBy,
-      }));
+      const historyEntries = [];
+      for (const mapping of studentMapping) {
+        historyEntries.push({
+          studentId: mapping.studentId,
+          classSectionsId: mapping.classSectionsId,
+          classSectionTermId: mapping.classSectionTermId,
+          status: "current",
+          createdBy: mapping.createdBy,
+        });
+      }
       await historyRepository.bulkCreateHistory(historyEntries, transaction);
     }
 
-    return {
-      insertedCount: results.length,
-      students: results.map((student) => ({
+    const importedStudents = [];
+    for (const student of results) {
+      importedStudents.push({
         studentId: student.dataValues.studentId,
         scholarNumber: student.dataValues.scholarNumber,
         name: student.dataValues.firstName,
         courseId: student.dataValues.courseId,
         studentStatus: student.dataValues.studentStatus,
-      })),
+      });
+    }
+
+    return {
+      insertedCount: results.length,
+      students: importedStudents,
     };
   });
 }
@@ -1449,6 +1653,7 @@ export async function sectionStudentMapping(data, createdBy) {
 
       const placement = await resolveClassSectionPlacementFromTermId(
         entryData.classSectionTermId,
+        { transaction },
       );
       if (placement?.classSectionsId) {
         await historyRepository.createHistory({
@@ -1475,7 +1680,7 @@ export async function getSectionStudentMapping(
   classSectionTermId,
   academicYearId,
   term,
-  { page = 1, limit = 10, search } = {},
+  { page = 1, limit = 10, search, batchId } = {},
 ) {
   const data = await studentRepository.getSectionStudentMapping(
     classSectionTermId,

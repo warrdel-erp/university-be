@@ -899,7 +899,7 @@ export async function getSingleStudentDetail(studentId) {
     };
 };
 
-export async function getPreviousScholarNumber(scholarNumberPrefix) {
+export async function getPreviousScholarNumber(scholarNumberPrefix, options = {}) {
     try {
         const result = await scoped(model.studentModel).findOne({
             attributes: ['scholarNumber'],
@@ -909,6 +909,7 @@ export async function getPreviousScholarNumber(scholarNumberPrefix) {
                 },
             },
             order: [['scholarNumber', 'DESC']],
+            ...(options.transaction && { transaction: options.transaction }),
         });
         return result;
     } catch (error) {

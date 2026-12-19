@@ -366,6 +366,7 @@ export async function findStudentsByIds(studentIds, options = {}) {
       "scholarNumber",
       "admissionNumber",
       "batchId",
+      "studentStatus",
     ],
     transaction: options.transaction,
   });

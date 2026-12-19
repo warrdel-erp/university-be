@@ -1,9 +1,13 @@
 import * as model from "../../../models/index.js";
-import { buildScope, scoped } from "../../../utility/scoped.js";
+import { buildScope, sanitizeScopedPayload, scoped } from "../../../utility/scoped.js";
 
 export async function addJobType(data, options = {}) {
   try {
-    return scoped(model.jobSettingModel).create(data, { transaction: options.transaction });
+    const cleanData = sanitizeScopedPayload(data, {
+      mode: "create",
+      extraBlocked: ["jobSettingId"],
+    });
+    return scoped(model.jobSettingModel).create(cleanData, { transaction: options.transaction });
   } catch (error) {
     console.error("Repository Error - addJobType:", error.message);
     throw new Error(error.message);
@@ -71,7 +75,11 @@ export async function updateJobType(jobSettingId, data, options = {}) {
       return [0];
     }
 
-    return scoped(model.jobSettingModel).update(data, {
+    const cleanData = sanitizeScopedPayload(data, {
+      mode: "update",
+      extraBlocked: ["jobSettingId"],
+    });
+    return scoped(model.jobSettingModel).update(cleanData, {
       where: { jobSettingId },
       transaction: options.transaction,
       individualHooks: true,

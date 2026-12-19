@@ -291,6 +291,40 @@ export async function decideFinancePenalty(req, res) {
   );
 }
 
+export async function generateFinanceDemand(req, res) {
+  return handleAction(
+    res,
+    () =>
+      studentDeactiveRequestService.generateFinanceDemandInvoice({
+        requestId: req.params.id,
+        body: req.body,
+        authUser: req.user,
+      }),
+    "Settlement demand invoice generated successfully",
+    201,
+    "generateFinanceDemand"
+  );
+}
+
+export async function recordFinanceDemandPayment(req, res) {
+  const successMsg =
+    req.body?.issueNoc === false
+      ? "Demand payment recorded successfully"
+      : "Demand payment recorded and Financial NOC issued successfully";
+  return handleAction(
+    res,
+    () =>
+      studentDeactiveRequestService.recordFinanceDemandPayment({
+        requestId: req.params.id,
+        body: req.body,
+        authUser: req.user,
+      }),
+    successMsg,
+    200,
+    "recordFinanceDemandPayment"
+  );
+}
+
 export async function issueFinanceNoc(req, res) {
   return handleAction(
     res,
