@@ -36,6 +36,7 @@ import classSubjectMapperModel from "./classSubjectMapperModel.js";
 import studentElectiveSubjectModel from "./studentElectiveSubjectModel.js";
 import studentMetaData from "./studentMetaData.js";
 import studentClassSectionsHistoryModel from "./studentClassSectionsHistoryModel.js";
+import studentPromotionDecisionModel from "./studentPromotionDecisionModel.js";
 import userModel from "./userModel.js";
 import refreshTokenModel from "./refreshTokenModel.js";
 import employeeModel from "./employeeModel.js";
@@ -4531,6 +4532,7 @@ export {
   questionPaperBlueprintModel,
   subjectWeightageModel,
   studentClassSectionsHistoryModel,
+  studentPromotionDecisionModel,
   examScheduleRoomCapacityModel,
   studentExamSeatModel,
   studentFeeInvoiceModel,
@@ -4995,6 +4997,23 @@ studentDeactiveFinanceAdjustmentLineModel.belongsTo(feeTypeCatalogModel, {
 studentDeactiveFinanceAdjustmentLineModel.belongsTo(feePolicyModel, {
   foreignKey: "feePolicyId",
   as: "feePolicy",
+});
+
+studentPromotionDecisionModel.belongsTo(studentModel, {
+  foreignKey: "student_id",
+  as: "student",
+});
+studentModel.hasMany(studentPromotionDecisionModel, {
+  foreignKey: "student_id",
+  as: "promotionDecisions",
+});
+studentPromotionDecisionModel.belongsTo(batchModel, {
+  foreignKey: "batch_id",
+  as: "batch",
+});
+studentPromotionDecisionModel.belongsTo(classSectionTermModel, {
+  foreignKey: "target_class_section_term_id",
+  as: "targetClassSectionTerm",
 });
 
 import { registerAuditedModels } from "../utility/audit/registerAuditHooks.js";
