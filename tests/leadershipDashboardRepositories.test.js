@@ -349,10 +349,10 @@ describe("Leadership Dashboard Repositories (Aggregation & Null-Safety)", () => 
     jest.spyOn(model.batchModel, "findAll").mockResolvedValue([]);
     jest.spyOn(model.studentModel, "findAll").mockResolvedValue([
       { studentId: 1, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "active", admisssionDate: "2026-08-01", createdAt: "2026-08-01", updatedAt: "2026-08-01", "studentSession.academicYearId": 60 },
-      { studentId: 2, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Withdrawn", admisssionDate: "2026-08-01", cancelDate: "2026-09-10", createdAt: "2026-08-01", updatedAt: "2026-09-10", "studentSession.academicYearId": 60 },
-      { studentId: 3, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Suspended", admisssionDate: "2026-08-01", cancelDate: "2026-09-15", createdAt: "2026-08-01", updatedAt: "2026-09-15", "studentSession.academicYearId": 60 },
-      { studentId: 4, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Deceased", admisssionDate: "2026-08-01", cancelDate: "2026-09-20", createdAt: "2026-08-01", updatedAt: "2026-09-20", "studentSession.academicYearId": 60 },
-      { studentId: 5, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Terminated", admisssionDate: "2026-08-01", cancelDate: "2026-09-25", createdAt: "2026-08-01", updatedAt: "2026-09-25", "studentSession.academicYearId": 60 },
+      { studentId: 2, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "deactive", admisssionDate: "2026-08-01", cancelDate: "2026-09-10", createdAt: "2026-08-01", updatedAt: "2026-09-10", "studentSession.academicYearId": 60 },
+      { studentId: 3, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Long Absent", admisssionDate: "2026-08-01", cancelDate: "2026-09-15", createdAt: "2026-08-01", updatedAt: "2026-09-15", "studentSession.academicYearId": 60 },
+      { studentId: 4, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "graduated", admisssionDate: "2026-08-01", cancelDate: "2026-09-20", createdAt: "2026-08-01", updatedAt: "2026-09-20", "studentSession.academicYearId": 60 },
+      { studentId: 5, courseId: 1, batchId: 11, sessionId: 101, studentStatus: "Left Student", admisssionDate: "2026-08-01", cancelDate: "2026-09-25", createdAt: "2026-08-01", updatedAt: "2026-09-25", "studentSession.academicYearId": 60 },
     ]);
 
     const result = await runWithTenant(() =>
@@ -360,6 +360,6 @@ describe("Leadership Dashboard Repositories (Aggregation & Null-Safety)", () => 
     );
 
     expect(result.summary.activeStudents).toBe(1);
-    expect(result.summary.withdrawals).toBe(2); // Withdrawn + Terminated
+    expect(result.summary.withdrawals).toBe(2); // deactive + Left Student
   });
 });

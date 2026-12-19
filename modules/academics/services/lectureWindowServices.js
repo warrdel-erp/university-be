@@ -21,7 +21,12 @@ export async function addLectureWindow(data, createdBy, updatedBy) {
       { transaction },
     );
 
-    return lectureWindowRepository.getLectureWindowById(lectureWindow.lectureWindowId, data.academicYearId);
+    return lectureWindowRepository.getLectureWindowById(
+      lectureWindow.lectureWindowId,
+      data.academicYearId,
+      null,
+      { transaction },
+    );
   });
 }
 
@@ -61,7 +66,12 @@ export async function updateLectureWindow(lectureWindowId, data, updatedBy, acad
       await lectureWindowRepository.linkLessonsToWindow(lectureWindowId, data.lessonIds, updatedBy, { transaction });
     }
 
-    return lectureWindowRepository.getLectureWindowById(lectureWindowId, academicYearId, userId);
+    return lectureWindowRepository.getLectureWindowById(
+      lectureWindowId,
+      academicYearId,
+      userId,
+      { transaction },
+    );
   });
 }
 

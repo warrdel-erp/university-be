@@ -1,6 +1,7 @@
 import { Op, fn, col } from 'sequelize';
 import * as model from '../../../models/index.js';
 import { buildScope, scoped } from '../../../utility/scoped.js';
+import { buildActiveStudentStatusWhere } from '../../../constant.js';
 
 const BATCH_ATTRS = ['batchId', 'sessionId', 'batch', 'status'];
 const SESSION_ATTRS = ['sessionId', 'sessionName', 'courseId'];
@@ -302,7 +303,10 @@ export async function countStudentsByBatchIds(batchIds) {
       'batchId',
       [fn('COUNT', fn('DISTINCT', col('student_id'))), 'studentCount'],
     ],
-    where: { batchId: { [Op.in]: batchIds } },
+    where: {
+      batchId: { [Op.in]: batchIds },
+      ...buildActiveStudentStatusWhere(Op),
+    },
     group: ['batchId'],
     raw: true,
   });
@@ -479,6 +483,7 @@ export async function findStudentsByBatchId(batchId, options = {}) {
       'enrollNumber',
       'admissionNumber',
       'batchId',
+      'studentStatus',
     ],
     where: { batchId: Number(batchId) },
     order: [['firstName', 'ASC'], ['studentId', 'ASC']],

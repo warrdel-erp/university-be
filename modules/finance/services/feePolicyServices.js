@@ -7,6 +7,10 @@ import { resolveActiveAcademicYearContext } from "../../../utility/curriculumSub
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import {
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
+import {
   decimalAdd,
   decimalSubtract,
   decimalSum,
@@ -17,6 +21,17 @@ function httpError(message, statusCode = 400) {
   const err = new Error(message);
   err.statusCode = statusCode;
   return err;
+}
+
+function assertActiveStudentsForPolicyMapping(students = []) {
+  for (const st of students) {
+    if (!isStudentStatusActive(st.studentStatus)) {
+      throw httpError(
+        formatInactiveStudentBlockMessage(st.studentStatus, "assign fee policy"),
+        400
+      );
+    }
+  }
 }
 
 export function groupPolicyBatchesToCourses(policyBatches = []) {
@@ -306,6 +321,7 @@ export async function createFeePolicy(body, authUser = {}) {
     if (body.studentIds && body.studentIds.length) {
       const uniqueStudentIds = [...new Set(body.studentIds.map(Number))];
       const students = await feePolicyRepo.findStudentsByIds(uniqueStudentIds, { transaction });
+      assertActiveStudentsForPolicyMapping(students);
       const studentRows = students.map((st) => ({
         feePolicyId,
         studentId: st.studentId,
@@ -480,6 +496,7 @@ export async function updateFeePolicy(feePolicyId, body, authUser = {}) {
       if (Array.isArray(body.studentIds) && body.studentIds.length) {
         const uniqueStudentIds = [...new Set(body.studentIds.map(Number))];
         const students = await feePolicyRepo.findStudentsByIds(uniqueStudentIds, { transaction });
+        assertActiveStudentsForPolicyMapping(students);
         const studentRows = students.map((st) => ({
           feePolicyId,
           studentId: st.studentId,
@@ -701,16 +718,23 @@ export async function removeStudentFeePolicyMapping(query = {}, authUser = {}) {
       throw httpError("Either studentId or feePolicyId must be provided to remove mapping", 400);
     }
 
-    let targetPolicyIds = [];
-    if (feePolicyId) {
-      targetPolicyIds = [Number(feePolicyId)];
-    } else if (studentId) {
-      const existingMappings = await feePolicyRepo.findFeePolicyStudents({
-        studentId: Number(studentId),
-        effect: effect ? String(effect) : undefined,
-      }, { transaction });
-      targetPolicyIds = [...new Set(existingMappings.map((m) => m.feePolicyId))];
+    const existingMappings = await feePolicyRepo.findFeePolicyStudents({
+      studentId: studentId ? Number(studentId) : undefined,
+      feePolicyId: feePolicyId ? Number(feePolicyId) : undefined,
+      effect: effect ? String(effect) : undefined,
+    }, { transaction });
+
+    const invoicedStudentIds = await feePolicyRepo.findInvoicedStudentIds(
+      existingMappings.map((m) => m.studentId),
+      { transaction }
+    );
+    if (invoicedStudentIds.size > 0) {
+      throw httpError("Cannot remove fee policy after an invoice has been issued", 400);
     }
+
+    const targetPolicyIds = feePolicyId
+      ? [Number(feePolicyId)]
+      : [...new Set(existingMappings.map((m) => m.feePolicyId))];
 
     const deletedCount = await feePolicyRepo.deleteFeePolicyStudents({
       studentId: studentId ? Number(studentId) : undefined,
@@ -729,10 +753,20 @@ export async function removeStudentFeePolicyMapping(query = {}, authUser = {}) {
 
 export async function getStudentFeePolicies(query = {}, authUser = {}) {
   const { studentId, feePolicyId, effect } = query;
-  return feePolicyRepo.findFeePolicyStudents({
+  const mappings = await feePolicyRepo.findFeePolicyStudents({
     studentId: studentId ? Number(studentId) : undefined,
     feePolicyId: feePolicyId ? Number(feePolicyId) : undefined,
     effect: effect ? String(effect) : undefined,
+  });
+  const invoicedStudentIds = await feePolicyRepo.findInvoicedStudentIds(
+    mappings.map((m) => m.studentId)
+  );
+  return mappings.map((m) => {
+    const plain = typeof m.toJSON === "function" ? m.toJSON() : { ...m };
+    return {
+      ...plain,
+      hasInvoice: invoicedStudentIds.has(Number(plain.studentId)),
+    };
   });
 }
 
@@ -1081,7 +1115,7 @@ export async function getStudentFeeTreatmentSummary(query = {}, authUser = {}) {
     const invTotal = Number(inv.total) || 0;
     const invPaid = Number(inv.paidAmount) || 0;
     const balance = Math.max(0, invTotal - invPaid);
-    const isOverdue = inv.paymentStatus !== "paid" && Boolean(inv.dueDate && inv.dueDate < todayStr);
+    const isOverdue = !["paid", "settled"].includes(inv.paymentStatus) && Boolean(inv.dueDate && inv.dueDate < todayStr);
     const overdueAmount = isOverdue ? balance : 0;
 
     let refundable = 0;

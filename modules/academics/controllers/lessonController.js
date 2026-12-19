@@ -1,8 +1,28 @@
 import * as lesson from "../services/lessonServices.js";
 import { SuccessResponse, ErrorResponse } from "../../../utility/response.js";
 import { validateEmployeeUser } from "../../../utility/employeeValidation.js";
-import { getAcademicYearId } from "../../../utility/requestContext.js";
+import { getAcademicYearId, getTenantStore } from "../../../utility/requestContext.js";
 import * as model from "../../../models/index.js";
+
+function resolveLessonAcademicYearId(req) {
+    const contextAcademicYearId = getAcademicYearId();
+    if (contextAcademicYearId != null && contextAcademicYearId !== "") {
+        const parsed = Number(contextAcademicYearId);
+        return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+    }
+
+    const store = getTenantStore();
+    if (store && Object.keys(store).length > 0) {
+        return null;
+    }
+
+    if (req.body?.academicYearId != null && req.body.academicYearId !== "") {
+        const parsed = Number(req.body.academicYearId);
+        return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+    }
+
+    return null;
+}
 
 export async function addLesson(req, res) {
     const { name, subjectId, sessionId, lectureWindowId } = req.body;
@@ -12,9 +32,12 @@ export async function addLesson(req, res) {
         if (!(name && subjectId && sessionId && lectureWindowId)) {
             return res.status(400).send("name, subjectId, sessionId and lectureWindowId are required");
         }
-        const academicYearId = getAcademicYearId();
+        const academicYearId = resolveLessonAcademicYearId(req);
+        if (!academicYearId) {
+            return res.status(400).json({ error: "Active academicYearId is required" });
+        }
         const lessonData = await lesson.addLesson(
-            { ...req.body, academicYearId: Number(academicYearId) },
+            { ...req.body, academicYearId },
             createdBy,
             updatedBy,
         );
@@ -259,15 +282,18 @@ export async function linkLessonsToWindow(req, res) {
         const { lessonId } = req.query;
         const { lectureWindowId } = req.body;
         const updatedBy = req.user.userId;
-        const academicYearId = getAcademicYearId();
+        const academicYearId = resolveLessonAcademicYearId(req);
+        if (!academicYearId) {
+            return ErrorResponse(res, 400, "Active academicYearId is required");
+        }
 
         const linkedCount = await lesson.linkLessonsToWindow(
             lectureWindowId,
             [lessonId],
             updatedBy,
-            Number(academicYearId),
+            academicYearId,
         );
-        const result = await lesson.getLectureWindowById(lectureWindowId, Number(academicYearId));
+        const result = await lesson.getLectureWindowById(lectureWindowId, academicYearId);
 
         return SuccessResponse(res, 200, "Lessons linked successfully", { linkedCount, result });
     } catch (error) {
@@ -436,9 +462,12 @@ export async function addMyLesson(req, res) {
         if (!(name && subjectId && sessionId && lectureWindowId)) {
             return res.status(400).send("name, subjectId, sessionId and lectureWindowId are required");
         }
-        const academicYearId = getAcademicYearId();
+        const academicYearId = resolveLessonAcademicYearId(req);
+        if (!academicYearId) {
+            return res.status(400).json({ error: "Active academicYearId is required" });
+        }
         const lessonData = await lesson.addLesson(
-            { ...req.body, userId: createdBy, academicYearId: Number(academicYearId) },
+            { ...req.body, userId: createdBy, academicYearId },
             createdBy,
             updatedBy,
         );
@@ -552,9 +581,10 @@ export async function updateMyLesson(req, res) {
     const updatedBy = req.user.userId;
     try {
         await verifyLessonOwnership(lessonId, userId);
+        const academicYearId = getAcademicYearId();
         const lessonData = await lesson.updateLesson(
             Number(lessonId),
-            { ...req.body },
+            { ...req.body, ...(academicYearId != null && { academicYearId: Number(academicYearId) }) },
             updatedBy,
         );
         res.status(200).json({ message: "Lesson updated successfully", lessonData });

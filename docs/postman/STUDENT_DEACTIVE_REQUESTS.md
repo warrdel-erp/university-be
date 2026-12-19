@@ -1,564 +1,173 @@
-# Student Deactive Requests APIs
+# Student Deactive Requests — API & Postman Guide
 
-Postman collection: `docs/postman/student-deactive-requests.postman_collection.json`
+This directory contains the Postman collection and API documentation for the **Student Deactivation / Status Change**, **Library Clearance**, **Fees & Finance 5-Tab Workbench**, **Penalty Decision**, **Record Refund Payment**, and **Admin Final Decision (Option B)** workflows under `/student-deactive-requests`.
 
-Provides endpoints for submitting student deactivation requests, fetching role-filtered department clearance queues (`LIBRARIAN` -> `LIBRARY`, `ACCOUNTANT` -> `FINANCE`, `ADMIN`/`CLIENT_ADMIN` -> all), viewing the role-scoped 4-tab Review payload, processing department clearances (with Library-first / Fee & Finance-last enforcement and Library penalty proposals), deciding department penalties (Admin), and executing the final deactivation decision (Option B — updates `students.student_status` only at final Admin approval).
-
-| | |
-|---|---|
-| **Auth** | Cookie `accessToken={{token}}` Required (`userAuth` + `checkAccessAny`) |
-| **Base URL** | `{{baseurl}}` (default `http://localhost:8080`) |
-| **Mount Path** | `/student-deactive-requests` |
-
-### Headers (all endpoints)
-
-| Header | Required | Description |
-|---|---|---|
-| Cookie | Yes | `accessToken={{token}}` |
-| Content-Type | Yes (for `POST`, `PATCH`) | `application/json` or `multipart/form-data` (`POST` only) |
-| Accept | Yes | `application/json` |
+- **Postman Collection:** [student-deactive-requests.postman_collection.json](file:///d:/billing_schedule/university-be/docs/postman/student-deactive-requests.postman_collection.json)
 
 ---
 
-## 1. Submit Student Deactivation Request
+## 1. Postman Setup & Variables
 
-* **API Name:** Submit Student Deactivation Request
-* **HTTP Method:** `POST`
-* **Endpoint:** `/student-deactive-requests`
-* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS_CREATE`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`)
-* **Description:** Creates a new student deactivation request in `student_deactive_requests` (`overallStatus = "PENDING"`) along with two independent rows in `student_deactive_request_approvals` (`LIBRARY` and `FINANCE`). Captures live snapshots of issued/overdue library books and generated fee invoices / future unposted billing schedules without immediately modifying `students.student_status`.
+Import `student-deactive-requests.postman_collection.json` in Postman. The collection uses cookie-based authentication (`Cookie: accessToken={{token}}`) and defines these variables:
 
-### Request Body (`application/json` or `multipart/form-data`)
-
-```json
-{
-  "studentId": 42,
-  "actionType": "WITHDRAW",
-  "toStatus": "Left Student",
-  "reason": "Personal reasons",
-  "requestDate": "2026-12-10",
-  "effectiveDate": "2026-12-15",
-  "referenceDateType": "LAST_ATTENDANCE_DATE",
-  "referenceDate": "2026-12-09",
-  "remarks": "Student submitted withdrawal application",
-  "additionalDetails": {
-    "withdrawalApplicationReference": "WD-2026-101",
-    "applicationReference": "APP-2026-44",
-    "receivingOfficer": "Registrar Office"
-  },
-  "supportingDocuments": [
-    {
-      "fileName": "withdrawal_letter.pdf",
-      "fileUrl": "https://warrdel-erp.s3.amazonaws.com/university/dev/withdrawal_letter.pdf"
-    }
-  ],
-  "impactAcknowledged": true
-}
-```
-
-### Field Documentation
-
-| Field | Type | Required | Nullable | Default | Description |
-|---|---|---|---|---|---|
-| `studentId` | Integer | Yes | No | — | Target active student ID |
-| `actionType` | String (max 50) | Yes | No | — | UI action label/code (e.g. `WITHDRAW`, `CANCEL_ADMISSION`, `DISCONTINUE`, `TRANSFER_OUT`, `SUSPEND`, `DEACTIVATE`) |
-| `toStatus` | Enum | Yes | No | — | Target `students.student_status` value (must not be `active`) |
-| `reason` | String (max 255) | Yes | No | — | Deactivation reason |
-| `requestDate` | String (`YYYY-MM-DD`) | No | No | Today | Request submission date |
-| `effectiveDate` | String (`YYYY-MM-DD`) | Yes | No | — | Effective date of deactivation |
-| `referenceDateType` | Enum | No | Yes | `null` | Type of `referenceDate` |
-| `referenceDate` | String (`YYYY-MM-DD`) | No | Yes | `null` | Attendance/review/return/death date |
-| `remarks` | String | No | Yes | `null` | Request remarks |
-| `additionalDetails` | Object / JSON string | No | Yes | `null` | Action-specific metadata |
-| `supportingDocuments` | Array / JSON string | No | Yes | `null` | Document list or uploaded files via `multipart/form-data` |
-| `impactAcknowledged` | Boolean | No | No | `false` | Impact review confirmation flag |
-
-### Enums
-
-* **`toStatus`**: `Cancel Student`, `Left Student`, `Long Absent`, `Non Attendant`, `deactive`, `transferred`, `graduated`, `Admission Cancelled`, `Withdrawn`, `Discontinued`, `Transferred Out`, `On Academic Break`, `Suspended`, `Terminated`, `Deceased`
-* **`referenceDateType`**: `LAST_ATTENDANCE_DATE`, `EXPECTED_RETURN_DATE`, `REVIEW_DATE`, `DATE_OF_DEATH`
-* **`overallStatus`**: `PENDING`, `RETURNED`, `APPROVED`, `REJECTED`, `CANCELLED`
-* **`department`**: `LIBRARY`, `FINANCE`
-* **`approvalStatus`**: `PENDING`, `IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`
-
-### Conditional Fields
-
-* `referenceDateType`: Required when `referenceDate` is provided.
-
-### Success Response (`201 Created`)
-
-```json
-{
-  "success": true,
-  "message": "Student deactivation request submitted successfully",
-  "data": {
-    "id": 1,
-    "universityId": 4,
-    "instituteId": 10,
-    "campusId": 2,
-    "studentId": 42,
-    "student": {
-      "studentId": 42,
-      "name": "Aarav Sharma",
-      "scholarNumber": "STU-2026-0042",
-      "studentStatus": "active"
-    },
-    "actionType": "WITHDRAW",
-    "fromStatus": "active",
-    "toStatus": "Left Student",
-    "reason": "Personal reasons",
-    "requestDate": "2026-12-10",
-    "effectiveDate": "2026-12-15",
-    "overallStatus": "PENDING",
-    "approvals": [
-      {
-        "id": 1,
-        "department": "LIBRARY",
-        "status": "PENDING",
-        "pendingCount": 1,
-        "dueAmount": 0,
-        "refundableAmount": 0,
-        "cycleSnapshotJson": {
-          "activeBooksCount": 1,
-          "overdueBooksCount": 1,
-          "books": []
-        }
-      },
-      {
-        "id": 2,
-        "department": "FINANCE",
-        "status": "PENDING",
-        "pendingCount": 1,
-        "dueAmount": 40000,
-        "refundableAmount": 12000,
-        "cycleSnapshotJson": {
-          "postedTotal": 100000,
-          "paidTotal": 60000,
-          "pendingDueAmount": 40000,
-          "unpaidInvoicesCount": 1,
-          "futureUnpostedCount": 1,
-          "futureUnpostedTotal": 50000
-        }
-      }
-    ]
-  }
-}
-```
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `base_url` | `http://localhost:8080` | Backend server base URL |
+| `token` | `paste-jwt-access-token-here` | JWT `accessToken` cookie value |
+| `studentId` | `42` | Target active student ID |
+| `requestId` | `1` | Target `student_deactive_requests.id` |
+| `penaltyId` | `1` | Target `student_penalties.id` |
+| `libraryBookIssueInventoryItemId` | `301` | Target `library_book_issue_inventory_item.id` |
 
 ---
 
-## 2. Get Student Deactive Requests (Role-Based)
+## 2. Database Tables & Workflow Architecture
 
-* **API Name:** Get Student Deactive Requests (Role-Based)
-* **HTTP Method:** `GET`
-* **Endpoint:** `/student-deactive-requests`
-* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS`, `STATUS_CHANGE_REQUESTS_SIDEBAR`, `STATUS_CHANGE_REQUESTS_VIEW`, `STATUS_CHANGE_REQUESTS_CREATE`, `STATUS_CHANGE_REQUESTS_APPROVAL`, `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
-* **Description:** Fetches deactivation requests tailored to the caller's active role:
-  * **`LIBRARIAN` (`SYS_LIBRARIAN`)**: Sees only `LIBRARY` approval items (`visibleDepartments: ["LIBRARY"]`, `myApproval` populated, `FINANCE` details hidden).
-  * **`ACCOUNTANT` (`SYS_ACCOUNTANT`)**: Sees only `FINANCE` approval items (`visibleDepartments: ["FINANCE"]`, `myApproval` populated, `LIBRARY` book snapshots hidden) plus `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared`) indicating whether Library clearance is finished so Finance can finalize.
-  * **`ADMIN` / `CLIENT_ADMIN` (`SYS_CLIENT_ADMIN` / `UNIVERSITY` scope)**: Sees all requests with both `LIBRARY` and `FINANCE` approvals, plus `readyForFinalApproval`, `hasPendingPenalty`, and `studentStatusApplied`.
+### Core Tables Used
+- `student_deactive_requests`: Request metadata, overall lifecycle status (`PENDING` -> `APPROVED` / `REJECTED`), dates, and Admin `finalDecision`.
+- `student_deactive_request_approvals`: Departmental rows (`LIBRARY`, `FINANCE`) with statuses `PENDING`, `IN_PROGRESS`, `ON_HOLD`, `BLOCKED`, `APPROVED`, `REJECTED`, plus `noc_number` and `noc_issued_at`.
+- `library_book_inventory` & `library_book_issue_inventory_item`: Tracks issued books, return dates, `return_condition` (`GOOD`, `DAMAGED`, `LOST`), `return_remarks`, and inventory status (`available`, `issued`, `damaged`, `lost`).
+- `student_penalties`: Replaces old JSON penalty storage with structured rows storing proposed penalty (`proposed_amount`, `penalty_type`, book link, evidence), `status` (`PENDING`, `APPROVED`, `REJECTED`, `WITHDRAWN`), Finance decision (`approved_amount`, `decision_remarks`, decider audit).
+- `student_deactive_finance_settlements`: Persists Finance 5-Tab workbench progress (`workflowStage` 0–4, `maxStage`, checklist flags), policy snapshot, settlement outcome, `final_demand_invoice_id` (unique FK enforcing at most 1 consolidated Demand Invoice per request), execution status (`PAYMENT_RECEIVED`, `REFUND_PENDING`, `REFUND_PAID`, etc.), `paymentReference`, and `refundVoucherNo` (`RV-xxxxxx`).
+- `student_deactive_finance_adjustment_lines`: Read-only snapshot of line-item adjustments evaluated from `fee_policy` (`effect = 'refund'`).
+- `student_fee_invoice`, `student_fee_invoice_items`, `student_fee_payment`, `payment_item`: Consolidated settlement demand invoices (`is_demand = true`, `status = "generated"`, `student_deactive_request_id`), 1-click demand payment records (`payment_item.itemType = "STUDENT_FEE_INVOICE"`), and old student open invoices marked `payment_status = "settled"` when Financial NOC is issued.
 
-### Query Parameters
-
-| Name | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `page` | Integer | No | `1` | Page number |
-| `limit` | Integer | No | `20` | Items per page (`1`-`100`) |
-| `status` | Enum | No | — | Filters department status for Librarian/Accountant or `overallStatus` (or approval status when `department` is specified) for Admin |
-| `overallStatus` | Enum | No | — | Filter by `overall_status` (`PENDING`, `RETURNED`, `APPROVED`, `REJECTED`, `CANCELLED`) |
-| `approvalStatus` | Enum | No | — | Filter by department approval `status` (`PENDING`, `IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED`) |
-| `department` | Enum | No | — | Admin filter (`LIBRARY` or `FINANCE`). Returns `403` if Librarian/Accountant requests the other department |
-| `studentId` | Integer | No | — | Filter by student ID |
-| `actionType` | String | No | — | Filter by `action_type` |
-| `search` | String | No | — | Search student name, scholar/enroll/admission number, reason, actionType, or request ID |
-| `fromDate` | String (`YYYY-MM-DD`) | No | — | `effectiveDate >= fromDate` |
-| `toDate` | String (`YYYY-MM-DD`) | No | — | `effectiveDate <= toDate` |
-
-### Success Response (`200 OK` — Librarian Example)
-
-```json
-{
-  "success": true,
-  "message": "Student deactivation requests fetched successfully",
-  "data": {
-    "viewerRole": "LIBRARIAN",
-    "visibleDepartments": ["LIBRARY"],
-    "counts": {
-      "PENDING": 1,
-      "IN_PROGRESS": 0,
-      "BLOCKED": 0,
-      "APPROVED": 0,
-      "REJECTED": 0
-    },
-    "requests": [
-      {
-        "id": 1,
-        "studentId": 42,
-        "actionType": "WITHDRAW",
-        "fromStatus": "active",
-        "toStatus": "Left Student",
-        "overallStatus": "PENDING",
-        "myApproval": {
-          "id": 1,
-          "department": "LIBRARY",
-          "status": "PENDING",
-          "pendingCount": 1,
-          "dueAmount": 0
-        },
-        "approvals": [
-          {
-            "id": 1,
-            "department": "LIBRARY",
-            "status": "PENDING",
-            "pendingCount": 1,
-            "dueAmount": 0
-          }
-        ]
-      }
-    ]
-  },
-  "paginationData": {
-    "total": 1,
-    "page": 1,
-    "limit": 20,
-    "totalPages": 1
-  }
-}
-```
+### End-to-End Flow
+1. **Submit Request** (`POST /student-deactive-requests`): Creates the request (`CLR-000001`), immediately moves `students.student_status` to `"under_deactive"` (blocking new library book issues while preserving existing pending requests untouched), and creates `LIBRARY` & `FINANCE` pending approvals.
+2. **Library Clearance** (`/library*`):
+   - Inspect issued books & penalties (`GET /:id/library`).
+   - Return issued books (`POST /:id/library/books/return`) with condition `GOOD` / `DAMAGED` / `LOST` and optional `proposedPenaltyAmount`.
+   - Add/edit/withdraw penalties in `student_penalties` (`POST` / `PATCH` / `DELETE` `/library/penalties`).
+   - Optionally put Library `ON_HOLD` (`POST /:id/library/hold`).
+   - Issue Library NOC (`POST /:id/library/issue-noc` -> `NOC-LIB-xxxxxx`) once `pendingBooks === 0` (allowed even while penalties remain `PENDING` for Finance review).
+3. **Fees & Finance 5-Tab Workbench** (`/finance*`):
+   - Fetch all 5 tabs (`GET /:id/finance`):
+     - Tab 1 `financialOverview`
+     - Tab 2 `invoicesAndReceipts`
+     - Tab 3 `feeAdjustments` (`readOnly: true`, computed from `fee_policy`)
+     - Tab 4 `departmentalRecoveries` (`student_penalties`)
+     - Tab 5 `finalSettlement`
+   - Save progress & toggles (`PATCH /:id/finance/progress`).
+   - Optionally put Finance `ON_HOLD` (`POST /:id/finance/hold`).
+   - Approve (with optional modified amount + mandatory `remarks`) or Reject `PENDING` penalties in Tab 4 (`PATCH /:id/finance/penalties/:penaltyId/decision`).
+   - If net recoverable > 0 (`RECOVERABLE`), generate the single consolidated Demand Invoice (`POST /:id/finance/generate-demand`, `is_demand = true`, `status = "generated"`), then record payment + issue Financial NOC + mark pre-existing open invoices `"settled"` in one click (`POST /:id/finance/demand-payment`), or pay via `POST /studentFeePayment/payment/details` and issue Financial NOC (`POST /:id/finance/issue-noc`).
+   - Issue Financial NOC (`POST /:id/finance/issue-noc` -> `NOC-FIN-xxxxxx`) once Library NOC is issued, no `PENDING` penalties remain, and checklist items pass (also marks all pre-existing open student invoices `payment_status = "settled"`).
+4. **Admin Final Decision (Option B)** (`PATCH /:id/final-decision`):
+   - Once Library NOC & Financial NOC are approved and no `PENDING` penalty exists, Admin approves (`students.student_status` updated from `"under_deactive"` / `"active"` to `"deactive"`) or rejects (any `"under_deactive"` status reverts back to `fromStatus` / `"active"`). Department rejection (`PATCH /:id/approval` with `REJECTED`) also reverts `"under_deactive"` back to `fromStatus` / `"active"`.
+5. **Record Refund Payment** (`POST /:id/finance/refund-payment`):
+   - After Final Decision (`overallStatus === "APPROVED"`) on `REFUND_PENDING` cases, Accountant records payout reference & date, updating `executionStatus` to `REFUND_PAID` and issuing voucher `RV-xxxxxx` in `student_deactive_finance_settlements` (without writing to `student_fee_payment`).
 
 ---
 
-## 3. Update Department Approval Status
+## 3. Endpoint Reference (21 Routes)
 
-* **API Name:** Update Department Approval Status
-* **HTTP Method:** `PATCH`
-* **Endpoint:** `/student-deactive-requests/:id/approval`
-* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS_APPROVAL`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, or `FEES_TYPE`)
-* **Description:** Updates a department row in `student_deactive_request_approvals`.
-  * **`LIBRARIAN`**: Acts only on `LIBRARY` (`403` if passing `department: "FINANCE"`).
-  * **`ACCOUNTANT`**: Acts only on `FINANCE` (`403` if passing `department: "LIBRARY"`).
-  * **`ADMIN` / `CLIENT_ADMIN`**: Must specify `department` (`LIBRARY` or `FINANCE`).
-  * **Fee & Finance Is Last Clearance Rule:** `ACCOUNTANT` (or `ADMIN` acting on `FINANCE`) can mark `FINANCE` as `IN_PROGRESS`, `BLOCKED`, or `REJECTED` at any time, but **cannot** mark `FINANCE` as `APPROVED` (`400`) until `LIBRARY.status === "APPROVED"` and any `LIBRARY` penalty decision is no longer `PENDING` (`operationalCleared === true`).
-  * **Library Penalty Proposal:** `LIBRARIAN` (or `ADMIN` acting on `LIBRARY`) can propose recovery/fines via `settlementDataJson.penalties` (`[{ category, reason, amount }]`) or `dueAmount > 0`. This sets `penaltyApprovalStatus = "PENDING"`, keeping `operationalCleared = false` until Admin decides via `/penalty-decision`.
-  * **Option B (No Auto-Deactivation):** Even when both `LIBRARY` and `FINANCE` become `APPROVED`, parent `overallStatus` remains `PENDING` (`studentStatusApplied: false`, `appliedAt: null`) and `students.student_status` stays `active` until `ADMIN` executes `PATCH /student-deactive-requests/:id/final-decision`.
-  * **Rejection Rule:** If either department marks `REJECTED`, parent `overall_status` immediately becomes `REJECTED` and `students.student_status` remains `active`.
+### 1. Core Request & Review
 
-### Path Parameters
+0. **`GET /student-deactive-requests/student/:studentId/last-attendance`** — Fetch student's last attendance date (Pre-Fill Form)  
+   - **Purpose:** Pre-fills `Last attendance date` (`referenceDateType: "LAST_ATTENDANCE_DATE"`) and `admissionDate` on the Deactivate Student form.  
+   - **Returns:** `studentId`, `student`, `admissionDate`, `lastAttendanceDate` (latest date from `ATTENDANCE_PRESENT_STATUSES`), `lastPresentDate`, `lastMarkedDate` (latest non-`Holiday` record), `hasAttendanceRecords`, `lastAttendedRecord`, `lastMarkedRecord`, `summary: { totalMarkedRecords, presentCount, absentCount, holidayCount }`.  
+   - **Success (`200`):** `"Student last attendance fetched successfully"`
 
-| Name | Type | Required | Description |
-|---|---|---|---|
-| `id` | Integer | Yes | `student_deactive_requests.id` |
+1. **`POST /student-deactive-requests`** — Submit deactivation request  
+   - **Body:** `{ studentId, actionType, toStatus? ("deactive", optional default "deactive"), reason, requestDate?, effectiveDate, referenceDateType?, referenceDate?, remarks?, additionalDetails?, supportingDocuments?, impactAcknowledged? }` (JSON or `multipart/form-data`).  
+   - **Side Effect:** Moves student's `student_status` to `"under_deactive"`, blocking new library book issuance (`POST /libraryIssueBook` & adding items via `PATCH /libraryIssueBook`) while permitting book returns. Once finalized by Admin, `student_status` becomes `"deactive"`.  
+   - **Success (`201`):** `"Student deactivation request submitted successfully"`
 
-### Request Body
+2. **`GET /student-deactive-requests`** — List deactivation requests (role-aware)  
+   - **Query:** `page`, `limit`, `studentId`, `actionType`, `department` (`LIBRARY` \| `FINANCE`), `overallStatus`, `approvalStatus` (`PENDING` \| `IN_PROGRESS` \| `ON_HOLD` \| `BLOCKED` \| `APPROVED` \| `REJECTED`), `financeSubStatus` (`Pending Review` \| `Awaiting Departments` \| `Under Review` \| `Awaiting Payment` \| `Ready for Settlement` \| `On Hold` \| `NOC Issued`), `status`, `search`, `fromDate`, `toDate`.  
+   - **Role Behavior:**  
+     - **Librarian:** includes `libraryKpis: { pending, onHold, nocIssued, total }`  
+     - **Accountant:** includes `financeKpis: { pendingReview, awaitingDepartments, readyForSettlement, nocIssued }`, `financeSubStatus`, `operationalReadiness`  
+     - **Admin:** includes all approvals, `readyForFinalApproval`, `hasPendingPenalty`, `studentStatusApplied`
 
-```json
-{
-  "status": "APPROVED",
-  "remarks": "All books returned and cleared",
-  "pendingCount": 0,
-  "dueAmount": 0,
-  "refundableAmount": 0,
-  "referenceNo": "LIB-CLR-001",
-  "settlementDataJson": {
-    "clearedBooks": 1
-  }
-}
-```
+3. **`GET /student-deactive-requests/:id`** — Get 4-Tab Review payload  
+   - **Returns:** `viewerRole`, `visibleDepartments`, `requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`.
 
-### Library Penalty Proposal Example (`LIBRARIAN`)
+4. **`GET /student-deactive-requests/single?id={{requestId}}`** — Query-parameter alias for 4-Tab Review.
 
-```json
-{
-  "status": "APPROVED",
-  "remarks": "1 damaged book; fine proposed for Admin review",
-  "pendingCount": 1,
-  "referenceNo": "LIB-PEN-001",
-  "settlementDataJson": {
-    "penalties": [
-      {
-        "category": "Damaged Book",
-        "reason": "Water damage on cover",
-        "amount": 1500
-      }
-    ]
-  }
-}
-```
+5. **`PATCH /student-deactive-requests/:id/approval`** — General department approval update  
+   - **Body:** `{ status: "IN_PROGRESS"|"ON_HOLD"|"BLOCKED"|"APPROVED"|"REJECTED", department?, remarks?, pendingCount?, dueAmount?, refundableAmount?, referenceNo?, paymentReference?, invoicesReconciled?, releaseDeposit?, futureBillingReviewed?, finalDemandCollected? }` (`remarks` required for `REJECTED` and `ON_HOLD`).
 
-### Field Documentation
-
-| Field | Type | Required | Nullable | Default | Description |
-|---|---|---|---|---|---|
-| `status` | Enum | Yes | No | — | `IN_PROGRESS`, `BLOCKED`, `APPROVED`, `REJECTED` |
-| `department` | Enum | Conditional | No | Role-derived | `LIBRARY` or `FINANCE`. Required when caller is `ADMIN`; forbidden to mismatch for `LIBRARIAN`/`ACCOUNTANT` |
-| `remarks` | String | Conditional | Yes | `null` | **Required when `status` is `REJECTED`** |
-| `pendingCount` | Integer (`>= 0`) | No | No | Existing | Updated pending books or unpaid invoice count |
-| `dueAmount` | Number (`>= 0`) | No | No | Existing | Updated fine or fee due amount |
-| `refundableAmount` | Number (`>= 0`) | No | No | Existing | Updated refundable deposit amount |
-| `referenceNo` | String (max 150) | No | Yes | `null` | Clearance or settlement reference number |
-| `settlementDataJson` | Object / JSON string | No | Yes | `null` | Department settlement/clearance payload (`penalties` array supported on `LIBRARY`) |
-
-### Success Response (`200 OK` — Finance Approved, Ready For Admin Final Decision)
-
-```json
-{
-  "success": true,
-  "message": "Approval status updated to APPROVED successfully",
-  "data": {
-    "id": 1,
-    "studentId": 42,
-    "toStatus": "Left Student",
-    "overallStatus": "PENDING",
-    "appliedAt": null,
-    "studentStatusApplied": false,
-    "operationalReadiness": {
-      "libraryStatus": "APPROVED",
-      "penaltyApprovalStatus": "NONE",
-      "approvedPenaltyTotal": 0,
-      "operationalCleared": true
-    },
-    "myApproval": {
-      "id": 2,
-      "studentDeactiveRequestId": 1,
-      "department": "FINANCE",
-      "status": "APPROVED",
-      "pendingCount": 0,
-      "dueAmount": 0,
-      "refundableAmount": 12000,
-      "referenceNo": "FIN-REC-2026-42"
-    },
-    "approvals": [
-      {
-        "id": 2,
-        "studentDeactiveRequestId": 1,
-        "department": "FINANCE",
-        "status": "APPROVED",
-        "pendingCount": 0,
-        "dueAmount": 0,
-        "refundableAmount": 12000,
-        "referenceNo": "FIN-REC-2026-42"
-      }
-    ]
-  }
-}
-```
+6. **`PATCH /student-deactive-requests/:id/final-decision`** — Admin Final Decision (Option B)  
+   - **Body:** `{ decision: "APPROVED"|"REJECTED", remarks? }` (`remarks` required on `REJECTED`).  
+   - **Success (`200`):** `"Student deactivation request APPROVED successfully"` / `"Student deactivation request REJECTED successfully"`
 
 ---
 
-## 4. Review Student Deactivation Request (4-Tab Role-Scoped Review)
+### 2. Library Clearance
 
-* **API Name:** Review Student Deactivation Request
-* **HTTP Method:** `GET`
-* **Endpoints:**
-  * `/student-deactive-requests/:id`
-  * `/student-deactive-requests/single?id=:id`
-* **Authentication:** Cookie `accessToken` Required (`STATUS_CHANGE_REQUESTS`, `STATUS_CHANGE_REQUESTS_SIDEBAR`, `STATUS_CHANGE_REQUESTS_VIEW`, `STATUS_CHANGE_REQUESTS_CREATE`, `STATUS_CHANGE_REQUESTS_APPROVAL`, `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, `ADD_STUDENT`, `BOOK_ISSUE`, `RETURN_BOOK`, `LIBRARY_CREATION`, `CATALOGUE`, `FEES_INVOICE`, `STUDENT_FEE_PAYMENTS`, `FEES_PLAN`, `FEES_TYPE`, or `STUDENT_LIST`)
-* **Description:** Returns the 4-tab Review payload (`requestDetails`, `departmentalClearance`, `financialReview`, `activityHistory`) strictly scoped to the caller's role, including **`liveCheck`** (re-queried from live DB tables `library_book_inventory`, `student_fee_invoice`, and `billing_schedule_items` while preserving the submit-time snapshot inside `cycleSnapshotJson`):
-  * **`ADMIN` / `CLIENT_ADMIN`**: Full 4 tabs (both `LIBRARY` & `FINANCE`, `liveCheck.library` + `liveCheck.finance`, `financialReview.liveFinanceSnapshot`, penalty approval controls `canDecide`, `canFinalApprove`, `readyForFinalApproval`, `hasPendingPenalty`, `operationalReadiness`, and all audit logs).
-  * **`LIBRARIAN`**: `requestDetails` + `LIBRARY` row + `liveCheck.library` only (`allBooksReturned`, `activeBooksCount`, `overdueBooksCount`, `books`) + request/Library `activityHistory` (`financialReview: null`, `FINANCE` details, `liveCheck.finance`, and `operationalReadiness` omitted).
-  * **`ACCOUNTANT`**: `requestDetails` + `FINANCE` row + `liveCheck.finance` (`allDuesCleared`, `pendingDueAmount`, `unpaidInvoicesCount`, `invoices`, `futureSchedules`) + `operationalReadiness` (`libraryStatus`, `penaltyApprovalStatus`, `approvedPenaltyTotal`, `operationalCleared` — without exposing Library book lists) + `financialReview` (including `liveFinanceSnapshot`, `canDecide: false`) + `activityHistory`.
+7. **`GET /student-deactive-requests/:id/library?showResolved=false`** — Fetch Library clearance workspace  
+   - **Success (`200`):** `"Library clearance details fetched successfully"`  
+   - **Returns:** `requestId`, `clearanceRef`, `overallStatus`, `actionType`, `toStatus`, `student`, `clearance`, `bookMetrics`, `books`, `penaltySummary`, `penalties`.
 
-### Parameters
+8. **`POST /student-deactive-requests/:id/library/books/return`** — Record book return  
+   - **Body:** `{ libraryBookIssueInventoryItemId? | inventoryId?, returnDate?, returnCondition: "GOOD"|"DAMAGED"|"LOST", remarks?, proposedPenaltyAmount?, penaltyReason? }` (`remarks` required for `DAMAGED` or `LOST`).  
+   - **Success (`200`):** `"Book return recorded successfully"`
 
-| Location | Name | Type | Required | Description |
-|---|---|---|---|---|
-| Path (`/:id`) or Query (`/single?id=`) | `id` | Integer | Yes | `student_deactive_requests.id` |
+9. **`POST /student-deactive-requests/:id/library/penalties`** — Add Library penalty  
+   - **Body:** `{ penaltyType: "Damaged book"|"Lost book"|"Overdue fine"|"Damage to library property"|"Other", libraryBookIssueInventoryItemId?, inventoryId?, amount, reason, supportingEvidence? }` (JSON or `multipart/form-data`; book identifier required for first 3 types).  
+   - **Success (`201`):** `"Library penalty added successfully"`
 
-### Success Response (`200 OK` — Admin Example)
+10. **`PATCH /student-deactive-requests/:id/library/penalties/:penaltyId`** — Update `PENDING` Library penalty  
+    - **Body:** `{ penaltyType?, libraryBookIssueInventoryItemId?, inventoryId?, amount?, reason?, supportingEvidence? }` (JSON or `multipart/form-data`).  
+    - **Success (`200`):** `"Library penalty updated successfully"`
 
-```json
-{
-  "success": true,
-  "message": "Student deactivation request review fetched successfully",
-  "data": {
-    "viewerRole": "ADMIN",
-    "visibleDepartments": ["LIBRARY", "FINANCE"],
-    "requestDetails": {
-      "id": 1,
-      "studentId": 42,
-      "actionType": "WITHDRAW",
-      "fromStatus": "active",
-      "toStatus": "Left Student",
-      "reason": "Personal reasons",
-      "overallStatus": "PENDING",
-      "readyForFinalApproval": false,
-      "hasPendingPenalty": true,
-      "studentStatusApplied": false,
-      "canFinalApprove": false
-    },
-    "departmentalClearance": {
-      "operationalReadiness": {
-        "libraryStatus": "APPROVED",
-        "penaltyApprovalStatus": "PENDING",
-        "approvedPenaltyTotal": 0,
-        "operationalCleared": false
-      },
-      "liveCheck": {
-        "checkedAt": "2026-12-10T10:15:00.000Z",
-        "library": {
-          "activeBooksCount": 0,
-          "overdueBooksCount": 0,
-          "allBooksReturned": true,
-          "books": []
-        },
-        "finance": {
-          "postedTotal": 100000,
-          "paidTotal": 100000,
-          "pendingDueAmount": 0,
-          "unpaidInvoicesCount": 0,
-          "refundableDepositTotal": 20000,
-          "refundableDepositPaid": 20000,
-          "futureUnpostedCount": 0,
-          "futureUnpostedTotal": 0,
-          "allDuesCleared": true,
-          "invoices": [],
-          "futureSchedules": []
-        }
-      },
-      "approvals": [
-        { "id": 1, "department": "LIBRARY", "status": "APPROVED", "dueAmount": 1500 },
-        { "id": 2, "department": "FINANCE", "status": "PENDING", "dueAmount": 40000, "refundableAmount": 12000 }
-      ]
-    },
-    "financialReview": {
-      "departmentPenalties": [
-        {
-          "department": "LIBRARY",
-          "approvalStatus": "PENDING",
-          "totalProposedPenalty": 1500,
-          "approvedPenaltyTotal": 0,
-          "canDecide": true,
-          "penalties": [
-            {
-              "category": "Damaged Book",
-              "reason": "Water damage on cover",
-              "amount": 1500,
-              "status": "PENDING"
-            }
-          ]
-        }
-      ],
-      "approvedRecoveriesTotal": 0,
-      "financeSnapshot": { "pendingDueAmount": 40000, "refundableDepositPaid": 12000 },
-      "liveFinanceSnapshot": { "pendingDueAmount": 0, "unpaidInvoicesCount": 0, "allDuesCleared": true },
-      "financeSettlement": { "id": 2, "status": "PENDING", "dueAmount": 40000, "refundableAmount": 12000 }
-    },
-    "activityHistory": [
-      {
-        "eventLogId": null,
-        "eventType": "STUDENT_DEACTIVE_REQUEST_CREATE",
-        "action": "CREATE",
-        "entity": "student_deactive_requests",
-        "entityId": "1",
-        "timestamp": "2026-12-10T09:00:00.000Z"
-      }
-    ]
-  }
-}
-```
+11. **`PATCH /student-deactive-requests/:id/library/penalties/:penaltyId/withdraw`** — Withdraw `PENDING` Library penalty  
+    - **Success (`200`):** `"Library penalty withdrawn successfully"`
+
+12. **`DELETE /student-deactive-requests/:id/library/penalties/:penaltyId`** — `DELETE` alias to withdraw `PENDING` Library penalty  
+    - **Success (`200`):** `"Library penalty withdrawn successfully"`
+
+13. **`POST /student-deactive-requests/:id/library/hold`** — Put Library clearance `ON_HOLD`  
+    - **Body:** `{ remarks }` (required)  
+    - **Success (`200`):** `"Library clearance placed on hold successfully"`
+
+14. **`POST /student-deactive-requests/:id/library/issue-noc`** — Issue Library NOC (`NOC-LIB-xxxxxx`)  
+    - **Body:** `{ remarks? }`  
+    - **Success (`200`):** `"Library NOC issued successfully"`
 
 ---
 
-## 5. Decide Department Penalty (Admin Only)
+### 3. Fees & Finance (5-Tab & Refund)
 
-* **API Name:** Decide Department Penalty
-* **HTTP Method:** `PATCH`
-* **Endpoint:** `/student-deactive-requests/:id/penalty-decision`
-* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STATUS_CHANGE_REQUESTS_PENALTY_DECISION`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
-* **Description:** Approves or rejects/waives a department's proposed penalty inside `settlement_data_json` when `overallStatus === "PENDING"`, `FINANCE.status !== "APPROVED"`, and target department's `penaltyApprovalStatus === "PENDING"`.
-  * **`APPROVED`**: Sets `penaltyApprovalStatus = "APPROVED"`, locks `approvedPenaltyTotal = totalProposedPenalty` and `dueAmount = approvedPenaltyTotal`.
-  * **`REJECTED`**: Waives the penalty (`penaltyApprovalStatus = "REJECTED"`, `approvedPenaltyTotal = 0`, `dueAmount = 0`).
-  * Returns the updated `ADMIN` 4-tab Review payload.
+15. **`GET /student-deactive-requests/:id/finance`** — Fetch Finance 5-Tab workspace  
+    - **Success (`200`):** `"Finance clearance workspace fetched successfully"`  
+    - **Returns:** `workflowState`, `financialOverview`, `invoicesAndReceipts`, `feeAdjustments` (`readOnly: true`), `departmentalRecoveries`, `finalSettlement`.
 
-### Path & Body Parameters
+16. **`PATCH /student-deactive-requests/:id/finance/progress`** — Save Finance workbench progress  
+    - **Body:** `{ workflowStage? (0-4), maxStage? (0-4), invoicesReconciled?, releaseDeposit?, futureBillingReviewed?, finalDemandCollected?, paymentReference? }`  
+    - **Success (`200`):** `"Finance clearance progress saved successfully"`
 
-| Field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `id` (Path) | Integer | Yes | — | `student_deactive_requests.id` |
-| `department` | Enum | No | `"LIBRARY"` | `LIBRARY` or `FINANCE` |
-| `decision` | Enum | Yes | — | `APPROVED` or `REJECTED` |
-| `remarks` | String | No | `null` | Admin remarks explaining approval or waiver |
+17. **`POST /student-deactive-requests/:id/finance/hold`** — Put Finance clearance `ON_HOLD`  
+    - **Body:** `{ remarks }` (required)  
+    - **Success (`200`):** `"Finance clearance placed on hold successfully"`
 
-### Request Body
+18. **`PATCH /student-deactive-requests/:id/finance/penalties/:penaltyId/decision`** — Approve/Modify or Reject `PENDING` penalty (Tab 4)  
+    - **Body:** `{ decision: "APPROVED"|"REJECTED", approvedAmount?, remarks? }` (`remarks` required if `REJECTED` or if `approvedAmount !== proposedAmount`; `approvedAmount > 0` required on `APPROVED`).  
+    - **Success (`200`):** `"Penalty APPROVED successfully"` / `"Penalty REJECTED successfully"`
 
-```json
-{
-  "department": "LIBRARY",
-  "decision": "APPROVED",
-  "remarks": "Approved damaged-book recovery for Finance deduction"
-}
-```
+18a. **`POST /student-deactive-requests/:id/finance/generate-demand`** — Generate 1 Consolidated Demand Invoice (`is_demand = true`)  
+    - **Body (all optional):** `{ feeTypeCatalogId?, createDate? ("YYYY-MM-DD"), dueDate? ("YYYY-MM-DD"), invoicesReconciled?, futureBillingReviewed?, releaseDeposit? }`  
+    - **Guards:** Library NOC approved, no `PENDING` penalties remain, recoverable `netAmount > 0`, and no demand invoice already generated for this request (`409` if already exists). Auto-resolves/creates `"Settlement Demand"` fee catalog when `feeTypeCatalogId` is omitted.  
+    - **Success (`201`):** `"Settlement demand invoice generated successfully"` (returns Finance workspace + `demandInvoice`)
 
-### Success Response (`200 OK`)
+18b. **`POST /student-deactive-requests/:id/finance/demand-payment`** — 1-Click Demand Payment + Issue Financial NOC + Settle Old Open Invoices  
+    - **Body (all optional):** `{ amount?, paymentMethod? ("credit_card"|"bank_transfer"|"cash"|"cheque", default "cash"), paymentDate? ("YYYY-MM-DD"), paymentReference?, referenceNumber?, transactionId?, receivedBy?, remark?, remarks?, issueNoc? (boolean, default true) }`  
+    - **Behavior:** Atomically creates `student_fee_payment` + `payment_item` (`STUDENT_FEE_INVOICE`), marks demand invoice `paymentStatus = "paid"`, updates `settlement.finalDemandCollected = true`, and when `issueNoc !== false` issues `NOC-FIN-xxxxxx` (`executionStatus = "PAYMENT_RECEIVED"`) and sets pre-existing open invoices (`isDemand = false`, `paymentStatus IN ("unpaid", "partial")`) to `"settled"`.  
+    - **Success (`200`):** `"Demand payment recorded and Financial NOC issued successfully"` (or `"Demand payment recorded successfully"` when `issueNoc: false`; returns Finance workspace, `demandInvoice`, and `paymentTransaction`)
 
-Returns `{ success: true, message: "Department penalty APPROVED successfully", data: <Admin 4-Tab Review Payload> }`.
+19. **`POST /student-deactive-requests/:id/finance/issue-noc`** — Issue Financial NOC (`NOC-FIN-xxxxxx`)  
+    - **Body:** `{ invoicesReconciled?, releaseDeposit?, futureBillingReviewed?, finalDemandCollected?, paymentReference?, referenceNo?, remarks? }`  
+    - **Guards:** For `RECOVERABLE` outcomes (`netPayable > 0`), requires `finalDemandInvoiceId` to be generated and fully `paid`. On success, marks all pre-existing open invoices (`isDemand = false`, `paymentStatus IN ("unpaid", "partial")`) as `paymentStatus = "settled"`.  
+    - **Success (`200`):** `"Financial NOC issued successfully"`
 
----
+20. **`POST /student-deactive-requests/:id/finance/refund-payment`** — Accountant Record Refund Payment  
+    - **Body:** `{ paymentReference, paymentDate }` (`paymentDate` in `YYYY-MM-DD`, not in future).  
+    - **Success (`200`):** `"Refund payment recorded successfully"` (includes `refundVoucher: { voucherNo: "RV-000001", ... }`)
 
-## 6. Finalize Deactivation Request (Admin Final Decision — Option B)
+### 4. Updated Invoice & Payment Endpoints (Demand / Settled Support)
 
-* **API Name:** Finalize Deactivation Request
-* **HTTP Method:** `PATCH`
-* **Endpoint:** `/student-deactive-requests/:id/final-decision`
-* **Authentication:** Cookie `accessToken` Required (`ADMIN` / `CLIENT_ADMIN` only with `STATUS_CHANGE_REQUESTS_FINAL_DECISION`, `STUDENT_LIST_EDIT`, or `ADD_STUDENT`; returns `403` for `LIBRARIAN` / `ACCOUNTANT`)
-* **Description:** Executes the final Admin decision on `student_deactive_requests`.
-  * **`APPROVED`**: Validates that `overallStatus === "PENDING"`, `LIBRARY.status === "APPROVED"`, no `LIBRARY` penalty decision is `PENDING`, `FINANCE.status === "APPROVED"`, and the student is currently `active`. Updates `overallStatus = "APPROVED"`, sets `completedAt` & `appliedAt`, stores `additionalDetails.finalDecision`, and updates `students.student_status = toStatus`, `cancel_date = effectiveDate`, `cancel_reason = reason`, and `general_remark = remarks`.
-  * **`REJECTED`**: Requires `remarks`. Sets `overallStatus = "REJECTED"`, sets `completedAt`, stores `additionalDetails.finalDecision`, and keeps `students.student_status = "active"`.
-
-### Path & Body Parameters
-
-| Field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `id` (Path) | Integer | Yes | — | `student_deactive_requests.id` |
-| `decision` | Enum | Yes | — | `APPROVED` or `REJECTED` |
-| `remarks` | String | Conditional | `null` | **Required when `decision` is `REJECTED`** |
-
-### Request Body
-
-```json
-{
-  "decision": "APPROVED",
-  "remarks": "All departmental clearances verified; withdraw student"
-}
-```
-
-### Success Response (`200 OK`)
-
-```json
-{
-  "success": true,
-  "message": "Student deactivation request APPROVED successfully",
-  "data": {
-    "id": 1,
-    "studentId": 42,
-    "toStatus": "Left Student",
-    "overallStatus": "APPROVED",
-    "completedAt": "2026-12-10T09:50:00.000Z",
-    "appliedAt": "2026-12-10T09:50:00.000Z",
-    "readyForFinalApproval": false,
-    "hasPendingPenalty": false,
-    "studentStatusApplied": true,
-    "additionalDetails": {
-      "finalDecision": {
-        "decision": "APPROVED",
-        "decidedBy": 10,
-        "decidedAt": "2026-12-10T09:50:00.000Z",
-        "remarks": "All departmental clearances verified; withdraw student"
-      }
-    }
-  }
-}
-```
-
----
-
-### Error Codes
-
-| Status | Reason |
-|---|---|
-| `400` | Validation error / student already inactive / invalid `toStatus` / missing `remarks` on `REJECTED` / FINANCE cannot approve before LIBRARY & pending penalty clearance / no pending penalty found / request already finalized |
-| `401` | Unauthorized (missing or invalid `accessToken`) |
-| `403` | Forbidden (insufficient permissions, cross-department access attempt, or non-ADMIN calling penalty-decision / final-decision) |
-| `404` | Student, deactivation request, or department approval record not found |
-| `409` | Open deactivation request already exists for the student |
-| `500` | Internal Server Error |
+- **`GET /studentFeeInvoice/all`** — Supports optional query filters `?isDemand=true|false` and `?status=settled` (`unpaid|partial|paid|settled`). Each invoice item returns `isDemand` and `studentDeactiveRequestId`; `summary` includes `settledInvoicesCount`.
+- **`GET /studentFeeInvoice?studentId=...`** — Supports optional `?isDemand=true|false` filter and includes `isDemand` and `studentDeactiveRequestId` on each item.
+- **`GET /studentFeePayment/payment/details`** — Excludes `"settled"` invoices and includes `isDemand` and `studentDeactiveRequestId` on returned invoices.
+- **`POST /studentFeePayment/payment/details`** — Rejects payments targeting `"settled"` invoices (`400`) and automatically syncs `student_deactive_finance_settlements` (`finalDemandCollected = true`, `paymentReference`) when an `is_demand = true` invoice becomes `"paid"`.

@@ -75,7 +75,7 @@ export function checkAccessAny(permissionKeys) {
 
       for (const key of permissionKeys) {
         const { filter, scope } = await getAccessFilter(req.user, key, activeRoleId);
-        if (filter && filter.id !== -1) {
+        if (!filter || filter.id !== -1) {
           hasAccess = true;
           validFilter = filter;
           validScope = scope;

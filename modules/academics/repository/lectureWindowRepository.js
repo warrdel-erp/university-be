@@ -78,19 +78,59 @@ export async function getLectureWindows(filters = {}) {
   });
 }
 
-export async function getLectureWindowById(lectureWindowId, academicYearId, userId) {
-  const where = {
-    lectureWindowId: Number(lectureWindowId),
-    academicYearId: Number(academicYearId),
-  };
-  if (userId != null) {
-    where.userId = Number(userId);
+function parsePositiveInt(value) {
+  if (value == null || value === "") {
+    return null;
   }
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function extractTransaction(options = {}) {
+  return options?.transaction ?? (options && options.commit ? options : undefined);
+}
+
+export async function getLectureWindowById(lectureWindowId, academicYearId, userId, options = {}) {
+  let resolvedUserId = userId;
+  let resolvedOptions = options;
+  if (userId != null && typeof userId === "object") {
+    resolvedOptions = userId;
+    resolvedUserId = null;
+  }
+
+  const parsedWindowId = parsePositiveInt(lectureWindowId);
+  if (parsedWindowId == null) {
+    return null;
+  }
+
+  const where = {
+    lectureWindowId: parsedWindowId,
+  };
+
+  if (academicYearId != null && academicYearId !== "") {
+    const parsedAcademicYearId = parsePositiveInt(academicYearId);
+    if (parsedAcademicYearId == null) {
+      return null;
+    }
+    where.academicYearId = parsedAcademicYearId;
+  }
+
+  if (resolvedUserId != null && resolvedUserId !== "") {
+    const parsedUserId = parsePositiveInt(resolvedUserId);
+    if (parsedUserId == null) {
+      return null;
+    }
+    where.userId = parsedUserId;
+  }
+
+  const transaction = extractTransaction(resolvedOptions);
+
   return scoped(model.lectureWindowModel).findOne({
     attributes: { exclude: excludeMeta },
     where,
     include: buildLectureWindowIncludes(),
     order: [[{ model: model.lessonModel, as: "lessons" }, "lessonId", "ASC"]],
+    transaction,
   });
 }
 
@@ -119,7 +159,7 @@ export async function updateLectureWindow(lectureWindowId, data, academicYearId,
     individualHooks: true,
   });
 
-  return getLectureWindowById(lectureWindowId, academicYearId, userId);
+  return getLectureWindowById(lectureWindowId, academicYearId, userId, { transaction });
 }
 
 export async function deleteLectureWindow(lectureWindowId, academicYearId, userId, options = {}) {

@@ -2,6 +2,10 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import * as repo from "../repository/libraryIssueBookTransactionRepository.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import {
+  formatInactiveStudentBlockMessage,
+  isStudentStatusActive,
+} from "../../../constant.js";
 
 function httpError(message, statusCode = 400) {
   const err = new Error(message);
@@ -41,12 +45,23 @@ function assertUniqueInventoryIdsInPayload(inventoryItems) {
   }
 }
 
+async function resolveEligibleStudentId(memberId, transaction) {
+  const profile = await repo.resolveStudentIssueMemberProfile(memberId, transaction);
+  if (!profile) {
+    throw httpError("Student not found", 404);
+  }
+  if (!isStudentStatusActive(profile.studentStatus)) {
+    throw httpError(
+      formatInactiveStudentBlockMessage(profile.studentStatus, "issue book"),
+      400,
+    );
+  }
+  return profile.studentId;
+}
+
 async function normalizeIssueMember(memberId, memberType, transaction) {
   if (memberType === "STUDENT") {
-    const studentId = await repo.resolveStudentIssueMemberId(memberId, transaction);
-    if (!studentId) {
-      throw httpError("Student not found", 404);
-    }
+    const studentId = await resolveEligibleStudentId(memberId, transaction);
     return { memberId: studentId, memberType };
   }
 
@@ -229,6 +244,9 @@ export async function updateLibraryIssueBookTransaction(body) {
     }
 
     if (inventoryItems !== undefined) {
+      if (inventoryItems.length > 0 && memberType === "STUDENT") {
+        await resolveEligibleStudentId(memberId, transaction);
+      }
       const returnDate = toDateOnlyString(new Date());
       assertReturnDateOnOrAfterIssueDate(issueDate, returnDate);
       await repo.returnAllActiveIssueItemsForTransaction(
@@ -289,4 +307,61 @@ export async function getLibraryMembersList(query) {
 
 export async function getLibraryReturnBookTransactions(query) {
   return repo.getLibraryReturnBookTransactions(query);
+}
+
+/**
+ * Centralized book return entry point reused by Library Clearance workflows.
+ * Updates issue item, creates return transaction, and marks inventory copy available/damaged/lost.
+ */
+export async function returnStudentIssuedBook(
+  {
+    studentId,
+    libraryBookIssueInventoryItemId,
+    inventoryId,
+    returnDate,
+    returnCondition = "GOOD",
+    returnRemarks = null,
+  },
+  transaction,
+) {
+  const activeItem = await repo.findActiveStudentIssueItem(
+    studentId,
+    { libraryBookIssueInventoryItemId, inventoryId },
+    transaction,
+  );
+
+  if (!activeItem) {
+    throw httpError("Active issued book record not found for student", 404);
+  }
+
+  const issueTx = activeItem.issueBookTransaction;
+  const resolvedReturnDate = returnDate || toDateOnlyString(new Date());
+  assertReturnDateOnOrAfterIssueDate(issueTx.issueDate, resolvedReturnDate);
+
+  const result = await repo.returnIssueItemsForTransaction(
+    issueTx.libraryIssueBookTransactionId,
+    [
+      {
+        libraryBookIssueInventoryItemId: activeItem.libraryBookIssueInventoryItemId,
+        inventoryId: activeItem.inventoryId,
+        returnDate: resolvedReturnDate,
+        returnCondition,
+        returnRemarks,
+      },
+    ],
+    transaction,
+  );
+
+  if (result.matchedCount !== 1) {
+    throw httpError("Failed to return the issued book item", 400);
+  }
+
+  return {
+    libraryBookIssueInventoryItemId: activeItem.libraryBookIssueInventoryItemId,
+    libraryIssueBookTransactionId: issueTx.libraryIssueBookTransactionId,
+    inventoryId: activeItem.inventoryId,
+    returnDate: resolvedReturnDate,
+    returnCondition,
+    returnRemarks,
+  };
 }
