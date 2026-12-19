@@ -15,6 +15,12 @@ function httpError(message, statusCode = 400) {
 
 function toDateOnlyString(value) {
   if (!value) return value;
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, "0");
+    const d = String(value.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
   return String(value).slice(0, 10);
 }
 

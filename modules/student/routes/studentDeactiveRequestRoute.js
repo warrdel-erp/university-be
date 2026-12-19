@@ -295,6 +295,7 @@ const addLibraryPenaltyBodySchema = z.object({
     emptyToUndefined,
     positiveIntSchema.optional().nullable()
   ),
+  returnDate: optionalDateStringSchema,
   amount: z.coerce.number().positive("amount must be greater than 0"),
   reason: z.string().trim().min(1, "reason is required"),
   supportingEvidence: optionalSupportingDocumentsSchema,
@@ -310,6 +311,7 @@ const updateLibraryPenaltyBodySchema = z.object({
     emptyToUndefined,
     positiveIntSchema.optional().nullable()
   ),
+  returnDate: optionalDateStringSchema,
   amount: z.preprocess(
     emptyToUndefined,
     z.coerce.number().positive("amount must be greater than 0").optional()
