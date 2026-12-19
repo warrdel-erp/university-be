@@ -2766,4 +2766,350 @@ describe("Student Deactive Request APIs (Library, Finance 5-Tab & Refund Executi
         .pendingCount
     ).toBe(0);
   });
+
+  test("Add Library Penalty syncs book return & inventory status by penaltyType (Damaged/Lost close book; Overdue keeps issued)", async () => {
+    LIVE_ISSUED_BOOKS = [
+      ...createInitialIssuedBooks(),
+      {
+        inventoryId: 502,
+        libraryBookId: 78,
+        accessionNumber: "LIB-502",
+        issueDate: "2026-11-10",
+        dueDate: "2026-12-01",
+        status: "issued",
+        condition: "good",
+        studentId: 42,
+        universityId: 4,
+        instituteId: 10,
+        bookDetails: {
+          libraryBookId: 78,
+          title: "Building Construction",
+          isbn: "978-0002",
+          library: { libraryCreationId: 1, instituteId: 10 },
+        },
+        issuedTransactionItems: [
+          {
+            libraryBookIssueInventoryItemId: 302,
+            libraryIssueBookTransactionId: 202,
+            inventoryId: 502,
+          },
+        ],
+      },
+      {
+        inventoryId: 503,
+        libraryBookId: 79,
+        accessionNumber: "LIB-503",
+        issueDate: "2026-11-12",
+        dueDate: "2026-12-02",
+        status: "issued",
+        condition: "good",
+        studentId: 42,
+        universityId: 4,
+        instituteId: 10,
+        bookDetails: {
+          libraryBookId: 79,
+          title: "Structural Steel",
+          isbn: "978-0003",
+          library: { libraryCreationId: 1, instituteId: 10 },
+        },
+        issuedTransactionItems: [
+          {
+            libraryBookIssueInventoryItemId: 303,
+            libraryIssueBookTransactionId: 203,
+            inventoryId: 503,
+          },
+        ],
+      },
+      {
+        inventoryId: 504,
+        libraryBookId: 80,
+        accessionNumber: "LIB-504",
+        issueDate: "2026-11-14",
+        dueDate: "2026-12-03",
+        status: "issued",
+        condition: "good",
+        studentId: 42,
+        universityId: 4,
+        instituteId: 10,
+        bookDetails: {
+          libraryBookId: 80,
+          title: "Fluid Mechanics",
+          isbn: "978-0004",
+          library: { libraryCreationId: 1, instituteId: 10 },
+        },
+        issuedTransactionItems: [
+          {
+            libraryBookIssueInventoryItemId: 304,
+            libraryIssueBookTransactionId: 204,
+            inventoryId: 504,
+          },
+        ],
+      },
+    ];
+    LIVE_ISSUE_TRANSACTIONS = [
+      ...createInitialIssueTransactions(),
+      {
+        libraryIssueBookTransactionId: 202,
+        memberId: 42,
+        memberType: "STUDENT",
+        universityId: 4,
+        instituteId: 10,
+        issueDate: "2026-11-10",
+        dueDate: "2026-12-01",
+      },
+      {
+        libraryIssueBookTransactionId: 203,
+        memberId: 42,
+        memberType: "STUDENT",
+        universityId: 4,
+        instituteId: 10,
+        issueDate: "2026-11-12",
+        dueDate: "2026-12-02",
+      },
+      {
+        libraryIssueBookTransactionId: 204,
+        memberId: 42,
+        memberType: "STUDENT",
+        universityId: 4,
+        instituteId: 10,
+        issueDate: "2026-11-14",
+        dueDate: "2026-12-03",
+      },
+    ];
+    LIVE_ISSUE_ITEMS = [
+      ...createInitialIssueItems(),
+      {
+        libraryBookIssueInventoryItemId: 302,
+        libraryIssueBookTransactionId: 202,
+        inventoryId: 502,
+        libraryReturnBookTransactionId: null,
+        returnCondition: null,
+        returnRemarks: null,
+      },
+      {
+        libraryBookIssueInventoryItemId: 303,
+        libraryIssueBookTransactionId: 203,
+        inventoryId: 503,
+        libraryReturnBookTransactionId: null,
+        returnCondition: null,
+        returnRemarks: null,
+      },
+      {
+        libraryBookIssueInventoryItemId: 304,
+        libraryIssueBookTransactionId: 204,
+        inventoryId: 504,
+        libraryReturnBookTransactionId: null,
+        returnCondition: null,
+        returnRemarks: null,
+      },
+    ];
+
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Leaving university",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    // 1. Overdue fine on book 301 keeps it issued / Pending (does NOT auto-return)
+    const overdueRes = await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Overdue fine",
+        libraryBookIssueInventoryItemId: 301,
+        amount: 150,
+        reason: "Returned late",
+      })
+      .expect(201);
+    expect(overdueRes.body.data.bookMetrics.pendingBooks).toBe(4);
+    expect(LIVE_ISSUED_BOOKS[0].status).toBe("issued");
+    expect(LIVE_ISSUED_BOOKS[0].studentId).toBe(42);
+    expect(LIVE_ISSUE_ITEMS[0].libraryReturnBookTransactionId).toBeNull();
+
+    // Also test editing an Overdue fine on book 302 into Lost book closes book 302 as LOST
+    const overdueForEditRes = await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Overdue fine",
+        libraryBookIssueInventoryItemId: 302,
+        amount: 200,
+        reason: "Very overdue",
+      })
+      .expect(201);
+    const overdueEditPenId = overdueForEditRes.body.data.penalties[1].id;
+    const editedToLostRes = await request(app)
+      .patch(`/student-deactive-requests/1/library/penalties/${overdueEditPenId}`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Lost book",
+        returnDate: "2026-12-16",
+        amount: 1200,
+        reason: "Lost in hostel",
+      })
+      .expect(200);
+    expect(editedToLostRes.body.data.bookMetrics.pendingBooks).toBe(3);
+    expect(LIVE_ISSUED_BOOKS[1].status).toBe("lost");
+    expect(LIVE_ISSUED_BOOKS[1].condition).toBe("lost");
+    expect(LIVE_ISSUED_BOOKS[1].studentId).toBeNull();
+    expect(LIVE_ISSUE_ITEMS[1].returnCondition).toBe("LOST");
+    expect(editedToLostRes.body.data.books.find((b) => b.inventoryId === 502)).toMatchObject({
+      status: "Lost",
+      returnCondition: "LOST",
+      inventoryStatus: "lost",
+      returnDate: "2026-12-16",
+    });
+
+    // 2. Damaged book penalty on book 301 returns/closes it as DAMAGED & updates inventory to 'damaged'
+    const damagedRes = await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Damaged book",
+        libraryBookIssueInventoryItemId: 301,
+        amount: 500,
+        reason: "Water damaged pages",
+      })
+      .expect(201);
+    expect(damagedRes.body.data.bookMetrics.pendingBooks).toBe(2);
+    expect(damagedRes.body.data.bookMetrics.returnedBooks).toBe(2);
+    expect(LIVE_ISSUED_BOOKS[0].status).toBe("damaged");
+    expect(LIVE_ISSUED_BOOKS[0].condition).toBe("damaged");
+    expect(LIVE_ISSUED_BOOKS[0].studentId).toBeNull();
+    expect(LIVE_ISSUE_ITEMS[0].libraryReturnBookTransactionId).toBeTruthy();
+    expect(LIVE_ISSUE_ITEMS[0].returnCondition).toBe("DAMAGED");
+    expect(damagedRes.body.data.books.find((b) => b.inventoryId === 501)).toMatchObject({
+      status: "Damaged",
+      returnCondition: "DAMAGED",
+      inventoryStatus: "damaged",
+    });
+
+    // Cannot edit a Damaged book penalty to Lost book or Overdue fine after closure (409)
+    const damagedPenId = damagedRes.body.data.penalties[2].id;
+    await request(app)
+      .patch(`/student-deactive-requests/1/library/penalties/${damagedPenId}`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ penaltyType: "Lost book" })
+      .expect(409);
+
+    // Editing amount/reason on Damaged book penalty still succeeds (200)
+    await request(app)
+      .patch(`/student-deactive-requests/1/library/penalties/${damagedPenId}`)
+      .set("x-test-role", "LIBRARIAN")
+      .send({ amount: 650, reason: "Water + binding damage" })
+      .expect(200);
+
+    // 3. Cannot add Damaged book on book 302 already closed as LOST via edited penalty (409)
+    await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Damaged book",
+        inventoryId: 502,
+        amount: 200,
+        reason: "Conflicting type",
+      })
+      .expect(409);
+
+    // 4. Book 303 returned as GOOD cannot later be penalized as Damaged book (409)
+    await request(app)
+      .post("/student-deactive-requests/1/library/books/return")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        libraryBookIssueInventoryItemId: 303,
+        returnDate: "2026-12-16",
+        returnCondition: "GOOD",
+      })
+      .expect(200);
+    await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Damaged book",
+        libraryBookIssueInventoryItemId: 303,
+        amount: 300,
+        reason: "Already returned good",
+      })
+      .expect(409);
+
+    // 5. Book 304 returned as DAMAGED without penalty allows adding Damaged book penalty afterwards (201)
+    await request(app)
+      .post("/student-deactive-requests/1/library/books/return")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        libraryBookIssueInventoryItemId: 304,
+        returnDate: "2026-12-16",
+        returnCondition: "DAMAGED",
+        remarks: "Torn cover",
+      })
+      .expect(200);
+    const penAfterDamagedReturn = await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Damaged book",
+        libraryBookIssueInventoryItemId: 304,
+        amount: 400,
+        reason: "Cover replacement cost",
+      })
+      .expect(201);
+    expect(penAfterDamagedReturn.body.data.bookMetrics.pendingBooks).toBe(0);
+    expect(penAfterDamagedReturn.body.data.clearance.canIssueNoc).toBe(true);
+
+    // Library NOC can now be issued immediately because all 4 books were resolved/returned
+    const nocRes = await request(app)
+      .post("/student-deactive-requests/1/library/issue-noc")
+      .set("x-test-role", "LIBRARIAN")
+      .send({ remarks: "All books returned or closed via penalty" })
+      .expect(200);
+    expect(nocRes.body.data.myApproval.status).toBe("APPROVED");
+    expect(nocRes.body.data.myApproval.nocNumber).toBe("NOC-LIB-000001");
+  });
+
+  test("POST /:id/library/penalties with Lost book directly closes issued book as lost even when returnDate is omitted", async () => {
+    await request(app)
+      .post("/student-deactive-requests")
+      .set("x-test-role", "ADMIN")
+      .send({
+        studentId: 42,
+        actionType: "WITHDRAW",
+        toStatus: "deactive",
+        reason: "Leaving university",
+        effectiveDate: "2026-12-15",
+      })
+      .expect(201);
+
+    const res = await request(app)
+      .post("/student-deactive-requests/1/library/penalties")
+      .set("x-test-role", "LIBRARIAN")
+      .send({
+        penaltyType: "Lost book",
+        inventoryId: 501,
+        amount: 950,
+        reason: "Book misplaced permanently",
+      })
+      .expect(201);
+
+    expect(res.body.data.bookMetrics.pendingBooks).toBe(0);
+    expect(res.body.data.bookMetrics.returnedBooks).toBe(1);
+    expect(res.body.data.clearance.canIssueNoc).toBe(true);
+    expect(LIVE_ISSUED_BOOKS[0].status).toBe("lost");
+    expect(LIVE_ISSUED_BOOKS[0].condition).toBe("lost");
+    expect(LIVE_ISSUED_BOOKS[0].studentId).toBeNull();
+    expect(LIVE_ISSUE_ITEMS[0].libraryReturnBookTransactionId).toBeTruthy();
+    expect(LIVE_ISSUE_ITEMS[0].returnCondition).toBe("LOST");
+    expect(res.body.data.books[0]).toMatchObject({
+      inventoryId: 501,
+      status: "Lost",
+      returnCondition: "LOST",
+      inventoryStatus: "lost",
+    });
+    expect(res.body.data.books[0].returnDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
 });
