@@ -22,6 +22,15 @@ import {
   toPlain,
 } from "./studentDeactiveShared.js";
 
+const PENALTY_TYPE_TO_RETURN_CONDITION = {
+  "Damaged book": "DAMAGED",
+  "Lost book": "LOST",
+};
+
+function resolvePenaltyReturnCondition(penaltyType) {
+  return PENALTY_TYPE_TO_RETURN_CONDITION[penaltyType] || null;
+}
+
 function mapReturnConditionToUiStatus(issueItemRow) {
   if (!issueItemRow?.libraryReturnBookTransactionId) {
     return "Pending";
@@ -71,6 +80,7 @@ async function buildUnifiedLibraryBookList(requestRow, penaltyRows = [], options
         returnDate: formatDateOnly(returnTx.returnDate),
         returnCondition: plain.returnCondition ?? null,
         returnRemarks: plain.returnRemarks ?? null,
+        inventoryStatus: inv.status ?? null,
         status,
         isOverdue,
       };
@@ -85,6 +95,7 @@ async function buildUnifiedLibraryBookList(requestRow, penaltyRows = [], options
     returnDate: null,
     returnCondition: null,
     returnRemarks: null,
+    inventoryStatus: "issued",
     status: "Pending",
   }));
 }
@@ -233,7 +244,7 @@ export async function returnBookInLibraryClearance({ requestId, body, authUser }
           studentId: requestRow.studentId,
           libraryBookIssueInventoryItemId: body.libraryBookIssueInventoryItemId,
           inventoryId: body.inventoryId,
-          returnDate: body.returnDate,
+          returnDate: body.returnDate || todayDateString(),
           returnCondition,
           returnRemarks: body.remarks ?? null,
         },
@@ -315,7 +326,7 @@ async function resolvePenaltyBookLink(requestRow, body, transaction) {
     body.libraryBookIssueInventoryItemId == null &&
     body.inventoryId == null
   ) {
-    return { libraryBookIssueInventoryItemId: null, inventoryId: null };
+    return { libraryBookIssueInventoryItemId: null, inventoryId: null, matchedBook: null };
   }
 
   if (requiresBook && body.libraryBookIssueInventoryItemId == null && body.inventoryId == null) {
@@ -345,7 +356,58 @@ async function resolvePenaltyBookLink(requestRow, body, transaction) {
   return {
     libraryBookIssueInventoryItemId: match.libraryBookIssueInventoryItemId,
     inventoryId: match.inventoryId,
+    matchedBook: match,
   };
+}
+
+/**
+ * Closes/returns an active issued book with DAMAGED or LOST condition when adding or updating
+ * a Damaged/Lost book penalty, keeping inventory and issue-item states in sync.
+ */
+async function syncBookReturnForPenalty({
+  requestRow,
+  bookLink,
+  penaltyType,
+  returnDate,
+  reason,
+  transaction,
+}) {
+  const targetCondition = resolvePenaltyReturnCondition(penaltyType);
+  if (!targetCondition) {
+    return false;
+  }
+
+  const matchedBook = bookLink?.matchedBook;
+  if (!matchedBook) {
+    throw httpError(
+      `Associated issued/returned book record is required for penalty type '${penaltyType}'`,
+      400
+    );
+  }
+
+  if (matchedBook.status !== "Pending") {
+    const existingCondition = matchedBook.returnCondition || "GOOD";
+    if (existingCondition === targetCondition) {
+      return false;
+    }
+    throw httpError(
+      `Book is already resolved as '${existingCondition}' and cannot be marked as '${targetCondition}'`,
+      409
+    );
+  }
+
+  await libraryServices.returnStudentIssuedBook(
+    {
+      studentId: requestRow.studentId,
+      libraryBookIssueInventoryItemId: bookLink.libraryBookIssueInventoryItemId,
+      inventoryId: bookLink.inventoryId,
+      returnDate: returnDate || todayDateString(),
+      returnCondition: targetCondition,
+      returnRemarks: String(reason || "").trim() || null,
+    },
+    transaction
+  );
+  return true;
 }
 
 /**
@@ -412,6 +474,15 @@ export async function addLibraryPenalty({ requestId, body, files, authUser }) {
         }
       }
 
+      const didReturnBook = await syncBookReturnForPenalty({
+        requestRow,
+        bookLink,
+        penaltyType: body.penaltyType,
+        returnDate: body.returnDate,
+        reason: body.reason,
+        transaction,
+      });
+
       const count = await repo.countPenaltiesForRequest(requestRow.id, { transaction });
       await repo.createStudentPenalty(
         {
@@ -450,7 +521,10 @@ export async function addLibraryPenalty({ requestId, body, files, authUser }) {
       const updatedLib = (plainUpdated.approvals || []).find(
         (a) => a.department === "LIBRARY"
       );
-      return buildLibraryClearancePayload(plainUpdated, updatedLib, { transaction });
+      return buildLibraryClearancePayload(plainUpdated, updatedLib, {
+        showResolved: didReturnBook,
+        transaction,
+      });
     }
   );
 }
@@ -546,6 +620,34 @@ export async function updateLibraryPenalty({
         }
       }
 
+      const prevTargetCondition = resolvePenaltyReturnCondition(penaltyRow.penaltyType);
+      const nextTargetCondition = resolvePenaltyReturnCondition(nextPenaltyType);
+      const bookChanged =
+        Number(bookLink.libraryBookIssueInventoryItemId || 0) !==
+        Number(penaltyRow.libraryBookIssueInventoryItemId || 0);
+
+      if (
+        prevTargetCondition &&
+        (nextTargetCondition !== prevTargetCondition || bookChanged)
+      ) {
+        throw httpError(
+          `Cannot change penaltyType or book on '${penaltyRow.penaltyType}' after the book was closed as '${prevTargetCondition}'`,
+          409
+        );
+      }
+
+      const nextReason =
+        body.reason !== undefined ? String(body.reason).trim() : penaltyRow.reason;
+
+      const didReturnBook = await syncBookReturnForPenalty({
+        requestRow,
+        bookLink,
+        penaltyType: nextPenaltyType,
+        returnDate: body.returnDate,
+        reason: nextReason,
+        transaction,
+      });
+
       const nextEvidence =
         files || body.supportingEvidence !== undefined
           ? await resolveSupportingDocuments(
@@ -564,8 +666,7 @@ export async function updateLibraryPenalty({
             body.amount !== undefined
               ? toMoneyNumber(body.amount)
               : penaltyRow.proposedAmount,
-          reason:
-            body.reason !== undefined ? String(body.reason).trim() : penaltyRow.reason,
+          reason: nextReason,
           supportingEvidence: nextEvidence,
           updatedBy: Number(actingUserId),
         },
@@ -584,7 +685,10 @@ export async function updateLibraryPenalty({
       const updatedLib = (plainUpdated.approvals || []).find(
         (a) => a.department === "LIBRARY"
       );
-      return buildLibraryClearancePayload(plainUpdated, updatedLib, { transaction });
+      return buildLibraryClearancePayload(plainUpdated, updatedLib, {
+        showResolved: didReturnBook,
+        transaction,
+      });
     }
   );
 }
