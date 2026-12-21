@@ -164,6 +164,190 @@ function resolveStudentAcademicYearId(student, batchYear, currentTerm, course, a
   );
 }
 
+function resolveAcademicYearTerms(batchYear, activeAy, course) {
+  const activeCalendarYear = activeAy?.startingDate
+    ? Number(String(activeAy.startingDate).slice(0, 4))
+    : null;
+  const y = Number(batchYear);
+  const duration = Number(course?.courseDuration) || 0;
+  if (!activeCalendarYear || !y) return null;
+  const yearNumber = activeCalendarYear - y + 1;
+  if (yearNumber < 1 || (duration > 0 && yearNumber > duration)) return null;
+  const terms = termsForYear(yearNumber, course);
+  return terms.length ? terms : null;
+}
+
+function getExplicitEntryAcademicYearId(entry) {
+  return (
+    entry?.classSection?.academicYearId ??
+    entry?.classSection?.classSession?.academicYearId ??
+    entry?.academicYearId ??
+    null
+  );
+}
+
+function resolveEntryAcademicYearId(entry, batchYear, term, course, academicYears = []) {
+  return (
+    getExplicitEntryAcademicYearId(entry) ??
+    resolveAcademicYearForTerm(batchYear, term, course, academicYears)?.academicYearId ??
+    null
+  );
+}
+
+function resolveStudentEntryForAcademicYear({
+  student,
+  studentHistories = [],
+  decisionByStudentTerm = null,
+  activeAy,
+  course,
+  batchYear,
+  academicYears = [],
+  batchSessionAcademicYearId = null,
+}) {
+  const targetAyId = activeAy?.academicYearId != null ? Number(activeAy.academicYearId) : null;
+  const currentSectionTerm = student.studentClassSectionTerm || null;
+
+  if (!targetAyId) {
+    return {
+      inAcademicYear: true,
+      movedAfterAy: false,
+      currentTerm: resolveStudentCurrentTerm(student, studentHistories),
+      sectionTerm: currentSectionTerm,
+    };
+  }
+
+  const ayTerms = resolveAcademicYearTerms(batchYear, activeAy, course);
+  const ayTermSet = ayTerms ? new Set(ayTerms) : null;
+  const ayMinTerm = ayTerms ? Math.min(...ayTerms) : null;
+  const ayMaxTerm = ayTerms ? Math.max(...ayTerms) : null;
+
+  const currentRawTerm = Number(currentSectionTerm?.term) || null;
+  const explicitCurrentAyId = getExplicitEntryAcademicYearId(currentSectionTerm);
+  const currentAyId = currentSectionTerm
+    ? resolveEntryAcademicYearId(currentSectionTerm, batchYear, currentRawTerm, course, academicYears)
+    : null;
+
+  // A live enrollment belongs directly to targetAyId if:
+  // - its term is NOT past targetAyId's year terms (even if classSection.academicYearId still carries the batch AY)
+  // - if its term is below targetAyId's year terms (e.g. repeat Sem 1 in AY 2), explicit AY must equal targetAyId
+  // - if its term is inside targetAyId's year terms, explicit AY (if set) must equal targetAyId
+  const isCurrentInTargetAy = (() => {
+    if (!currentSectionTerm) return false;
+    if (ayMaxTerm != null && currentRawTerm != null && currentRawTerm > ayMaxTerm) return false;
+    if (ayMinTerm != null && currentRawTerm != null && currentRawTerm < ayMinTerm) {
+      return explicitCurrentAyId != null && Number(explicitCurrentAyId) === targetAyId;
+    }
+    if (ayTermSet && currentRawTerm != null && ayTermSet.has(currentRawTerm)) {
+      return !(
+        explicitCurrentAyId != null &&
+        isAcademicYearAfter(explicitCurrentAyId, targetAyId, academicYears)
+      );
+    }
+    if (explicitCurrentAyId != null) return Number(explicitCurrentAyId) === targetAyId;
+    return currentAyId != null && Number(currentAyId) === targetAyId;
+  })();
+
+  if (isCurrentInTargetAy) {
+    return {
+      inAcademicYear: true,
+      movedAfterAy: false,
+      currentTerm: currentRawTerm || resolveStudentCurrentTerm(student, studentHistories),
+      sectionTerm: currentSectionTerm,
+    };
+  }
+
+  const isMovedPastTargetAy = Boolean(
+    (currentAyId != null && isAcademicYearAfter(currentAyId, targetAyId, academicYears)) ||
+      (ayMaxTerm != null && currentRawTerm != null && currentRawTerm > ayMaxTerm),
+  );
+
+  // 2) Student previously studied in targetAyId (studentHistories is ordered newest-first)
+  const matchingHistory = studentHistories.find((h) => {
+    const hTerm = Number(h.classSectionTerm?.term) || null;
+    if (ayMaxTerm != null && hTerm != null && hTerm > ayMaxTerm) return false;
+    const explicitHAyId = getExplicitEntryAcademicYearId(h);
+    if (ayTermSet && hTerm != null && ayTermSet.has(hTerm)) {
+      return explicitHAyId == null || Number(explicitHAyId) === targetAyId;
+    }
+    const hAyId = resolveEntryAcademicYearId(h, batchYear, hTerm, course, academicYears);
+    return hAyId != null && Number(hAyId) === targetAyId;
+  });
+
+  if (matchingHistory) {
+    const hTerm = Number(matchingHistory.classSectionTerm?.term) || null;
+    return {
+      inAcademicYear: true,
+      movedAfterAy: isMovedPastTargetAy,
+      currentTerm: hTerm,
+      sectionTerm: {
+        classSectionTermId:
+          matchingHistory.classSectionTermId ?? matchingHistory.classSectionTerm?.classSectionTermId ?? null,
+        classSectionsId: matchingHistory.classSectionsId ?? matchingHistory.classSection?.classSectionsId ?? null,
+        term: hTerm,
+        classSection: matchingHistory.classSection || null,
+      },
+    };
+  }
+
+  // 2b) Fallback: confirmed promotion decision in targetAyId's terms when history lacks AY match
+  if (isMovedPastTargetAy && decisionByStudentTerm && ayTerms) {
+    const confirmedTerm = [...ayTerms]
+      .sort((a, b) => b - a)
+      .find((t) => {
+        const d = decisionByStudentTerm.get(`${student.studentId}|${t}`);
+        return (
+          d?.decisionStatus === "CONFIRMED" &&
+          ["PROMOTE", "CONDITIONAL_PROMOTION"].includes(d.decisionAction)
+        );
+      });
+    if (confirmedTerm != null) {
+      return {
+        inAcademicYear: true,
+        movedAfterAy: true,
+        currentTerm: confirmedTerm,
+        sectionTerm: null,
+      };
+    }
+  }
+
+  // 3) Unmapped student belonging to a batch in targetAyId
+  if (
+    !currentSectionTerm &&
+    !studentHistories.length &&
+    batchSessionAcademicYearId != null &&
+    Number(batchSessionAcademicYearId) === targetAyId
+  ) {
+    return {
+      inAcademicYear: true,
+      movedAfterAy: false,
+      currentTerm: null,
+      sectionTerm: null,
+    };
+  }
+
+  // 4) Graduated student without AY-tagged section/history in a batch of targetAyId
+  if (
+    student.studentStatus === "graduated" &&
+    currentAyId == null &&
+    batchSessionAcademicYearId != null &&
+    Number(batchSessionAcademicYearId) === targetAyId
+  ) {
+    return {
+      inAcademicYear: true,
+      movedAfterAy: false,
+      currentTerm: currentRawTerm,
+      sectionTerm: currentSectionTerm,
+    };
+  }
+
+  return {
+    inAcademicYear: false,
+    movedAfterAy: false,
+    currentTerm: null,
+    sectionTerm: null,
+  };
+}
+
 function isAcademicYearAfter(candidateAyId, referenceAyId, academicYears = []) {
   if (!candidateAyId || !referenceAyId) return false;
   if (Number(candidateAyId) === Number(referenceAyId)) return false;
@@ -222,10 +406,12 @@ function resolveStudentProgressionTarget({
       isGraduating: currentTerm != null && totalTerms > 0 && currentTerm >= totalTerms,
       currentTerm,
       forwardTerm: null,
+      repeatTerm: null,
       targetTerm: null,
       crossYear: false,
       isYearRepeat: false,
       forwardSection: null,
+      repeatSection: null,
       targetSection: null,
       targetAcademicYearId: null,
       previousHistoryStatus,
@@ -242,15 +428,17 @@ function resolveStudentProgressionTarget({
   const targetTerm = isYearRepeat ? repeatFirstTerm : forwardTerm;
 
   const forwardSection = resolveTargetSectionTerm(student, forwardTerm, batchSectionTerms);
-  if (!isYearRepeat) {
+  if (!crossYear) {
     return {
       isGraduating: false,
       currentTerm,
       forwardTerm,
+      repeatTerm: null,
       targetTerm,
-      crossYear,
+      crossYear: false,
       isYearRepeat: false,
       forwardSection,
+      repeatSection: null,
       targetSection:
         forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms),
       targetAcademicYearId: null,
@@ -267,21 +455,25 @@ function resolveStudentProgressionTarget({
   );
   const nextAy = resolveNextAcademicYear(currentAyId, academicYears);
   const repeatPool = courseSectionTerms.length ? courseSectionTerms : batchSectionTerms;
-  const targetSection = resolveTargetSectionTerm(student, repeatFirstTerm, repeatPool, {
+  const repeatSection = resolveTargetSectionTerm(student, repeatFirstTerm, repeatPool, {
     matchAnyBatch: true,
     academicYearId: nextAy?.academicYearId ?? null,
     excludeAcademicYearId: nextAy ? null : currentAyId,
   });
+  const resolvedForwardSection =
+    forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms);
 
   return {
     isGraduating: false,
     currentTerm,
     forwardTerm,
+    repeatTerm: repeatFirstTerm,
     targetTerm,
-    crossYear,
-    isYearRepeat: true,
-    forwardSection,
-    targetSection,
+    crossYear: true,
+    isYearRepeat,
+    forwardSection: resolvedForwardSection,
+    repeatSection,
+    targetSection: isYearRepeat ? repeatSection : resolvedForwardSection,
     targetAcademicYearId: nextAy?.academicYearId ?? null,
     previousHistoryStatus,
   };
@@ -302,6 +494,7 @@ function classifyStudent(
   activeAcademicYearId,
   academicYears = [],
   batchYear = null,
+  { currentTermOverride = undefined, movedAfterAy = false } = {},
 ) {
   if (EXCLUDED_STATUSES.has(student.studentStatus)) {
     return { bucket: "EXCLUDED", reasons: [`Status: ${student.studentStatus}`], currentTerm: null };
@@ -312,7 +505,10 @@ function classifyStudent(
   }
 
   const studentHistories = signals.historiesByStudent.get(student.studentId) || [];
-  const currentTerm = resolveStudentCurrentTerm(student, studentHistories);
+  const currentTerm =
+    currentTermOverride !== undefined
+      ? currentTermOverride
+      : resolveStudentCurrentTerm(student, studentHistories);
   const totalTerms = resolveTotalTerms(course);
 
   const currentAcademicYearId = resolveStudentAcademicYearId(
@@ -329,16 +525,24 @@ function classifyStudent(
       : null;
 
   if (
-    activeAcademicYearId &&
-    currentAcademicYearId &&
-    isAcademicYearAfter(currentAcademicYearId, activeAcademicYearId, academicYears) &&
-    (passedCount > 0 || Boolean(confirmedPromotion))
+    movedAfterAy ||
+    (activeAcademicYearId &&
+      currentAcademicYearId &&
+      isAcademicYearAfter(currentAcademicYearId, activeAcademicYearId, academicYears) &&
+      (passedCount > 0 || Boolean(confirmedPromotion)))
   ) {
     return {
       bucket: "ADVANCED",
       reasons: ["Already promoted for next cycle"],
       currentTerm,
-      decision: confirmedPromotion,
+      result:
+        currentTerm != null
+          ? signals.latestResultByStudentTerm.get(`${student.studentId}|${currentTerm}`) || null
+          : null,
+      decision:
+        (currentTerm != null
+          ? signals.decisionByStudentTerm?.get(`${student.studentId}|${currentTerm}`) || null
+          : null) || confirmedPromotion,
     };
   }
 
@@ -1147,11 +1351,11 @@ function evaluateObservationsAndPolicy({
     eligibilityStatus = "EXCLUDED";
     eligibilityLabel = "Excluded";
     suggestedAction = "EXCLUDED";
-  } else if (isCommitted) {
+  } else if (isCommitted&&isCrossYear) {
     eligibilityStatus = "PROCESSED";
     eligibilityLabel = "Processed";
     const committedMap = {
-      ADVANCED: "PROMOTED",
+      ADVANCED: "PROMOTE",
       PROGRAMME_COMPLETED: "COMPLETED",
       RETAINED: "RETAINED",
       DEFERRED: "DEFERRED",
@@ -1225,24 +1429,38 @@ function buildStudentRow(
   courseSectionTerms = [],
   batch = null,
   targetResolutionOut = null,
+  ayEntry = null,
 ) {
   const sHistories = signals.historiesByStudent.get(student.studentId) || [];
-  const curTerm = resolveStudentCurrentTerm(student, sHistories);
+  const curTerm = ayEntry ? ayEntry.currentTerm : resolveStudentCurrentTerm(student, sHistories);
+  const effectiveSectionTerm = ayEntry ? ayEntry.sectionTerm : student.studentClassSectionTerm || null;
+  const effectiveStudent =
+    effectiveSectionTerm && effectiveSectionTerm !== student.studentClassSectionTerm
+      ? {
+          ...student,
+          classSectionTermId: effectiveSectionTerm.classSectionTermId ?? student.classSectionTermId,
+          studentClassSectionTerm: effectiveSectionTerm,
+        }
+      : student;
   const targetTermExists = curTerm ? configuredTerms.has(curTerm + 1) : false;
   const classification = classifyStudent(
-    student,
+    effectiveStudent,
     course,
     targetTermExists,
     signals,
     activeAy?.academicYearId,
     academicYears,
     batchYear,
+    {
+      currentTermOverride: ayEntry ? curTerm : undefined,
+      movedAfterAy: Boolean(ayEntry?.movedAfterAy),
+    },
   );
 
   const isGraduating = curTerm != null && totalTerms > 0 && curTerm >= totalTerms;
 
   const academicResults = buildStudentAcademicSummary(
-    student,
+    effectiveStudent,
     curTerm,
     classification.result,
     subjectMap.get(student.studentId) || [],
@@ -1255,7 +1473,7 @@ function buildStudentRow(
     currentTerm: curTerm,
   });
   const targetResolution = resolveStudentProgressionTarget({
-    student,
+    student: effectiveStudent,
     course,
     currentTerm: curTerm,
     isFailed,
@@ -1270,7 +1488,7 @@ function buildStudentRow(
   const targetTerm = targetResolution.targetTerm;
 
   const currentClassSectionTermId =
-    student.classSectionTermId ?? student.studentClassSectionTerm?.classSectionTermId ?? null;
+    effectiveSectionTerm?.classSectionTermId ?? student.classSectionTermId ?? null;
   const attEntry =
     (currentClassSectionTermId != null
       ? attendanceMap.get(`${student.studentId}|term:${currentClassSectionTermId}`)
@@ -1303,8 +1521,7 @@ function buildStudentRow(
     (curTerm != null ? signals.decisionByStudentTerm?.get(`${student.studentId}|${curTerm}`) || null : null) ||
     (classification.bucket === "ADVANCED" ? classification.decision || null : null);
   const isProposedOverride = savedDecision?.decisionStatus === "PROPOSED";
-  const isConfirmed =
-    classification.bucket === "ADVANCED" || savedDecision?.decisionStatus === "CONFIRMED";
+  const isConfirmed =classification.bucket === "ADVANCED" || savedDecision?.decisionStatus === "CONFIRMED";
 
   const activeAction =
     classification.bucket === "ADVANCED"
@@ -1312,6 +1529,19 @@ function buildStudentRow(
       : isConfirmed || isProposedOverride
         ? savedDecision.decisionAction
         : evalResult.suggestedAction;
+
+  const repeatForNonPromote =
+    targetResolution.crossYear && ["RETAIN", "DEFER", "SCHEDULED"].includes(activeAction);
+  const resolvedTargetTerm =
+    activeAction === "CONDITIONAL_PROMOTION"
+      ? targetResolution.forwardTerm
+      : repeatForNonPromote
+        ? targetResolution.repeatTerm
+        : targetTerm;
+
+  const isTerminalCommitted =
+    ["ADVANCED", "PROGRAMME_COMPLETED"].includes(classification.bucket) ||
+    (isConfirmed && !["RETAIN", "DEFER", "SCHEDULED", "KEEP_PENDING"].includes(savedDecision?.decisionAction));
 
   return {
     studentId: student.studentId,
@@ -1322,11 +1552,11 @@ function buildStudentRow(
     studentStatus: student.studentStatus,
     currentTerm: curTerm,
     currentTermName: curTerm != null ? buildTermName(course.termType, curTerm) : null,
-    targetTerm,
+    targetTerm: resolvedTargetTerm,
     targetTermName: isGraduating
       ? "Graduation"
-      : targetTerm != null
-        ? buildTermName(course.termType, targetTerm)
+      : resolvedTargetTerm != null
+        ? buildTermName(course.termType, resolvedTargetTerm)
         : null,
     bucket: classification.bucket,
     reasons: classification.reasons,
@@ -1341,7 +1571,8 @@ function buildStudentRow(
       label: evalResult.eligibilityLabel,
     },
     observations: evalResult.observations,
-    isCommitted: evalResult.isCommitted || isConfirmed,
+    isCommitted:
+      isTerminalCommitted || ((evalResult.isCommitted || isConfirmed) && targetResolution.crossYear),
     isIndividualProgression:
       evalResult.isIndividualProgression ||
       ["CONDITIONAL_PROMOTION", "RETAIN", "DEFER"].includes(activeAction),
@@ -1571,12 +1802,39 @@ async function loadFullBatchContext(batchId, options = {}) {
 
   const signals = indexProgressionSignals(signalsRaw, today);
   const activeAy = resolveReferenceAcademicYear(academicYears, batch, options.academicYearId);
+  const activeAyId = activeAy?.academicYearId != null ? Number(activeAy.academicYearId) : null;
   const subjectMap = indexSubjectResultsByStudent(detailedEvidence.resultItems);
   const attendanceMap = indexAttendanceByStudent(detailedEvidence.attendanceRows);
 
+  const allConfiguredTerms = new Set(sectionTerms.map((st) => Number(st.term)));
+  const ayTerms = resolveAcademicYearTerms(batch.batch, activeAy, course);
+  const ayMinTerm = ayTerms ? Math.min(...ayTerms) : null;
+  const ayMaxTerm = ayTerms ? Math.max(...ayTerms) : null;
+  const aySectionTerms = activeAyId
+    ? sectionTerms.filter((st) => {
+        const termNum = Number(st.term);
+        if (ayMaxTerm != null && termNum > ayMaxTerm) return false;
+        const explicitAyId = getExplicitEntryAcademicYearId(st);
+        if (ayMinTerm != null && termNum < ayMinTerm) {
+          return explicitAyId != null && Number(explicitAyId) === activeAyId;
+        }
+        if (ayTerms && termNum >= ayMinTerm && termNum <= ayMaxTerm) {
+          return !(explicitAyId != null && isAcademicYearAfter(explicitAyId, activeAyId, academicYears));
+        }
+        const secAyId = resolveEntryAcademicYearId(
+          st,
+          batch.batch,
+          termNum,
+          course,
+          academicYears,
+        );
+        return secAyId != null && Number(secAyId) === activeAyId;
+      })
+    : sectionTerms;
+
   const sectionsByTerm = new Map();
   const configuredTerms = new Set();
-  for (const st of sectionTerms) {
+  for (const st of aySectionTerms) {
     const t = Number(st.term);
     configuredTerms.add(t);
     if (!sectionsByTerm.has(t)) sectionsByTerm.set(t, []);
@@ -1593,14 +1851,29 @@ async function loadFullBatchContext(batchId, options = {}) {
   }
 
   const allStudents = [];
+  const ayRawStudents = [];
   const targetSectionByStudentId = new Map();
   const targetResolutionByStudentId = new Map();
   for (const rawStudent of students) {
+    const sHistories = signals.historiesByStudent.get(rawStudent.studentId) || [];
+    const ayEntry = resolveStudentEntryForAcademicYear({
+      student: rawStudent,
+      studentHistories: sHistories,
+      decisionByStudentTerm: signals.decisionByStudentTerm,
+      activeAy,
+      course,
+      batchYear: batch.batch,
+      academicYears,
+      batchSessionAcademicYearId: batch.session?.academicYearId ?? null,
+    });
+    if (!ayEntry.inAcademicYear) continue;
+
+    ayRawStudents.push(rawStudent);
     const row = buildStudentRow(
       rawStudent,
       course,
       totalTerms,
-      configuredTerms,
+      allConfiguredTerms,
       sectionsByTerm,
       signals,
       subjectMap,
@@ -1613,6 +1886,7 @@ async function loadFullBatchContext(batchId, options = {}) {
       courseSectionTerms,
       batch,
       targetResolutionByStudentId,
+      ayEntry,
     );
     allStudents.push(row);
     const resolution = targetResolutionByStudentId.get(Number(row.studentId));
@@ -1621,12 +1895,18 @@ async function loadFullBatchContext(batchId, options = {}) {
     } else if (row.targetTerm != null) {
       targetSectionByStudentId.set(
         Number(row.studentId),
-        resolveTargetSectionTerm(rawStudent, row.targetTerm, sectionsByTerm.get(row.targetTerm) || []),
+        resolveTargetSectionTerm(
+          ayEntry.sectionTerm
+            ? { ...rawStudent, studentClassSectionTerm: ayEntry.sectionTerm }
+            : rawStudent,
+          row.targetTerm,
+          sectionsByTerm.get(row.targetTerm) || [],
+        ),
       );
     }
   }
 
-  // Dominant term across batch for top context header
+  // Dominant term across active academic year students for top context header
   const termCounts = new Map();
   for (const row of allStudents) {
     if (row.currentTerm) termCounts.set(row.currentTerm, (termCounts.get(row.currentTerm) || 0) + 1);
@@ -1638,6 +1918,19 @@ async function loadFullBatchContext(batchId, options = {}) {
       maxCount = c;
       dominantTerm = term;
     }
+  }
+
+  let fallbackPosition = null;
+  if (dominantTerm == null && activeAy) {
+    fallbackPosition = resolveAcademicYearBatchPosition({
+      course,
+      batchYear: batch.batch,
+      activeAy,
+      batchStudents: ayRawStudents,
+      configuredTerms,
+      signals,
+    });
+    dominantTerm = fallbackPosition.currentTerm;
   }
 
   const isGraduating = dominantTerm != null && totalTerms > 0 && dominantTerm >= totalTerms;
@@ -1654,6 +1947,7 @@ async function loadFullBatchContext(batchId, options = {}) {
     course,
     totalTerms,
     academicYears,
+    activeAy,
     dominantTerm,
     isGraduating,
     targetTerm,
@@ -1662,7 +1956,7 @@ async function loadFullBatchContext(batchId, options = {}) {
     targetSectionByStudentId,
     targetResolutionByStudentId,
     regulation: detailedEvidence.regulation,
-    rawStudents: students,
+    rawStudents: ayRawStudents,
     allStudents,
   };
 }
@@ -1674,16 +1968,20 @@ function buildBatchContextPayload(loaded) {
     courseId: loaded.course.courseId,
     courseName: loaded.course.courseName,
     courseCode: loaded.course.courseCode,
+    academicYearId: loaded.activeAy?.academicYearId ?? null,
+    academicYearTitle: loaded.activeAy?.yearTitle ?? null,
     currentAcademicPosition: loaded.dominantTerm
       ? {
           term: loaded.dominantTerm,
           termName: buildTermName(loaded.course.termType, loaded.dominantTerm),
-          academicYearTitle: resolveAcademicYearTitle(
-            loaded.batch.batch,
-            loaded.dominantTerm,
-            loaded.course,
-            loaded.academicYears,
-          ),
+          academicYearTitle:
+            loaded.activeAy?.yearTitle ||
+            resolveAcademicYearTitle(
+              loaded.batch.batch,
+              loaded.dominantTerm,
+              loaded.course,
+              loaded.academicYears,
+            ),
         }
       : null,
     targetAcademicPosition: loaded.isGraduating
@@ -1877,17 +2175,34 @@ function getItemValidationErrors(item, row) {
     if (!classSectionTermId) errors.push(`Target next-term section is not configured for student ${row.studentId}`);
     if (!effectiveDate) errors.push(`effectiveDate is required for SCHEDULED decision (student ${row.studentId})`);
   }
+  if (item.moveToNextTerm && !classSectionTermId && !errors.some((e) => e.includes("Target next-term section"))) {
+    errors.push(`Target next-term section is not configured for student ${row.studentId}`);
+  }
 
   return errors;
 }
 
 function resolvePlanActionTarget(lb, row, action) {
   const resolution = lb.targetResolutionByStudentId?.get(Number(row.studentId));
+  if (action === "COMPLETE_PROGRAMME" || action === "GRADUATE") {
+    return {
+      matchedSection: null,
+      targetTerm: null,
+      previousHistoryStatus: resolution?.previousHistoryStatus ?? "passed",
+    };
+  }
   if (action === "CONDITIONAL_PROMOTION") {
     return {
       matchedSection: resolution?.forwardSection ?? lb.targetSectionByStudentId.get(Number(row.studentId)) ?? null,
       targetTerm: resolution?.forwardTerm ?? row.targetTerm,
       previousHistoryStatus: resolution?.previousHistoryStatus ?? "passed",
+    };
+  }
+  if (resolution?.crossYear && ["RETAIN", "DEFER", "SCHEDULED"].includes(action)) {
+    return {
+      matchedSection: resolution.repeatSection ?? null,
+      targetTerm: resolution.repeatTerm ?? row.targetTerm,
+      previousHistoryStatus: resolution.previousHistoryStatus ?? "passed",
     };
   }
   return {
@@ -1897,99 +2212,29 @@ function resolvePlanActionTarget(lb, row, action) {
   };
 }
 
-function buildTargetPositionLabel(action, row, matchedSection) {
-  if (action === "RETAIN" || action === "DEFER") return row.currentTermName || "Current term";
-  if (action === "COMPLETE_PROGRAMME" || action === "GRADUATE") return "Programme completion";
-  if (["PROMOTE", "CONDITIONAL_PROMOTION", "SCHEDULED"].includes(action)) {
-    const base = matchedSection?.termName || row.targetTermName || "Next term";
-    const sectionName = matchedSection?.section ?? matchedSection?.classSection?.section ?? null;
-    return sectionName ? `${base} (Section ${sectionName})` : base;
-  }
-  return row.targetTermName || "—";
-}
-
-async function buildBatchProgressionPlan(payload = {}, { forceProposedWhenEmptyAction = false } = {}) {
-  const {
-    batchId = null,
-    batchIds = [],
-    studentIds = [],
-    action = null,
-    confirmProposed = false,
-    decisions = null,
-    decisionReason = null,
-    reassessmentEvent = null,
-    remarks = null,
-    effectiveDate = null,
-  } = payload;
-
-  const targetBatchIds = [
-    ...new Set([
-      ...(batchId != null ? [Number(batchId)] : []),
-      ...(Array.isArray(batchIds) ? batchIds.map(Number) : []),
-    ].filter(Boolean)),
-  ];
-
-  const loadedBatches = await Promise.all(targetBatchIds.map((id) => loadFullBatchContext(id)));
-  const batchById = new Map(loadedBatches.map((lb) => [Number(lb.batch.batchId), lb]));
-  const rawStudentById = new Map();
-  const studentLocationById = new Map();
-
-  for (const lb of loadedBatches) {
-    for (const s of lb.rawStudents) rawStudentById.set(Number(s.studentId), s);
-    for (const row of lb.allStudents) studentLocationById.set(Number(row.studentId), { lb, row });
+async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDate = null } = {}) {
+  const parsedBatchId = Number(batchId);
+  if (!parsedBatchId) {
+    throw createHttpError("batchId is required", 400);
   }
 
-  const useProposed = confirmProposed || (forceProposedWhenEmptyAction && !Array.isArray(decisions) && !action);
-  const explicitByStudentId = new Map();
+  const lb = await loadFullBatchContext(parsedBatchId);
+  const rawStudentById = new Map(lb.rawStudents.map((s) => [Number(s.studentId), s]));
+  const rowById = new Map(lb.allStudents.map((row) => [Number(row.studentId), row]));
 
-  if (Array.isArray(decisions) && decisions.length) {
-    for (const d of decisions) {
-      const loc = studentLocationById.get(Number(d.studentId));
-      if (!loc) throw createHttpError(`Student ${d.studentId} does not belong to requested batch(es)`, 404);
-      const { lb, row } = loc;
-      const target = resolvePlanActionTarget(lb, row, d.action);
-      explicitByStudentId.set(Number(row.studentId), {
-        studentId: Number(d.studentId),
-        batchId: Number(lb.batch.batchId),
-        action: d.action,
-        source: "ADJUSTED",
-        classSectionTermId: target.matchedSection?.classSectionTermId ?? null,
-        matchedSection: target.matchedSection,
-        currentTerm: row.currentTerm,
-        targetTerm: target.targetTerm,
-        previousHistoryStatus: target.previousHistoryStatus,
-        decisionReason: d.decisionReason ?? decisionReason,
-        reassessmentEvent: d.reassessmentEvent ?? reassessmentEvent,
-        remarks: d.remarks ?? remarks,
-        effectiveDate: d.effectiveDate ?? effectiveDate ?? lb.defaultEffectiveDate,
-      });
-    }
-  } else if (studentIds.length) {
-    for (const id of studentIds) {
-      const sid = Number(id);
-      const loc = studentLocationById.get(sid);
-      if (!loc) throw createHttpError(`Student ${sid} does not belong to requested batch(es)`, 404);
-      const { lb, row } = loc;
-      const resolvedAction = useProposed || !action ? row.proposedDecision.action : action;
-      const target = resolvePlanActionTarget(lb, row, resolvedAction);
-      explicitByStudentId.set(sid, {
-        studentId: sid,
-        batchId: Number(lb.batch.batchId),
-        action: resolvedAction,
-        source: useProposed || !action ? row.proposedDecision.source : "ADJUSTED",
-        classSectionTermId: target.matchedSection?.classSectionTermId ?? null,
-        matchedSection: target.matchedSection,
-        currentTerm: row.currentTerm,
-        targetTerm: target.targetTerm,
-        previousHistoryStatus: target.previousHistoryStatus,
-        decisionReason: decisionReason ?? row.proposedDecision.decisionReason ?? null,
-        reassessmentEvent: reassessmentEvent ?? row.proposedDecision.reassessmentEvent ?? null,
-        remarks: remarks ?? row.proposedDecision.remarks ?? null,
-        effectiveDate: effectiveDate ?? row.proposedDecision.effectiveDate ?? lb.defaultEffectiveDate,
-      });
+  const requestedIds = Array.isArray(studentIds)
+    ? [...new Set(studentIds.map(Number).filter(Boolean))]
+    : [];
+  const requestedIdSet = requestedIds.length ? new Set(requestedIds) : null;
+
+  if (requestedIdSet) {
+    const missingId = requestedIds.find((sid) => !rowById.has(sid));
+    if (missingId != null) {
+      throw createHttpError(`Student ${missingId} does not belong to requested batch`, 404);
     }
   }
 
+  const batchLabel = formatBatchRange(lb.batch.batch, lb.course.courseDuration);
   const executableItems = [];
   const reviewRows = [];
   const countsByDecision = {
@@ -2007,118 +2252,103 @@ async function buildBatchProgressionPlan(payload = {}, { forceProposedWhenEmptyA
   let warningsCount = 0;
   let invalidCount = 0;
 
-  for (const lb of loadedBatches) {
-    const batchLabel = formatBatchRange(lb.batch.batch, lb.course.courseDuration);
-    for (const row of lb.allStudents) {
-      const sid = Number(row.studentId);
-      const explicit = explicitByStudentId.get(sid);
+  const intraYearHoldActions = new Set(["RETAIN", "DEFER", "SCHEDULED", "KEEP_PENDING"]);
 
-      let inRun = false;
-      let chosen = explicit || null;
+  for (const row of lb.allStudents) {
+    const sid = Number(row.studentId);
+    const isSelected = !requestedIdSet || requestedIdSet.has(sid);
+    const resolution = lb.targetResolutionByStudentId?.get(sid);
+    const action = row.proposedDecision.action;
+    const moveToNextTerm =
+      !row.isCommitted &&
+      row.bucket !== "EXCLUDED" &&
+      row.targetTerm != null &&
+      resolution != null &&
+      !resolution.crossYear &&
+      !resolution.isGraduating &&
+      intraYearHoldActions.has(action);
+    const isActionable = !row.isCommitted && row.bucket !== "EXCLUDED" && (action !== "KEEP_PENDING" || moveToNextTerm);
+    const inRun = isSelected && isActionable;
 
-      if (explicit) {
-        inRun = explicit.action !== "KEEP_PENDING";
-      } else if (useProposed && !studentIds.length && !decisions?.length) {
-        if (!row.isCommitted && row.bucket !== "EXCLUDED" && row.proposedDecision.action !== "KEEP_PENDING") {
-          const target = resolvePlanActionTarget(lb, row, row.proposedDecision.action);
-          inRun = true;
-          chosen = {
-            studentId: sid,
-            batchId: Number(lb.batch.batchId),
-            action: row.proposedDecision.action,
-            source: row.proposedDecision.source,
-            classSectionTermId: target.matchedSection?.classSectionTermId ?? null,
-            matchedSection: target.matchedSection,
-            currentTerm: row.currentTerm,
-            targetTerm: target.targetTerm,
-            previousHistoryStatus: target.previousHistoryStatus,
-            decisionReason: row.proposedDecision.decisionReason ?? decisionReason,
-            reassessmentEvent: row.proposedDecision.reassessmentEvent ?? reassessmentEvent,
-            remarks: row.proposedDecision.remarks ?? remarks,
-            effectiveDate: row.proposedDecision.effectiveDate ?? effectiveDate ?? lb.defaultEffectiveDate,
-          };
+    const target = resolvePlanActionTarget(lb, row, action);
+    const chosen = inRun
+      ? {
+          studentId: sid,
+          batchId: Number(lb.batch.batchId),
+          action,
+          source: row.proposedDecision.source,
+          classSectionTermId: target.matchedSection?.classSectionTermId ?? null,
+          matchedSection: target.matchedSection,
+          currentTerm: row.currentTerm,
+          targetTerm: target.targetTerm,
+          previousHistoryStatus: target.previousHistoryStatus,
+          moveToNextTerm,
+          decisionReason: row.proposedDecision.decisionReason ?? null,
+          reassessmentEvent: row.proposedDecision.reassessmentEvent ?? null,
+          remarks: row.proposedDecision.remarks ?? null,
+          effectiveDate: effectiveDate ?? row.proposedDecision.effectiveDate ?? lb.defaultEffectiveDate,
         }
-      }
+      : null;
 
-      const defaultTarget = resolvePlanActionTarget(lb, row, row.proposedDecision.action);
-      const rowMatchedSection = chosen?.matchedSection ?? defaultTarget.matchedSection;
-      const rowTargetTerm = chosen?.targetTerm ?? defaultTarget.targetTerm;
-      const rowTargetTermName =
-        rowTargetTerm != null ? buildTermName(lb.course.termType, rowTargetTerm) : row.targetTermName;
+    const rowTargetTerm = target.targetTerm;
+    const rowTargetTermName =
+      rowTargetTerm != null ? buildTermName(lb.course.termType, rowTargetTerm) : row.targetTermName;
 
-      const displayAction = inRun
-        ? chosen.action
-        : row.isCommitted
-          ? "ALREADY_PROCESSED"
-          : row.bucket === "EXCLUDED"
-            ? "EXCLUDED"
-            : row.proposedDecision.action === "KEEP_PENDING"
-              ? "KEEP_PENDING"
-              : "NOT_IN_RUN";
+    const displayAction = inRun
+      ? chosen.action
+      : row.isCommitted
+        ? "ALREADY_PROCESSED"
+        : row.bucket === "EXCLUDED"
+          ? "EXCLUDED"
+          : action === "KEEP_PENDING"
+            ? "KEEP_PENDING"
+            : "NOT_IN_RUN";
 
-      if (countsByDecision[displayAction] != null) {
-        countsByDecision[displayAction] += 1;
-      } else {
-        countsByDecision[displayAction] = 1;
-      }
+    countsByDecision[displayAction] = (countsByDecision[displayAction] || 0) + 1;
 
-      const validationErrors = inRun ? getItemValidationErrors(chosen, row) : [];
-      if (validationErrors.length) invalidCount += 1;
+    const validationErrors = inRun ? getItemValidationErrors(chosen, row) : [];
+    if (validationErrors.length) invalidCount += 1;
 
-      const hasWarnings =
-        inRun &&
-        !["RETAIN", "DEFER"].includes(chosen.action) &&
-        row.eligibility.status === "ELIGIBLE_WITH_WARNINGS";
-      if (hasWarnings) warningsCount += 1;
+    const hasWarnings =
+      inRun &&
+      !["RETAIN", "DEFER"].includes(chosen.action) &&
+      row.eligibility.status === "ELIGIBLE_WITH_WARNINGS";
+    if (hasWarnings) warningsCount += 1;
 
-      if (inRun) executableItems.push(chosen);
+    if (inRun) executableItems.push(chosen);
 
-      reviewRows.push({
-        studentId: row.studentId,
-        scholarNumber: row.scholarNumber,
-        enrollNumber: row.enrollNumber,
-        studentName: row.studentName,
-        batchId: lb.batch.batchId,
-        batchLabel,
-        currentTerm: row.currentTerm,
-        currentTermName: row.currentTermName,
-        targetTerm: rowTargetTerm,
-        targetTermName: rowTargetTermName,
-        targetPositionLabel: buildTargetPositionLabel(
-          inRun ? chosen.action : row.proposedDecision.action,
-          row,
-          rowMatchedSection,
-        ),
-        eligibility: row.eligibility,
-        observations: row.observations,
-        academicResults: row.academicResults,
-        attendance: row.attendance,
-        feeDues: row.feeDues,
-        inRun,
-        action: displayAction,
-        suggestedAction: row.proposedDecision.suggestedAction,
-        source: chosen?.source || row.proposedDecision.source,
-        effectiveDate: inRun && !["RETAIN", "DEFER"].includes(chosen.action) ? chosen.effectiveDate : null,
-        remarks: chosen?.remarks || row.proposedDecision.remarks || null,
-        decisionReason: chosen?.decisionReason || row.proposedDecision.decisionReason || null,
-        reassessmentEvent: chosen?.reassessmentEvent || row.proposedDecision.reassessmentEvent || null,
-        hasWarnings,
-        validationErrors,
-      });
-    }
+    reviewRows.push({
+      studentId: row.studentId,
+      scholarNumber: row.scholarNumber,
+      enrollNumber: row.enrollNumber,
+      studentName: row.studentName,
+      batchId: lb.batch.batchId,
+      batchLabel,
+      currentTerm: row.currentTerm,
+      currentTermName: row.currentTermName,
+      targetTerm: target.targetTerm,
+      targetTermName: rowTargetTermName,
+      eligibility: row.eligibility,
+      observations: row.observations,
+      academicResults: row.academicResults,
+      attendance: row.attendance,
+      feeDues: row.feeDues,
+      inRun,
+      action: displayAction,
+      suggestedAction: row.proposedDecision.suggestedAction,
+      source: chosen?.source || row.proposedDecision.source,
+      effectiveDate: inRun && !["RETAIN", "DEFER"].includes(chosen.action) ? chosen.effectiveDate : null,
+      remarks: chosen?.remarks || row.proposedDecision.remarks || null,
+      decisionReason: chosen?.decisionReason || row.proposedDecision.decisionReason || null,
+      reassessmentEvent: chosen?.reassessmentEvent || row.proposedDecision.reassessmentEvent || null,
+      hasWarnings,
+      validationErrors,
+    });
   }
 
-  const scope =
-    targetBatchIds.length > 1
-      ? "SELECTED_BATCHES"
-      : studentIds.length || Array.isArray(decisions)
-        ? "SELECTED_STUDENTS"
-        : "ALL_ACTIONABLE";
-
   return {
-    scope,
-    contexts: loadedBatches.map(buildBatchContextPayload),
-    batchById,
+    scope: requestedIdSet ? "SELECTED_STUDENTS" : "ALL_ACTIONABLE",
+    contexts: [buildBatchContextPayload(lb)],
     rawStudentById,
     executableItems,
     reviewRows,
@@ -2135,8 +2365,12 @@ async function buildBatchProgressionPlan(payload = {}, { forceProposedWhenEmptyA
   };
 }
 
-export async function reviewProgression(payload = {}) {
-  const plan = await buildBatchProgressionPlan(payload, { forceProposedWhenEmptyAction: true });
+export async function reviewProgression({ batchId, studentIds = [], targetDate = null } = {}) {
+  const plan = await buildBatchProgressionPlan({
+    batchId,
+    studentIds,
+    effectiveDate: targetDate ?? null,
+  });
   return {
     scope: plan.scope,
     contexts: plan.contexts,
@@ -2177,11 +2411,11 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
             batchId: Number(batchId),
             studentId: Number(studentId),
             currentTerm: Number(currentTerm),
-            targetTerm: targetTerm ?? Number(currentTerm) + 1,
+            targetTerm: targetTerm,
             targetClassSectionTermId: Number(classSectionTermId),
             decisionStatus: "CONFIRMED",
             decisionAction: action,
-            isOverridden: action === "CONDITIONAL_PROMOTION",
+            isOverridden: item.source === "ADJUSTED" || action === "CONDITIONAL_PROMOTION",
             decisionReason: decisionReason ?? null,
             reassessmentEvent: null,
             remarks: remarks ?? null,
@@ -2210,7 +2444,7 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
             targetClassSectionTermId: null,
             decisionStatus: "CONFIRMED",
             decisionAction: "COMPLETE_PROGRAMME",
-            isOverridden: false,
+            isOverridden: item.source === "ADJUSTED",
             decisionReason: decisionReason ?? null,
             remarks: remarks ?? null,
             effectiveDate: effectiveDate ?? null,
@@ -2232,7 +2466,20 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
   }
 
   const rawStudent = rawStudentById?.get(Number(studentId));
-  if (action === "RETAIN" && rawStudent && studentPromoteRepo.recordRetainedHistory) {
+  let promotion = null;
+  if (item.moveToNextTerm) {
+    if (!classSectionTermId) {
+      throw createHttpError(`Target next-term section is not configured for student ${studentId}`, 400);
+    }
+    const promoted = await studentService.promoteStudent({
+      studentId: Number(studentId),
+      classSectionTermId: Number(classSectionTermId),
+      ...(item.previousHistoryStatus === "failed" ? { previousHistoryStatus: "failed" } : {}),
+      createdBy: userId,
+      transaction,
+    });
+    promotion = promoted.promotion;
+  } else if (action === "RETAIN" && rawStudent && studentPromoteRepo.recordRetainedHistory) {
     await studentPromoteRepo.recordRetainedHistory(
       {
         studentId: Number(studentId),
@@ -2244,18 +2491,18 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
     );
   }
 
-  const decisionStatus = action === "KEEP_PENDING" ? "PROPOSED" : "CONFIRMED";
+  const decisionStatus = !item.moveToNextTerm && action === "KEEP_PENDING" ? "PROPOSED" : "CONFIRMED";
   await studentPromoteRepo.upsertPromotionDecisions(
     [
       {
         batchId: Number(batchId),
         studentId: Number(studentId),
         currentTerm: Number(currentTerm),
-        targetTerm: action === "SCHEDULED" ? targetTerm ?? Number(currentTerm) + 1 : null,
-        targetClassSectionTermId: action === "SCHEDULED" && classSectionTermId ? Number(classSectionTermId) : null,
+        targetTerm: targetTerm ,
+        targetClassSectionTermId: classSectionTermId ? Number(classSectionTermId) : null,
         decisionStatus,
         decisionAction: action,
-        isOverridden: true,
+        isOverridden: item.source === "ADJUSTED",
         decisionReason: decisionReason ?? null,
         reassessmentEvent: reassessmentEvent ?? null,
         remarks: remarks ?? null,
@@ -2268,204 +2515,103 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
     { transaction },
   );
 
-  return { studentId: Number(studentId), action, status: decisionStatus };
-}
-
-async function executeDirectProgression(payload, userId) {
-  const { studentIds = [], action = "PROMOTE" } = payload;
-  if (!Array.isArray(studentIds) || !studentIds.length) {
-    throw createHttpError("studentIds must contain at least one student ID", 400);
-  }
-
-  const normalizedIds = studentIds.map(Number);
-
-  if (action === "GRADUATE" || action === "COMPLETE_PROGRAMME") {
-    return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
-      const updated = await studentPromoteRepo.graduateStudents(normalizedIds, { transaction });
-      return { action: "GRADUATE", graduatedCount: updated, studentIds: normalizedIds };
-    });
-  }
-
-  if (action === "PROMOTE") {
-    const students = await studentPromoteRepo.fetchStudentsByIds(normalizedIds);
-    const byId = new Map(students.map((s) => [Number(s.studentId), s]));
-    const missingId = normalizedIds.find((id) => !byId.has(id));
-    if (missingId != null) {
-      throw createHttpError(`Student with ID ${missingId} not found`, 404);
-    }
-
-    const courseIds = [...new Set(students.map((s) => Number(s.courseId)).filter(Boolean))];
-    const batchIds = [...new Set(students.map((s) => Number(s.batchId)).filter(Boolean))];
-    const [sectionTerms, courseSectionTermsRaw, academicYears, signalsRaw, scopedBatches, ...evidenceList] =
-      await Promise.all([
-        studentPromoteRepo.fetchBatchSectionTerms(courseIds, batchIds),
-        studentPromoteRepo.fetchCourseSectionTerms
-          ? studentPromoteRepo.fetchCourseSectionTerms(courseIds)
-          : Promise.resolve([]),
-        studentPromoteRepo.fetchAcademicYears ? studentPromoteRepo.fetchAcademicYears() : Promise.resolve([]),
-        studentPromoteRepo.fetchStudentProgressionSignals
-          ? studentPromoteRepo.fetchStudentProgressionSignals(normalizedIds, { includeInvoices: false })
-          : Promise.resolve({ results: [], histories: [], invoices: [], decisions: [] }),
-        batchIds.length && studentPromoteRepo.fetchScopedBatches
-          ? Promise.all(batchIds.map((bid) => studentPromoteRepo.fetchScopedBatches({ batchId: bid })))
-          : Promise.resolve([]),
-        ...(studentPromoteRepo.fetchBatchDetailedEvidence
-          ? batchIds.map((bid) => studentPromoteRepo.fetchBatchDetailedEvidence(bid, normalizedIds))
-          : []),
-      ]);
-
-    const courseSectionTerms = courseSectionTermsRaw.length ? courseSectionTermsRaw : sectionTerms;
-    const signals = indexProgressionSignals(signalsRaw, formatQueryDate());
-    const batchById = new Map();
-    for (const group of scopedBatches) {
-      for (const b of group || []) batchById.set(Number(b.batchId), b);
-    }
-    const allResultItems = evidenceList.flatMap((ev) => ev?.resultItems || []);
-    const subjectMap = indexSubjectResultsByStudent(allResultItems);
-
-    const assignments = students.map((student) => {
-      if (EXCLUDED_STATUSES.has(student.studentStatus) || student.studentStatus === "graduated") {
-        throw createHttpError(`Student ${student.studentId} cannot be promoted (${student.studentStatus})`, 400);
-      }
-      const currentTerm = Number(student.studentClassSectionTerm?.term);
-      if (!currentTerm) {
-        throw createHttpError(`Current term could not be determined for student ${student.studentId}`, 400);
-      }
-      const batch = batchById.get(Number(student.batchId)) || null;
-      const course = student.course || batch?.session?.course || null;
-      const totalTerms = resolveTotalTerms(course);
-      if (totalTerms > 0 && currentTerm >= totalTerms) {
-        throw createHttpError(
-          `Student ${student.studentId} has reached the final term; use COMPLETE_PROGRAMME or GRADUATE`,
-          400,
-        );
-      }
-
-      const sHistories = signals.historiesByStudent.get(student.studentId) || [];
-      const result = signals.latestResultByStudentTerm.get(`${student.studentId}|${currentTerm}`) || null;
-      const academicResults = buildStudentAcademicSummary(
-        student,
-        currentTerm,
-        result,
-        subjectMap.get(student.studentId) || [],
-      );
-      const isFailed = isStudentFailedForTerm({
-        studentHistories: sHistories,
-        result,
-        academicResults,
-        currentTerm,
-      });
-
-      const resolution = resolveStudentProgressionTarget({
-        student,
-        course,
-        currentTerm,
-        isFailed,
-        batchSectionTerms: sectionTerms,
-        courseSectionTerms,
-        academicYears,
-        batch,
-      });
-
-      if (!resolution.targetSection?.classSectionTermId) {
-        throw createHttpError(
-          `Target next-term section is not configured for student ${student.studentId}`,
-          400,
-        );
-      }
-      return {
-        student,
-        currentTerm,
-        targetTerm: resolution.targetTerm,
-        classSectionTermId: Number(resolution.targetSection.classSectionTermId),
-        previousHistoryStatus: resolution.previousHistoryStatus,
-      };
-    });
-
-    return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
-      const results = [];
-      for (const { student, currentTerm, targetTerm, classSectionTermId, previousHistoryStatus } of assignments) {
-        const promoted = await studentService.promoteStudent({
-          studentId: Number(student.studentId),
-          classSectionTermId,
-          ...(previousHistoryStatus === "failed" ? { previousHistoryStatus: "failed" } : {}),
-          createdBy: userId,
-          transaction,
-        });
-        if (student.batchId && studentPromoteRepo.upsertPromotionDecisions) {
-          await studentPromoteRepo.upsertPromotionDecisions(
-            [
-              {
-                batchId: Number(student.batchId),
-                studentId: Number(student.studentId),
-                currentTerm,
-                targetTerm,
-                targetClassSectionTermId: classSectionTermId,
-                decisionStatus: "CONFIRMED",
-                decisionAction: "PROMOTE",
-                isOverridden: false,
-                confirmedAt: new Date(),
-                confirmedBy: userId ?? null,
-                userId,
-              },
-            ],
-            { transaction },
-          );
-        }
-        results.push({ studentId: Number(student.studentId), promotion: promoted.promotion });
-      }
-      return { action: "PROMOTE", promotedCount: results.length, results };
-    });
-  }
-
-  throw createHttpError("batchId or batchIds is required for retention, deferral, or staged confirmation", 400);
+  return {
+    studentId: Number(studentId),
+    action,
+    status: decisionStatus,
+    ...(promotion ? { promotion } : {}),
+  };
 }
 
 export async function executeProgression(payload = {}, userId) {
   const {
     batchId = null,
-    batchIds = [],
-    confirmProposed = false,
-    decisions = null,
+    studentIds = [],
+    effectiveDate = null,
     acknowledgeWarnings = true,
   } = payload;
 
-  const hasBatchScope = batchId != null || (Array.isArray(batchIds) && batchIds.length > 0);
-  if (!hasBatchScope && !confirmProposed && !Array.isArray(decisions)) {
-    return executeDirectProgression(payload, userId);
+  const hasBatchId = batchId != null;
+  const normalizedStudentIds = Array.isArray(studentIds)
+    ? [...new Set(studentIds.map(Number).filter(Boolean))]
+    : [];
+  const hasStudentIds = normalizedStudentIds.length > 0;
+
+  if (hasBatchId === hasStudentIds) {
+    throw createHttpError(
+      hasBatchId
+        ? "Provide either batchId or studentIds, not both"
+        : "Either batchId or studentIds is required",
+      400,
+    );
   }
 
-  let effectivePayload = payload;
-  if (!hasBatchScope && Array.isArray(decisions) && decisions.length) {
-    const directStudents = await studentPromoteRepo.fetchStudentsByIds(decisions.map((d) => Number(d.studentId)));
-    const resolvedBatchIds = [...new Set(directStudents.map((s) => Number(s.batchId)).filter(Boolean))];
-    if (!resolvedBatchIds.length) {
-      throw createHttpError("Unable to resolve batchId for the provided students", 400);
+  let plans;
+  if (hasBatchId) {
+    plans = [
+      await buildBatchProgressionPlan({
+        batchId: Number(batchId),
+        effectiveDate: effectiveDate ?? null,
+      }),
+    ];
+  } else {
+    const directStudents = await studentPromoteRepo.fetchStudentsByIds(normalizedStudentIds);
+    const byId = new Map(directStudents.map((s) => [Number(s.studentId), s]));
+    const missingId = normalizedStudentIds.find((id) => !byId.has(id));
+    if (missingId != null) {
+      throw createHttpError(`Student with ID ${missingId} not found`, 404);
     }
-    effectivePayload = { ...payload, batchIds: resolvedBatchIds };
-  } else if (!hasBatchScope) {
-    throw createHttpError("batchId or batchIds is required for confirmation", 400);
+    const studentIdsByBatch = new Map();
+    for (const s of directStudents) {
+      const bid = Number(s.batchId);
+      if (!bid) {
+        throw createHttpError(`Unable to resolve batchId for student ${s.studentId}`, 400);
+      }
+      if (!studentIdsByBatch.has(bid)) studentIdsByBatch.set(bid, []);
+      studentIdsByBatch.get(bid).push(Number(s.studentId));
+    }
+    plans = await Promise.all(
+      [...studentIdsByBatch.entries()].map(([bid, sids]) =>
+        buildBatchProgressionPlan({
+          batchId: bid,
+          studentIds: sids,
+          effectiveDate: effectiveDate ?? null,
+        }),
+      ),
+    );
   }
 
-  const plan = await buildBatchProgressionPlan(effectivePayload);
-  if (!plan.executableItems.length) {
+  const executableItems = plans.flatMap((p) => p.executableItems);
+  const rawStudentById = new Map();
+  let invalidCount = 0;
+  let warningsCount = 0;
+  let firstInvalidError = null;
+  for (const p of plans) {
+    for (const [sid, raw] of p.rawStudentById.entries()) rawStudentById.set(sid, raw);
+    invalidCount += p.summary.invalidCount;
+    warningsCount += p.summary.warningsCount;
+    if (!firstInvalidError && p.summary.invalidCount > 0) {
+      firstInvalidError = p.reviewRows.find((r) => r.validationErrors.length > 0)?.validationErrors[0] ?? null;
+    }
+  }
+
+  if (!executableItems.length) {
     throw createHttpError("No actionable students found for progression", 400);
   }
-  if (plan.summary.invalidCount > 0) {
-    const firstInvalid = plan.reviewRows.find((r) => r.validationErrors.length > 0);
-    throw createHttpError(firstInvalid.validationErrors[0], 400);
+  if (invalidCount > 0) {
+    throw createHttpError(firstInvalidError || "Validation failed for progression plan", 400);
   }
-  if (acknowledgeWarnings === false && plan.summary.warningsCount > 0) {
+  if (acknowledgeWarnings === false && warningsCount > 0) {
     throw createHttpError(
-      `Acknowledge ${plan.summary.warningsCount} non-blocking warning(s) before confirming`,
+      `Acknowledge ${warningsCount} non-blocking warning(s) before confirming`,
       400,
     );
   }
 
   return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
     const outcomes = [];
-    for (const item of plan.executableItems) {
-      outcomes.push(await applyConfirmedAction(item, plan.rawStudentById, userId, transaction));
+    for (const item of executableItems) {
+      outcomes.push(await applyConfirmedAction(item, rawStudentById, userId, transaction));
     }
 
     const countsByAction = {};
