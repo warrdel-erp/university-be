@@ -52,17 +52,6 @@ const batchDetailsQuerySchema = z.object({
   limit: optionalPositiveInt,
 });
 
-const EXECUTION_ACTIONS = [
-  "PROMOTE",
-  "GRADUATE",
-  "RETAIN",
-  "DEFER",
-  "CONDITIONAL_PROMOTION",
-  "COMPLETE_PROGRAMME",
-  "KEEP_PENDING",
-  "SCHEDULED",
-];
-
 const stageDecisionBodySchema = z.object({
   studentIds: z.array(z.coerce.number().int().positive()).min(1, "studentIds must contain at least one student"),
   action: z.preprocess(
@@ -75,40 +64,43 @@ const stageDecisionBodySchema = z.object({
   effectiveDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
 });
 
-const executeDecisionItemSchema = z.object({
-  studentId: z.coerce.number().int().positive(),
-  action: z.preprocess(normalizeEnumInput, z.enum(EXECUTION_ACTIONS)),
-  decisionReason: z.preprocess(emptyToUndefined, z.string().trim().max(500).optional()),
-  reassessmentEvent: z.preprocess(emptyToUndefined, z.string().trim().max(255).optional()),
-  remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-  effectiveDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-});
-
 const batchReviewBodySchema = z.object({
   batchId: optionalPositiveInt,
-  batchIds: z.array(z.coerce.number().int().positive()).optional(),
-  studentIds: z.array(z.coerce.number().int().positive()).optional().default([]),
-  action: z.preprocess(normalizeEnumInput, z.enum(EXECUTION_ACTIONS).optional()),
-  decisions: z.array(executeDecisionItemSchema).optional(),
-  decisionReason: z.preprocess(emptyToUndefined, z.string().trim().max(500).optional()),
-  reassessmentEvent: z.preprocess(emptyToUndefined, z.string().trim().max(255).optional()),
-  remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-  effectiveDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  studentIds: z.preprocess(
+    emptyToUndefined,
+    z.array(z.coerce.number().int().positive()).optional().default([]),
+  ),
+  targetDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
 });
 
-const executeBodySchema = z.object({
-  studentIds: z.array(z.coerce.number().int().positive()).optional().default([]),
-  action: z.preprocess(normalizeEnumInput, z.enum(EXECUTION_ACTIONS).optional().default("PROMOTE")),
-  batchId: optionalPositiveInt,
-  batchIds: z.array(z.coerce.number().int().positive()).optional(),
-  confirmProposed: z.boolean().optional().default(false),
-  acknowledgeWarnings: z.boolean().optional().default(true),
-  decisions: z.array(executeDecisionItemSchema).optional(),
-  decisionReason: z.preprocess(emptyToUndefined, z.string().trim().max(500).optional()),
-  reassessmentEvent: z.preprocess(emptyToUndefined, z.string().trim().max(255).optional()),
-  remarks: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-  effectiveDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
-});
+const executeBodySchema = z
+  .object({
+    batchId: optionalPositiveInt,
+    studentIds: z.preprocess(
+      emptyToUndefined,
+      z
+        .array(z.coerce.number().int().positive())
+        .min(1, "studentIds must contain at least one student")
+        .optional(),
+    ),
+    effectiveDate: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+    acknowledgeWarnings: z.boolean().optional().default(true),
+  })
+  .superRefine((data, ctx) => {
+    const hasBatchId = data.batchId != null;
+    const hasStudentIds = data.studentIds != null;
+    if (hasBatchId && hasStudentIds) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Provide either batchId or studentIds, not both",
+      });
+    } else if (!hasBatchId && !hasStudentIds) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Either batchId or studentIds is required",
+      });
+    }
+  });
 
 router.get(
   "/overview",

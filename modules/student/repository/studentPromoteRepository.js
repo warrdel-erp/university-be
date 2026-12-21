@@ -229,7 +229,7 @@ export async function fetchStudentProgressionSignals(
           model: model.classSectionModel,
           as: "classSection",
           required: false,
-          attributes: ["classSectionsId", "academicYearId", "sessionId"],
+          attributes: ["classSectionsId", "academicYearId", "sessionId", "section", "specializationId"],
           include: [
             {
               model: model.sessionModel,
