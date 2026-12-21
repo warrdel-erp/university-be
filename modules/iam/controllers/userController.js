@@ -290,30 +290,39 @@ export const changePassword = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
-    const {oldPassword, password, confirmPassword } = req.body;
+    const { oldPassword, password, confirmPassword } = req.body;
 
-    if (!oldPassword || !password || !confirmPassword) {
-      return res.status(400).json({ message: "All input fields are required" });
+    if (!password || !confirmPassword) {
+      await transaction.rollback();
+      return res.status(400).json({ message: "New password and confirm password are required" });
     }
 
     if (password !== confirmPassword) {
+      await transaction.rollback();
       return res.status(400).json({ message: "New password and confirm password do not match" });
     }
 
     const existingUser = await userRepository.getUserByUserId(req.user.userId);
     if (!existingUser) {
+      await transaction.rollback();
       return res.status(404).json({ message: "User not found" });
     }
 
+    const hasDummyPassword = Boolean(existingUser.dummyPassword && existingUser.dummyPassword.trim() !== "");
     let isOldPasswordCorrect = false;
 
-    if (existingUser.dummyPassword && existingUser.dummyPassword.trim() !== "") {
-      isOldPasswordCorrect = oldPassword === existingUser.dummyPassword;
+    if (hasDummyPassword) {
+      isOldPasswordCorrect = true;
     } else {
+      if (!oldPassword) {
+        await transaction.rollback();
+        return res.status(400).json({ message: "Old password is required" });
+      }
       isOldPasswordCorrect = await bcrypt.compare(oldPassword, existingUser.password);
     }
 
     if (!isOldPasswordCorrect) {
+      await transaction.rollback();
       return res.status(400).json({ message: "Incorrect old password" });
     }
 
