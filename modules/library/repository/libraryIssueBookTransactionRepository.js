@@ -1029,6 +1029,57 @@ export async function getLibraryMembersList(query = {}) {
   };
 }
 
+const MONTH_ABBR = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+function matchesDateSearch(value, search) {
+  if (value == null || value === "") return false;
+  const raw = String(value).toLowerCase();
+  if (raw.includes(search)) return true;
+
+  const isoDate =
+    value instanceof Date
+      ? !Number.isNaN(value.getTime())
+        ? value.toISOString().slice(0, 10)
+        : ""
+      : raw.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? "";
+  if (!isoDate) return false;
+
+  const [year, month, day] = isoDate.split("-");
+  const monthName = MONTH_ABBR[Number(month) - 1] ?? "";
+  return (
+    isoDate.includes(search) ||
+    `${day}-${month}-${year}`.includes(search) ||
+    `${day}/${month}/${year}`.includes(search) ||
+    `${day} ${monthName} ${year}`.includes(search)
+  );
+}
+
+function matchesMemberSearch(member, search) {
+  if (!member) return false;
+  const fullName = [member.firstName, member.middleName, member.lastName]
+    .filter((part) => typeof part === "string" && part.trim())
+    .map((part) => part.trim())
+    .join(" ")
+    .toLowerCase();
+  const firstLastName = [member.firstName, member.lastName]
+    .filter((part) => typeof part === "string" && part.trim())
+    .map((part) => part.trim())
+    .join(" ")
+    .toLowerCase();
+
+  return (
+    String(member.firstName ?? "").toLowerCase().includes(search) ||
+    String(member.middleName ?? "").toLowerCase().includes(search) ||
+    String(member.lastName ?? "").toLowerCase().includes(search) ||
+    fullName.includes(search) ||
+    firstLastName.includes(search) ||
+    String(member.name ?? "").toLowerCase().includes(search) ||
+    String(member.employeeName ?? "").toLowerCase().includes(search) ||
+    String(member.scholarNumber ?? "").toLowerCase().includes(search) ||
+    String(member.employeeCode ?? "").toLowerCase().includes(search)
+  );
+}
+
 export async function getLibraryReturnBookTransactions(query = {}) {
   const page = Number(query.page ?? 1);
   const limit = Number(query.limit ?? 20);
@@ -1223,7 +1274,7 @@ export async function getLibraryReturnBookTransactions(query = {}) {
 
       if (
         String(returnTransaction.libraryReturnBookTransactionId).toLowerCase().includes(search) ||
-        String(returnTransaction.returnDate ?? "").toLowerCase().includes(search)
+        matchesDateSearch(returnTransaction.returnDate, search)
       ) {
         isMatched = true;
       }
@@ -1241,19 +1292,9 @@ export async function getLibraryReturnBookTransactions(query = {}) {
             break;
           }
 
-          const member = issueTransaction.member;
-          if (member) {
-            if (
-              String(member.firstName ?? "").toLowerCase().includes(search) ||
-              String(member.middleName ?? "").toLowerCase().includes(search) ||
-              String(member.lastName ?? "").toLowerCase().includes(search) ||
-              String(member.employeeName ?? "").toLowerCase().includes(search) ||
-              String(member.scholarNumber ?? "").toLowerCase().includes(search) ||
-              String(member.employeeCode ?? "").toLowerCase().includes(search)
-            ) {
-              isMatched = true;
-              break;
-            }
+          if (matchesMemberSearch(issueTransaction.member, search)) {
+            isMatched = true;
+            break;
           }
 
           for (const returnedBook of issueTransaction.returnedBooks) {
