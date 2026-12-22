@@ -1,0 +1,264 @@
+{
+  "info": {
+    "_postman_id": "b7c9e412-3d81-4f92-a814-92d5c1e48001",
+    "name": "Student Promote & Progression Overview APIs",
+    "description": "Postman v2.1.0 collection for the Student Promote & Batch Progression APIs.\n\n**Base Path:** `/studentPromote`\n\n**Authentication:** Cookie JWT (`Cookie: accessToken={{token}}`).\n\n**Permissions:**\n- `GET /studentPromote/overview`, `GET /studentPromote/batch/:batchId`, `POST /studentPromote/batch/:batchId/reassess`: Authenticated user scoped to current tenant (`universityId` / `instituteId` / `campusId`).\n- `POST /studentPromote/batch/:batchId/decisions`, `POST /studentPromote/execute`: Requires `STUDENT_PROMOTE_EXECUTE` permission via `checkAccess`.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8080", "type": "string" },
+    { "key": "token", "value": "paste-jwt-access-token-here", "type": "string" },
+    { "key": "courseId", "value": "10", "type": "string" },
+    { "key": "batchId", "value": "101", "type": "string" },
+    { "key": "academicYearId", "value": "5", "type": "string" },
+    { "key": "studentId", "value": "1", "type": "string" }
+  ],
+  "item": [
+    {
+      "name": "1. Progression Overview",
+      "description": "Dashboard KPI cards, pipeline bar, and expandable Programmes & Admission Batches table.",
+      "item": [
+        {
+          "name": "1. Get Progression Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/studentPromote/overview?readiness=ALL",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "overview"],
+              "query": [
+                { "key": "search", "value": "", "disabled": true, "description": "Programme name or code" },
+                { "key": "courseId", "value": "{{courseId}}", "disabled": true },
+                { "key": "batchId", "value": "{{batchId}}", "disabled": true },
+                { "key": "academicYearId", "value": "{{academicYearId}}", "disabled": true },
+                { "key": "readiness", "value": "ALL", "description": "ALL | READY | PARTIALLY_READY | NEEDS_SETUP | BLOCKED | COMPLETED" }
+              ]
+            },
+            "description": "Fetches Student Progression Overview summary KPIs, pipeline counts, and deduplicated admission batch cohorts grouped under programmes."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Batch Manage Progression (Detail Page)",
+      "description": "Manage Progression page APIs: detailed eligibility/results/attendance/observations table, reassessment, and staging proposed decisions (Defer / Retain / Conditional Promotion / Reset).",
+      "item": [
+        {
+          "name": "2. Get Batch Progression Details",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}?tab=ALL&eligibility=ALL&proposedDecision=ALL",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}"],
+              "query": [
+                { "key": "tab", "value": "ALL", "description": "ALL | READY | NEEDS_ATTENTION | INDIVIDUAL_PROGRESSION | PROCESSED_SCHEDULED" },
+                { "key": "search", "value": "", "disabled": true, "description": "Search student name, scholarNumber, enrollNumber, or email" },
+                { "key": "eligibility", "value": "ALL", "description": "ALL | ELIGIBLE | ELIGIBLE_WITH_WARNINGS | NOT_ELIGIBLE | UNRESOLVED | EXCLUDED | PROCESSED" },
+                { "key": "observation", "value": "OVERDUE_FEES", "disabled": true, "description": "Filter by observation code e.g. OVERDUE_FEES, ACTIVE_BACKLOGS, RESULTS, CREDITS, ATTENDANCE" },
+                { "key": "proposedDecision", "value": "ALL", "description": "ALL | PROMOTE | RETAIN | DEFER | CONDITIONAL_PROMOTION | COMPLETE_PROGRAMME | KEEP_PENDING | SCHEDULED" },
+                { "key": "page", "value": "1", "disabled": true },
+                { "key": "limit", "value": "50", "disabled": true }
+              ]
+            },
+            "description": "Returns top context bar (`currentAcademicPosition`, `targetAcademicPosition`, `defaultEffectiveDate`, `policy`), summary KPIs, proposed decision breakdown, tab counts, observation filter chips, and filtered per-student evidence (`academicResults` with `courses[]`, `attendance`, `feeDues`, `eligibility`, `observations`, `proposedDecision`)."
+          },
+          "response": []
+        },
+        {
+          "name": "3. Stage Proposed Decision — Defer Student(s)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentIds\": [1],\n  \"action\": \"DEFER\",\n  \"decisionReason\": \"Pending supplementary result declaration\",\n  \"reassessmentEvent\": \"After supplementary results\",\n  \"remarks\": \"Student remains in current enrolment until reassessment.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}/decisions",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}", "decisions"]
+            },
+            "description": "Stages a proposed `DEFER` decision (Defer modal -> Apply proposed decision). `decisionReason` and `reassessmentEvent` are required."
+          },
+          "response": []
+        },
+        {
+          "name": "4. Stage Proposed Decision — Retain Student(s)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentIds\": [2],\n  \"action\": \"RETAIN\",\n  \"decisionReason\": \"Exceeded maximum allowed ATKT backlog limit\",\n  \"remarks\": \"Must repeat current academic term.\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}/decisions",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}", "decisions"]
+            },
+            "description": "Stages a proposed `RETAIN` decision (Retain modal -> Apply proposed decision). `decisionReason` is required."
+          },
+          "response": []
+        },
+        {
+          "name": "5. Reset Staged Decision (Revert to Suggested)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentIds\": [1, 2],\n  \"action\": \"RESET\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}/decisions",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}", "decisions"]
+            },
+            "description": "Deletes staged `PROPOSED` decision overrides for selected students so they revert to their policy-suggested decision."
+          },
+          "response": []
+        },
+        {
+          "name": "6. Reassess Batch Eligibility",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}/reassess",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}", "reassess"]
+            },
+            "description": "Re-evaluates student eligibility, academic results, attendance percentages, and fee dues against the latest DB state."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Review & Confirm Progression",
+      "description": "Select students -> review summary & student decisions (with warnings and auto-resolved target position) -> confirm & execute without sending target section (`STUDENT_PROMOTE_EXECUTE` required for execute).",
+      "item": [
+        {
+          "name": "7. Review Selected Students in Batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentIds\": [1, 3],\n  \"effectiveDate\": \"2027-07-01\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/batch/{{batchId}}/review",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "batch", "{{batchId}}", "review"]
+            },
+            "description": "Generates the Review Progression Decisions summary for selected students (omit `studentIds` for Review All actionable students). No target section required."
+          },
+          "response": []
+        },
+        {
+          "name": "8. Review Multiple Batches (Programme View)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchIds\": [101, 102]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/review",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "review"]
+            },
+            "description": "Generates the Review Progression Decisions summary across selected admission batches in a programme."
+          },
+          "response": []
+        },
+        {
+          "name": "9. Execute Direct Promote (Auto-Resolved Section)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"studentIds\": [1],\n  \"action\": \"PROMOTE\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/execute",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "execute"]
+            },
+            "description": "Directly promotes selected students; backend automatically resolves each student's matching next-term target section."
+          },
+          "response": []
+        },
+        {
+          "name": "10. Confirm Reviewed / Proposed Batch Decisions (Review Selected / Review All)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Cookie", "value": "accessToken={{token}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"batchId\": 101,\n  \"studentIds\": [1, 3],\n  \"confirmProposed\": true,\n  \"acknowledgeWarnings\": true,\n  \"effectiveDate\": \"2027-07-01\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": {
+              "raw": "{{base_url}}/studentPromote/execute",
+              "host": ["{{base_url}}"],
+              "path": ["studentPromote", "execute"]
+            },
+            "description": "Confirms and executes reviewed students' staged or policy-suggested decisions (`PROMOTE`, `CONDITIONAL_PROMOTION`, `COMPLETE_PROGRAMME`, `RETAIN`, `DEFER`, `SCHEDULED`), skipping `KEEP_PENDING`. Omit `studentIds` to confirm all actionable students in the batch. No target section needed."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

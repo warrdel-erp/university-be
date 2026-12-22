@@ -1,15 +1,11 @@
 import * as model from '../../../models/index.js';
 import { Op, Sequelize, fn, col } from 'sequelize';
 import { buildScope, scoped } from '../../../utility/scoped.js';
-import { getAcademicYearId } from '../../../utility/requestContext.js';
 import {
     classSectionTermsInclude,
     resolveProgramTerm,
-    resolveProgramYear,
     studentClassSectionTermWithSectionInclude,
 } from '../../../utility/classSectionIncludes.js';
-import * as batchRepository from '../../academics/repository/batchRepository.js';
-import { resolveActiveAcademicYearContext } from '../../../utility/curriculumSubjectsByActiveYear.js';
 import { buildCourseTermOptions, buildTermName, termsForYear } from '../../../utility/courseTerms.js';
 import { toMoneyNumber } from '../../../utility/decimalMoney.js';
 

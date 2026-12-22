@@ -556,8 +556,12 @@ export async function getMyDetails(userId) {
   const userData = user.dataValues;
 
   // ðŸ” sensitive data remove
+  const hasDummyPassword = Boolean(
+    userData.dummyPassword && String(userData.dummyPassword).trim() !== ""
+  );
   delete userData.password;
   delete userData.dummyPassword;
+  userData.dummyPassword = hasDummyPassword;
 
   // Fetch distinct roles from user_role_permission_scope
   const roleEntries = await model.userRolePermissionModel.findAll({
