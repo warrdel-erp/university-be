@@ -18,6 +18,7 @@ export const studentBillingBreakdownQuerySchema = z
     studentId: positiveIntegerId.optional(),
     feePlanItemId: positiveIntegerId.optional(),
     year: positiveIntegerId.optional(),
+    term: positiveIntegerId.optional(),
     currentTerm: z.string().trim().optional(),
     termType: z.string().trim().optional(),
     search: z.string().trim().optional(),
@@ -35,6 +36,7 @@ export const studentBillingBreakdownQuerySchema = z
 const singleStudentBillingBreakdownQuerySchema = z.object({
   billingScheduleItemId: positiveIntegerId,
   studentId: positiveIntegerId,
+  term: positiveIntegerId.optional(),
 });
 
 router.get(
