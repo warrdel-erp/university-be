@@ -19,7 +19,7 @@ const BULK_BOOK_FIELDS = [
   "placeOfPublication", "yearOfPublication", "edition", "seriesTitle", "volumeNumber",
   "language", "isbn", "issn", "barcode", "physicalDescription", "numberOfPages",
   "illustrations", "summary", "keywords", "additionalAuthor", "subjectId",
-  "classSectionsId", "remark", "itemType", "categoryId", "bookImage",
+  "classSectionsId", "remark", "itemType", "categoryId",
 ];
 
 /** Columns written to library_book_inventory table (one row per Excel line). */
