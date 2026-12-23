@@ -510,25 +510,6 @@ function resolveStudentProgressionTarget({
     ? resolveTargetSectionTerm(student, forwardTerm, batchSectionTerms)
     : null;
 
-  if (!isYearEnd) {
-    return {
-      isGraduating: false,
-      currentTerm,
-      forwardTerm,
-      repeatTerm: null,
-      targetTerm,
-      crossYear: false,
-      isYearEnd: false,
-      isYearRepeat: false,
-      forwardSection,
-      repeatSection: null,
-      targetSection:
-        forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms),
-      targetAcademicYearId: null,
-      previousHistoryStatus,
-    };
-  }
-
   const currentAyId = resolveStudentAcademicYearId(
     student,
     batch?.batch,
@@ -556,6 +537,26 @@ function resolveStudentProgressionTarget({
       course,
     });
   }
+
+  if (!isYearEnd) {
+    return {
+      isGraduating: false,
+      currentTerm,
+      forwardTerm,
+      repeatTerm: repeatFirstTerm,
+      targetTerm,
+      crossYear: false,
+      isYearEnd: false,
+      isYearRepeat: false,
+      forwardSection,
+      repeatSection,
+      targetSection:
+        forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms),
+      targetAcademicYearId: null,
+      previousHistoryStatus,
+    };
+  }
+
   const resolvedForwardSection = !isGraduating
     ? forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms)
     : null;
@@ -1094,6 +1095,21 @@ export async function getPromotionOverview(query = {}) {
     const bCounts = emptyBatchCounts();
 
     for (const s of batchStudents) {
+      if (!isUpcoming) {
+        const sHistories = signals.historiesByStudent.get(s.studentId) || [];
+        const ayEntry = resolveStudentEntryForAcademicYear({
+          student: s,
+          studentHistories: sHistories,
+          decisionByStudentTerm: signals.decisionByStudentTerm,
+          activeAy: batchAy,
+          course,
+          batchYear,
+          academicYears,
+          batchSessionAcademicYearId: session.academicYearId ?? null,
+        });
+        if (!ayEntry.inAcademicYear) continue;
+      }
+
       const outcome = resolveOverviewTermBucket({
         student: s,
         currentTerm,
@@ -1460,7 +1476,7 @@ function evaluateObservationsAndPolicy({
     eligibilityStatus = "EXCLUDED";
     eligibilityLabel = "Excluded";
     suggestedAction = "EXCLUDED";
-  } else if (isCommitted && (isCrossYear || isGraduating)) {
+  } else if (isCommitted && (isCrossYear || isGraduating || classification.bucket === "RETAINED")) {
     eligibilityStatus = "PROCESSED";
     eligibilityLabel = "Processed";
     const committedMap = {
@@ -1643,9 +1659,10 @@ function buildStudentRow(
         : evalResult.suggestedAction;
 
   const repeatForNonPromote =
-    targetResolution.isYearEnd &&
-    (activeAction === "RETAIN" ||
-      (targetResolution.crossYear && ["DEFER", "SCHEDULED"].includes(activeAction)));
+    activeAction === "RETAIN" ||
+    (targetResolution.isYearEnd &&
+      targetResolution.crossYear &&
+      ["DEFER", "SCHEDULED"].includes(activeAction));
   const resolvedTargetTerm =
     activeAction === "COMPLETE_PROGRAMME"
       ? null
@@ -1692,7 +1709,8 @@ function buildStudentRow(
     },
     observations: evalResult.observations,
     isCommitted:
-      isTerminalCommitted || ((evalResult.isCommitted || isConfirmed) && targetResolution.isYearEnd),
+      isTerminalCommitted ||
+      ((evalResult.isCommitted || isConfirmed) && (targetResolution.isYearEnd || activeAction === "RETAIN")),
     isIndividualProgression:
       evalResult.isIndividualProgression ||
       ["CONDITIONAL_PROMOTION", "RETAIN", "DEFER"].includes(activeAction),
@@ -2261,16 +2279,7 @@ export async function saveBatchProposedDecisions(batchId, payload, userId) {
   }
 
   const entries = targetStudents.map((row) => {
-    const resolution = loaded.targetResolutionByStudentId?.get(Number(row.studentId));
-    if (action === "RETAIN" && !resolution?.isYearEnd) {
-      throw createHttpError(
-        `RETAIN decision is only allowed at year-end terms (student ${row.studentId} is in term ${row.currentTerm})`,
-        400,
-      );
-    }
-
-    const resolveTargetForAction =
-      needsTargetSection || (action === "RETAIN" && resolution?.isYearEnd);
+    const resolveTargetForAction = needsTargetSection || action === "RETAIN";
     const resolvedTarget = resolveTargetForAction ? resolvePlanActionTarget(loaded, row, action) : null;
     const matchedSection = resolvedTarget?.matchedSection ?? null;
     if (needsTargetSection && !matchedSection?.classSectionTermId) {
@@ -2334,9 +2343,6 @@ function getItemValidationErrors(item, row) {
       errors.push(`Student ${row.studentId} is not eligible for programme completion`);
     }
   } else if (action === "RETAIN") {
-    if (!item.isYearEnd) {
-      errors.push(`RETAIN is only allowed at year-end terms (student ${row.studentId})`);
-    }
     if (!String(decisionReason || "").trim()) errors.push(`decisionReason is required for RETAIN decision (student ${row.studentId})`);
     if (!classSectionTermId) {
       errors.push(`Target next-batch repeat section is not configured for student ${row.studentId}`);
@@ -2348,7 +2354,15 @@ function getItemValidationErrors(item, row) {
     if (!classSectionTermId) errors.push(`Target next-term section is not configured for student ${row.studentId}`);
     if (!effectiveDate) errors.push(`effectiveDate is required for SCHEDULED decision (student ${row.studentId})`);
   }
-  if (item.moveToNextTerm && !classSectionTermId && !errors.some((e) => e.includes("Target next-term section"))) {
+  if (
+    item.moveToNextTerm &&
+    !classSectionTermId &&
+    !errors.some(
+      (e) =>
+        e.includes("Target next-term section") ||
+        e.includes("Target next-batch repeat section"),
+    )
+  ) {
     errors.push(`Target next-term section is not configured for student ${row.studentId}`);
   }
 
@@ -2372,13 +2386,13 @@ function resolvePlanActionTarget(lb, row, action) {
     };
   }
   if (
-    resolution?.isYearEnd &&
-    (action === "RETAIN" || (resolution?.crossYear && ["DEFER", "SCHEDULED"].includes(action)))
+    action === "RETAIN" ||
+    (resolution?.isYearEnd && resolution?.crossYear && ["DEFER", "SCHEDULED"].includes(action))
   ) {
     return {
-      matchedSection: resolution.repeatSection ?? null,
-      targetTerm: resolution.repeatTerm ?? row.targetTerm,
-      previousHistoryStatus: action === "RETAIN" ? "failed" : (resolution.previousHistoryStatus ?? "passed"),
+      matchedSection: resolution?.repeatSection ?? null,
+      targetTerm: resolution?.repeatTerm ?? row.currentTerm ?? row.targetTerm,
+      previousHistoryStatus: action === "RETAIN" ? "failed" : (resolution?.previousHistoryStatus ?? "passed"),
     };
   }
   return {
@@ -2444,12 +2458,11 @@ async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDa
       !resolution.isGraduating &&
       action !== "RETAIN" &&
       intraYearHoldActions.has(action);
-    const isYearEndRetainMove =
+    const isYearRepeatMove =
       !row.isCommitted &&
       row.bucket !== "EXCLUDED" &&
-      Boolean(resolution?.isYearEnd) &&
       action === "RETAIN";
-    const moveToNextTerm = intraYearTransition || isYearEndRetainMove;
+    const moveToNextTerm = intraYearTransition || isYearRepeatMove;
     const isActionable = !row.isCommitted && row.bucket !== "EXCLUDED" && (action !== "KEEP_PENDING" || moveToNextTerm);
     const inRun = isSelected && isActionable;
 
@@ -2468,7 +2481,7 @@ async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDa
           previousHistoryStatus: target.previousHistoryStatus,
           isGraduating: Boolean(resolution?.isGraduating),
           isYearEnd: Boolean(resolution?.isYearEnd),
-          isYearRepeat: Boolean(isYearEndRetainMove),
+          isYearRepeat: Boolean(isYearRepeatMove),
           moveToNextTerm,
           decisionReason: row.proposedDecision.decisionReason ?? null,
           reassessmentEvent: row.proposedDecision.reassessmentEvent ?? null,

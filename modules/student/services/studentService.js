@@ -2250,9 +2250,7 @@ export async function promoteStudent(data) {
   const finalTermRepeatFirstTerm = (currentYearGroup - 1) * (termsPerYear || 1) + 1;
   const isYearRepeatTarget =
     (promotionStep?.crossYear && targetTerm === promotionStep.repeatFirstTerm) ||
-    (Boolean(data.isYearRepeat) &&
-      currentTerm >= totalTerms &&
-      targetTerm === finalTermRepeatFirstTerm);
+    (Boolean(data.isYearRepeat) && targetTerm === finalTermRepeatFirstTerm);
 
   if ((!promotionStep || currentTerm >= totalTerms) && !isYearRepeatTarget) {
     throw new Error("Student has already reached the final term");

@@ -272,7 +272,7 @@ describe("Study batch retention & repeat isolation in studentPromoteServices", (
     expect(row.proposedDecision.action).toBe("PROMOTE");
   });
 
-  it("blocks RETAIN at odd semester and executes year-end RETAIN into Batch 25 repeat section", async () => {
+  it("errors if next-batch repeat section is missing on odd-sem RETAIN, and executes Sem 1 RETAIN into Batch 25 repeat section when present", async () => {
     mockGetAcademicYearId.mockReturnValue(1);
     mockFetchScopedBatches.mockResolvedValue([
       {
@@ -328,15 +328,160 @@ describe("Study batch retention & repeat isolation in studentPromoteServices", (
     });
     mockFetchBatchDetailedEvidence.mockResolvedValue({ resultItems: [], attendanceRows: [], regulation: null });
 
+    // Without Batch 25 repeat section -> stages PROPOSED RETAIN (null targetClassSectionTermId), and execute fails cleanly
+    mockFetchCourseSectionTerms.mockResolvedValueOnce(
+      COURSE_SECTION_TERMS.filter((st) => st.classSection.batchId === 24),
+    );
+    const stagedMissingRepeat = await promoteService.saveBatchProposedDecisions(
+      24,
+      { studentIds: [7002], action: "RETAIN", decisionReason: "Odd sem retain missing batch" },
+      9,
+    );
+    expect(stagedMissingRepeat.decisions[0]).toMatchObject({
+      batchId: 24,
+      studyBatchId: 24,
+      studentId: 7002,
+      currentTerm: 1,
+      targetTerm: 1,
+      targetClassSectionTermId: null,
+      decisionStatus: "PROPOSED",
+      decisionAction: "RETAIN",
+    });
+
+    const missingRepeatSignals = {
+      histories: [
+        {
+          id: 51,
+          studentId: 7002,
+          batchId: 24,
+          studyBatchId: 24,
+          classSectionsId: 2401,
+          classSectionTermId: 241,
+          currentTerm: 1,
+          status: "current",
+          decisionStatus: "PROPOSED",
+          decisionAction: "RETAIN",
+          decisionReason: "Odd sem retain missing batch",
+          createdAt: "2024-07-05T00:00:00.000Z",
+          classSectionTerm: { classSectionTermId: 241, term: 1 },
+          classSection: { classSectionsId: 2401, academicYearId: 1, sessionId: 1, section: "A" },
+        },
+      ],
+      decisions: [
+        {
+          id: 51,
+          studentId: 7002,
+          batchId: 24,
+          studyBatchId: 24,
+          currentTerm: 1,
+          targetTerm: 1,
+          targetClassSectionTermId: null,
+          decisionStatus: "PROPOSED",
+          decisionAction: "RETAIN",
+          decisionReason: "Odd sem retain missing batch",
+        },
+      ],
+      results: [],
+      overdueInvoices: [],
+    };
+
+    mockFetchCourseSectionTerms.mockResolvedValueOnce(
+      COURSE_SECTION_TERMS.filter((st) => st.classSection.batchId === 24),
+    );
+    mockFetchStudentProgressionSignals.mockResolvedValueOnce(missingRepeatSignals);
+    const reviewMissingRepeat = await promoteService.reviewProgression({ batchId: 24 });
+    expect(reviewMissingRepeat.summary.canConfirm).toBe(false);
+    expect(reviewMissingRepeat.students[0].validationErrors).toEqual([
+      "Target next-batch repeat section is not configured for student 7002",
+    ]);
+
+    mockFetchCourseSectionTerms.mockResolvedValueOnce(
+      COURSE_SECTION_TERMS.filter((st) => st.classSection.batchId === 24),
+    );
+    mockFetchStudentProgressionSignals.mockResolvedValueOnce(missingRepeatSignals);
     await expect(
-      promoteService.saveBatchProposedDecisions(
-        24,
-        { studentIds: [7002], action: "RETAIN", decisionReason: "Odd sem retain test" },
-        9,
-      ),
-    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining("year-end terms") });
+      promoteService.executeProgression({ batchId: 24 }, 9),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringContaining("Target next-batch repeat section is not configured"),
+    });
+
+    // With Batch 25 Sem 1 section (251) present -> stages RETAIN for Sem 1 -> Batch 25 Sem 1
+    const savedOddRetain = await promoteService.saveBatchProposedDecisions(
+      24,
+      { studentIds: [7002], action: "RETAIN", decisionReason: "Odd sem retain with junior batch" },
+      9,
+    );
+    expect(savedOddRetain.decisions[0]).toMatchObject({
+      batchId: 24,
+      studyBatchId: 24,
+      studentId: 7002,
+      currentTerm: 1,
+      targetTerm: 1,
+      targetClassSectionTermId: 251,
+      decisionStatus: "PROPOSED",
+      decisionAction: "RETAIN",
+    });
+
+    mockFetchStudentProgressionSignals.mockResolvedValueOnce({
+      histories: [
+        {
+          id: 51,
+          studentId: 7002,
+          batchId: 24,
+          studyBatchId: 24,
+          classSectionsId: 2401,
+          classSectionTermId: 241,
+          currentTerm: 1,
+          status: "current",
+          decisionStatus: "PROPOSED",
+          decisionAction: "RETAIN",
+          decisionReason: "Odd sem retain with junior batch",
+          createdAt: "2024-07-05T00:00:00.000Z",
+          classSectionTerm: { classSectionTermId: 241, term: 1 },
+          classSection: { classSectionsId: 2401, academicYearId: 1, sessionId: 1, section: "A" },
+        },
+      ],
+      decisions: [
+        {
+          id: 51,
+          studentId: 7002,
+          batchId: 24,
+          studyBatchId: 24,
+          currentTerm: 1,
+          targetTerm: 1,
+          targetClassSectionTermId: 251,
+          decisionStatus: "PROPOSED",
+          decisionAction: "RETAIN",
+          decisionReason: "Odd sem retain with junior batch",
+        },
+      ],
+      results: [],
+      overdueInvoices: [],
+    });
+
+    const execOdd = await promoteService.executeProgression({ batchId: 24 }, 9);
+    expect(execOdd.countsByAction).toEqual({ RETAIN: 1 });
+    expect(mockPromoteStudent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        studentId: 7002,
+        classSectionTermId: 251,
+        isYearRepeat: true,
+        previousHistoryStatus: "failed",
+        decision: expect.objectContaining({
+          batchId: 24,
+          studyBatchId: 24,
+          currentTerm: 1,
+          targetTerm: 1,
+          targetClassSectionTermId: 251,
+          decisionAction: "RETAIN",
+          decisionStatus: "CONFIRMED",
+        }),
+      }),
+    );
 
     // Now place student in year-end Sem 2 (AY 1) and execute RETAIN -> moves to Batch 25 Sem 1 (251)
+    mockPromoteStudent.mockClear();
     mockFetchStudentsForBatches.mockResolvedValue([
       {
         studentId: 7002,
@@ -623,5 +768,121 @@ describe("Study batch retention & repeat isolation in studentPromoteServices", (
     );
     expect(savedRetain.decisions[0].targetClassSectionTermId).toBe(237);
     expect(savedRetain.decisions[0].targetTerm).toBe(7);
+  });
+
+  it("keeps Overview and Review counts aligned when a junior batch has a retained student enrolled for the next AY", async () => {
+    mockGetAcademicYearId.mockReturnValue(2);
+    mockFetchScopedBatches.mockResolvedValue([
+      {
+        batchId: 25,
+        sessionId: 2,
+        batch: 2025,
+        status: "published",
+        session: { sessionId: 2, sessionName: "2025", academicYearId: 2, courseId: 10, course: COURSES[0] },
+      },
+    ]);
+    mockFetchBatchSectionTerms.mockResolvedValue(
+      COURSE_SECTION_TERMS.filter((st) => st.classSection.batchId === 25),
+    );
+    mockFetchStudentsForBatches.mockResolvedValue([
+      {
+        studentId: 7010,
+        scholarNumber: "BTCSE/2025/010",
+        firstName: "Regular",
+        lastName: "Student",
+        courseId: 10,
+        batchId: 25,
+        studyBatchId: 25,
+        sessionId: 2,
+        classSectionTermId: 251,
+        studentStatus: "active",
+        studentClassSectionTerm: {
+          classSectionTermId: 251,
+          classSectionsId: 2501,
+          term: 1,
+          classSection: { classSectionsId: 2501, section: "A", academicYearId: 2, sessionId: 2 },
+        },
+      },
+      {
+        // Senior Batch 24 student retained into Batch 25 Sem 3 (AY 3 = 2026-27) while viewing AY 2 (2025-26)
+        studentId: 7011,
+        scholarNumber: "BTCSE/2024/011",
+        firstName: "Incoming",
+        lastName: "Retained",
+        courseId: 10,
+        batchId: 24,
+        studyBatchId: 25,
+        sessionId: 2,
+        classSectionTermId: 253,
+        studentStatus: "active",
+        studentClassSectionTerm: {
+          classSectionTermId: 253,
+          classSectionsId: 2502,
+          term: 3,
+          classSection: { classSectionsId: 2502, section: "A", academicYearId: 3, sessionId: 2 },
+        },
+      },
+    ]);
+    mockFetchStudentProgressionSignals.mockResolvedValue({
+      histories: [
+        {
+          id: 110,
+          studentId: 7010,
+          batchId: 25,
+          studyBatchId: 25,
+          classSectionsId: 2501,
+          classSectionTermId: 251,
+          currentTerm: 1,
+          status: "current",
+          createdAt: "2025-07-05T00:00:00.000Z",
+          classSectionTerm: { classSectionTermId: 251, term: 1 },
+          classSection: { classSectionsId: 2501, academicYearId: 2, sessionId: 2, section: "A" },
+        },
+        {
+          id: 111,
+          studentId: 7011,
+          batchId: 24,
+          studyBatchId: 25,
+          classSectionsId: 2502,
+          classSectionTermId: 253,
+          currentTerm: 3,
+          status: "current",
+          createdAt: "2026-06-20T00:00:00.000Z",
+          classSectionTerm: { classSectionTermId: 253, term: 3 },
+          classSection: { classSectionsId: 2502, academicYearId: 3, sessionId: 2, section: "A" },
+        },
+        {
+          id: 109,
+          studentId: 7011,
+          batchId: 24,
+          studyBatchId: 24,
+          classSectionsId: 2402,
+          classSectionTermId: 243,
+          currentTerm: 3,
+          status: "failed",
+          decisionStatus: "CONFIRMED",
+          decisionAction: "RETAIN",
+          createdAt: "2026-05-01T00:00:00.000Z",
+          classSectionTerm: { classSectionTermId: 243, term: 3 },
+          classSection: { classSectionsId: 2402, academicYearId: 2, sessionId: 1, section: "A" },
+        },
+      ],
+      decisions: [],
+      results: [],
+      overdueInvoices: [],
+    });
+    mockFetchBatchDetailedEvidence.mockResolvedValue({ resultItems: [], attendanceRows: [], regulation: null });
+
+    const ovAy2 = await promoteService.getPromotionOverview({ academicYearId: 2 });
+    const detAy2 = await promoteService.getBatchProgressionDetails(25, { academicYearId: 2 });
+    expect(ovAy2.programmes[0].batches[0].students).toBe(1);
+    expect(ovAy2.programmes[0].batches[0].progress.advancedOrCompleted).toBe(0);
+    expect(detAy2.counts.students).toBe(1);
+
+    const ovAy3 = await promoteService.getPromotionOverview({ academicYearId: 3 });
+    const detAy3 = await promoteService.getBatchProgressionDetails(25, { academicYearId: 3 });
+    expect(ovAy3.programmes[0].batches[0].students).toBe(1);
+    expect(detAy3.counts.students).toBe(1);
+    expect(detAy3.students[0].studentId).toBe(7011);
   });
 });

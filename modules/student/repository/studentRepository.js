@@ -1738,7 +1738,7 @@ export async function getStudentForPromate(studentId) {
                     ],
                 },
                 studentClassSectionTermWithSectionInclude({
-                    sectionAttributes: ['classSectionsId', 'academicYearId', 'sessionId'],
+                    sectionAttributes: ['classSectionsId', 'batchId', 'academicYearId', 'sessionId'],
                     includeSectionTerms: false,
                 }),
             ],
