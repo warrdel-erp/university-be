@@ -17,6 +17,13 @@ const employeeModel = sequelize.define(
             autoIncrement: true,
             field: 'employee_id',
         },
+        uuid: {
+            type: DataTypes.UUID,
+            defaultValue: DataTypes.UUIDV4,
+            allowNull: false,
+            unique: true,
+            field: 'uuid',
+        },
         userId: {
             type: DataTypes.INTEGER,
             allowNull: false,
