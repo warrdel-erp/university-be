@@ -2,6 +2,7 @@ import sequelize from "../database/sequelizeConfig.js";
 import { DataTypes } from "sequelize";
 import users from "./userModel.js";
 import libraryCreationModel from "./libraryCreationModel.js";
+import s3FileModel from "./s3FileModel.js";
 
 const libraryBookModel = sequelize.define(
   "library_book",
@@ -39,10 +40,14 @@ const libraryBookModel = sequelize.define(
       field: "campus_id",
       references: { model: "campus", key: "campus_id" }
     },
-    bookImage: {
-      type: DataTypes.STRING,
+    s3FileId: {
+      type: DataTypes.INTEGER,
       allowNull: true,
-      field: "book_image",
+      field: "s3_file_id",
+      references: {
+        model: s3FileModel,
+        key: "id",
+      },
     },
     title: {
       type: DataTypes.STRING,

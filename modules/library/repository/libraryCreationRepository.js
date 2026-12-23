@@ -3,6 +3,15 @@ import { Op, fn, col, where } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 
+function s3FileInclude() {
+  return {
+    model: model.s3FileModel,
+    as: "s3File",
+    attributes: ["id", "entityType", "entityId", "size", "mime", "status", "s3Key", "originalName"],
+    required: false,
+  };
+}
+
 function bookMappingIncludes() {
   return [
     {
@@ -513,7 +522,7 @@ export async function getAllBooks(libraryCreationId, libraryFloorId, filters = {
     attributes: {
       exclude: ["createdAt", "updatedAt", "deletedAt", "createdBy", "updatedBy"],
     },
-    include: [...bookMappingIncludes(), scopedLibraryInclude(), inventoryInclude],
+    include: [...bookMappingIncludes(), s3FileInclude(), scopedLibraryInclude(), inventoryInclude],
     order: [
       ["libraryBookId", "DESC"],
       [{ model: model.libraryBookInventoryModel, as: "inventoryCopies" }, "inventoryId", "DESC"],
@@ -712,6 +721,7 @@ export async function getSingleBookDetails(libraryBookId, transaction) {
     },
     include: [
       ...bookMappingIncludes(),
+      s3FileInclude(),
       {
         model: model.libraryBookInventoryModel,
         as: "inventoryCopies",

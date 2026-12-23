@@ -24,6 +24,28 @@ export const UPLOAD_CONFIGS = {
     maxSizeBytes: 100 * 1024 * 1024, // 100MB per sheet / annotated PDF
     allowedMimes: ["application/pdf"],
   },
+  lecture: {
+    maxSizeBytes: 50 * 1024 * 1024, // 50MB
+    allowedMimes: [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "text/csv",
+    ],
+  },
+  lesson: {
+    maxSizeBytes: 50 * 1024 * 1024, // 50MB
+    allowedMimes: [
+      "application/pdf",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "text/csv",
+    ],
+  },
+  library_book: {
+    maxSizeBytes: 50 * 1024 * 1024,
+    allowedMimes: ["image/jpeg", "image/png", "image/jpg"],
+  },
   general: {
     maxSizeBytes: 50 * 1024 * 1024, // 50MB
     allowedMimes: [

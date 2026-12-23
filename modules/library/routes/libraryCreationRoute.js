@@ -114,7 +114,6 @@ const categoryQuerySchema = z.object({
 const bookSchema = z.object({
   libraryCreationId: z.coerce.number().optional().nullable(),
   libraryFloorId: z.coerce.number().optional(),
-  bookImage: z.string().optional().nullable(),
   title: z.string().min(1),
   subtitle: z.string().optional().nullable(),
   authors: z.string().optional().nullable(),
@@ -139,6 +138,7 @@ const bookSchema = z.object({
   classSectionsId: z.coerce.number().optional().nullable(),
   remark: z.string().optional().nullable(),
   itemType: z.string().optional().nullable(),
+  s3FileId: z.coerce.number().optional().nullable(),
 });
 
 const inventoryRowSchema = z.object({
@@ -169,7 +169,6 @@ const updateBookSchema = z.object({
   libraryBookId: z.coerce.number(),
   libraryCreationId: z.coerce.number().optional(),
   libraryFloorId: z.coerce.number().optional(),
-  bookImage: z.string().optional().nullable(),
   title: z.string().min(1),
   subtitle: z.string().nullable().optional(),
   authors: z.string().nullable().optional(),
@@ -194,6 +193,7 @@ const updateBookSchema = z.object({
   classSectionsId: z.coerce.number().nullable().optional(),
   remark: z.string().nullable().optional(),
   itemType: z.string().nullable().optional(),
+  s3FileId: z.coerce.number().optional().nullable(),
 });
 
 const updateInventorySchema = z.object({
