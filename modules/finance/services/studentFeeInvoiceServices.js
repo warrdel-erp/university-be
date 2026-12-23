@@ -394,6 +394,8 @@ export async function generateStudentFeeInvoice({
       feePlanItemId: feePlanItemId ?? undefined,
       billingScheduleItemId: effectiveScheduleItemId ?? undefined,
       batchId: itemBatchId,
+      year: feePlanItem.year != null ? Number(feePlanItem.year) : undefined,
+      term: feePlanItem.term != null ? Number(feePlanItem.term) : undefined,
     });
     
     const studentBreakdownMap = new Map(

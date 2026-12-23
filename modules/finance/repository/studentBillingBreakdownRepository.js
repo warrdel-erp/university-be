@@ -78,6 +78,7 @@ export async function findFeePlanItemWithSubItems(feePlanItemId, options = {}) {
       "feePlanItemId",
       "name",
       "year",
+      "term",
       "batchId",
       "createDate",
       "publishStatus",
@@ -306,9 +307,12 @@ export async function findStudentsByBatch({ batchId, studentId, search } = {}, o
 }
 
 /**
- * Find active fee policies for a given batch, optional course, and year (via feePolicyBatchesModel)
+ * Find active fee policies for a given batch, optional course, year, and term (via feePolicyBatchesModel)
  */
-export async function findFeePoliciesForBatchAndYear({ batchId, courseId, year, instituteId } = {}, options = {}) {
+export async function findFeePoliciesForBatchAndYear(
+  { batchId, courseId, year, term, instituteId } = {},
+  options = {}
+) {
   const where = {
     publishStatus: "published",
     isActive: true,
@@ -325,21 +329,22 @@ export async function findFeePoliciesForBatchAndYear({ batchId, courseId, year, 
     batchConditions.push({ courseId: Number(courseId), batchId: null });
   }
 
-  const batchIncludeWhere = {};
+  const andParts = [];
   if (batchConditions.length === 1) {
-    Object.assign(batchIncludeWhere, batchConditions[0]);
+    andParts.push(batchConditions[0]);
   } else if (batchConditions.length > 1) {
-    batchIncludeWhere[Op.or] = batchConditions;
+    andParts.push({ [Op.or]: batchConditions });
   }
 
   if (year != null) {
-    const yearCond = [{ year: Number(year) }, { year: null }];
-    if (batchIncludeWhere[Op.or]) {
-      batchIncludeWhere[Op.and] = [{ [Op.or]: yearCond }];
-    } else {
-      batchIncludeWhere[Op.or] = yearCond;
-    }
+    andParts.push({ [Op.or]: [{ year: Number(year) }, { year: null }] });
   }
+
+  if (term != null) {
+    andParts.push({ [Op.or]: [{ term: Number(term) }, { term: null }] });
+  }
+
+  const batchIncludeWhere = andParts.length ? { [Op.and]: andParts } : {};
 
   return scoped(model.feePolicyModel).findAll({
     where,
@@ -349,7 +354,7 @@ export async function findFeePoliciesForBatchAndYear({ batchId, courseId, year, 
         as: "policyBatches",
         required: true,
         where: batchIncludeWhere,
-        attributes: ["feePolicyBatchId", "feePolicyId", "batchId", "courseId", "year"],
+        attributes: ["feePolicyBatchId", "feePolicyId", "batchId", "courseId", "year", "term"],
       },
       {
         model: model.feePolicyComponentsModel,
@@ -406,6 +411,12 @@ export async function findFeePoliciesForStudents(studentIds, options = {}) {
         },
         include: [
           {
+            model: model.feePolicyBatchesModel,
+            as: "policyBatches",
+            required: false,
+            attributes: ["feePolicyBatchId", "feePolicyId", "courseId", "batchId", "year", "term"],
+          },
+          {
             model: model.feePolicyComponentsModel,
             as: "policyComponents",
             required: false,
@@ -456,6 +467,7 @@ export async function findInvoicesForPlanAndStudents({ feePlanItemId, studentIds
       "studentFeeInvoiceId",
       "studentId",
       "feePlanItemId",
+      "billingScheduleItemId",
       "total",
       "paidAmount",
       "status",

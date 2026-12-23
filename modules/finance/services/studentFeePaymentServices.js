@@ -181,15 +181,6 @@ export async function executeStudentFeePaymentInTx({
     );
   }
 
-  if (body.transactionId) {
-    const existingPayment = await paymentRepo.findPaymentByTransactionId(body.transactionId, {
-      transaction,
-    });
-    if (existingPayment) {
-      throw httpError(`A payment with transactionId '${body.transactionId}' already exists`, 409);
-    }
-  }
-
   // 1. Resolve true referenceId for all items prior to locking
   const preparedItems = [];
   for (const line of body.paymentItems) {

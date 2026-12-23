@@ -3057,6 +3057,24 @@ lessonModel.belongsTo(lectureWindowModel, {
   as: "lectureWindow",
 });
 
+lectureWindowModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(lectureWindowModel, {
+  foreignKey: "s3FileId",
+  as: "lectureWindows",
+});
+
+lessonModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(lessonModel, {
+  foreignKey: "s3FileId",
+  as: "lessons",
+});
+
 lessonModel.belongsTo(semesterModel, {
   foreignKey: "subjectId",
   as: "lessionSemester",
@@ -3474,6 +3492,14 @@ libraryCategoryModel.hasMany(libraryBookCategoryMappingModel, {
 libraryBookModel.hasMany(libraryBookSubjectMappingModel, {
   foreignKey: "library_book_id",
   as: "subjectMappings",
+});
+libraryBookModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(libraryBookModel, {
+  foreignKey: "s3FileId",
+  as: "libraryBooks",
 });
 libraryBookSubjectMappingModel.belongsTo(libraryBookModel, {
   foreignKey: "library_book_id",

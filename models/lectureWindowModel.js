@@ -6,6 +6,7 @@ import subjectModel from "./subjectModel.js";
 import acedmicYearModel from "./acedmicYearModel.js";
 import sessionModel from "./sessionModel.js";
 import universityModel from "./universityModel.js";
+import s3FileModel from "./s3FileModel.js";
 
 const lectureWindowModel = sequelize.define(
     'lecture_window',
@@ -77,6 +78,15 @@ const lectureWindowModel = sequelize.define(
         description: {
             type: DataTypes.STRING,
             allowNull: true
+        },
+        s3FileId: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            field: 's3_file_id',
+            references: {
+                model: s3FileModel,
+                key: 'id'
+            }
         },
         startDate: {
             type: DataTypes.DATEONLY,

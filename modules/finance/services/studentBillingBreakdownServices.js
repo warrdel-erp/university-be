@@ -29,15 +29,139 @@ function formatStudentFullName(student) {
     .trim();
 }
 
+const ROMAN_TERM_VALUES = {
+  I: 1,
+  II: 2,
+  III: 3,
+  IV: 4,
+  V: 5,
+  VI: 6,
+  VII: 7,
+  VIII: 8,
+  IX: 9,
+  X: 10,
+  XI: 11,
+  XII: 12,
+};
+
+/**
+ * Extracts a numeric term/semester from labels like "Semester 1", "Sem-2", "Semester II", or "2nd Sem".
+ */
+export function parseTermFromName(name) {
+  if (!name) return null;
+  const text = String(name).trim();
+  if (!text) return null;
+
+  const numericMatch = text.match(
+    /\b(?:sem(?:ester)?|term|tri(?:mester)?|quar(?:ter)?)\s*[-:#]?\s*(\d+)\b/i
+  );
+  if (numericMatch) {
+    const val = Number(numericMatch[1]);
+    return Number.isInteger(val) && val > 0 ? val : null;
+  }
+
+  const ordinalMatch = text.match(
+    /\b(\d+)\s*(?:st|nd|rd|th)?\s*(?:sem(?:ester)?|term|tri(?:mester)?|quar(?:ter)?)\b/i
+  );
+  if (ordinalMatch) {
+    const val = Number(ordinalMatch[1]);
+    return Number.isInteger(val) && val > 0 ? val : null;
+  }
+
+  const romanMatch = text.match(
+    /\b(?:sem(?:ester)?|term|tri(?:mester)?|quar(?:ter)?)\s*[-:#]?\s*(XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\b/i
+  );
+  if (romanMatch) {
+    return ROMAN_TERM_VALUES[romanMatch[1].toUpperCase()] ?? null;
+  }
+
+  return null;
+}
+
+/**
+ * Resolves the target numeric term from query params, feePlanItem.term, or schedule/plan name fallback.
+ */
+export function resolveTargetTerm({ queryParams = {}, feePlanItem = null, schedule = null } = {}) {
+  if (queryParams.term != null && queryParams.term !== "") {
+    const parsed = Number(queryParams.term);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  if (feePlanItem?.term != null && feePlanItem.term !== "") {
+    const parsed = Number(feePlanItem.term);
+    if (Number.isInteger(parsed) && parsed > 0) return parsed;
+  }
+  return (
+    parseTermFromName(schedule?.name) ??
+    parseTermFromName(feePlanItem?.name) ??
+    parseTermFromName(queryParams.currentTerm) ??
+    null
+  );
+}
+
+/**
+ * Checks whether a fee policy's fee_policy_batches scope matches the target course, batch, year, and term.
+ * Policies with no policyBatches rows apply to any explicitly mapped student.
+ */
+export function doesPolicyMatchScope(
+  policy,
+  { courseId = null, batchId = null, year = null, term = null } = {}
+) {
+  const policyBatches = policy?.policyBatches;
+  if (!Array.isArray(policyBatches) || policyBatches.length === 0) {
+    return true;
+  }
+
+  const targetCourseId = courseId != null ? Number(courseId) : null;
+  const targetBatchId = batchId != null ? Number(batchId) : null;
+  const targetYear = year != null ? Number(year) : null;
+  const targetTerm = term != null ? Number(term) : null;
+
+  return policyBatches.some((pb) => {
+    if (!pb) return false;
+
+    if (pb.batchId != null) {
+      if (targetBatchId == null || Number(pb.batchId) !== targetBatchId) {
+        return false;
+      }
+      if (pb.courseId != null && targetCourseId != null && Number(pb.courseId) !== targetCourseId) {
+        return false;
+      }
+    } else if (pb.courseId != null) {
+      if (targetCourseId == null || Number(pb.courseId) !== targetCourseId) {
+        return false;
+      }
+    }
+
+    if (pb.year != null && (targetYear == null || Number(pb.year) !== targetYear)) {
+      return false;
+    }
+
+    if (pb.term != null && (targetTerm == null || Number(pb.term) !== targetTerm)) {
+      return false;
+    }
+
+    return true;
+  });
+}
+
 /**
  * Calculate applied discounts / additional charges for a student based on:
  * 1. Existing invoice waivers (if invoice exists)
  * 2. Active batch policies (from feePolicyBatchesModel)
- * 3. Student-specific policies (from feePolicyStudentsModel)
+ * 3. Student-specific policies (from feePolicyStudentsModel), filtered by policyBatches scope
  */
 export function calculateTreatmentsForStudent(
   student,
-  { baseComponents, batchPolicies = [], studentPoliciesMap, existingInvoice } = {}
+  {
+    baseComponents,
+    batchPolicies = [],
+    studentPoliciesMap,
+    existingInvoice,
+    targetCourseId = null,
+    targetBatchId = null,
+    targetYear = null,
+    targetTerm = null,
+  } = {}
 ) {
   const treatments = [];
   let totalDiscount = 0;
@@ -65,7 +189,12 @@ export function calculateTreatmentsForStudent(
 
   // 2. Combine batch policies and student-specific policies
   if (!treatments.length) {
-    const studentPolicies = studentPoliciesMap.get(Number(student.studentId)) || [];
+    const resolvedCourseId =
+      targetCourseId != null ? Number(targetCourseId) : (student?.courseId != null ? Number(student.courseId) : null);
+    const fallbackBatchId = student?.studyBatchId ?? student?.batchId ?? null;
+    const resolvedBatchId =
+      targetBatchId != null ? Number(targetBatchId) : (fallbackBatchId != null ? Number(fallbackBatchId) : null);
+    const studentPolicies = studentPoliciesMap?.get(Number(student.studentId)) || [];
     const policyMap = new Map();
 
     // Batch policies temporarily commented out: policy discount should only come from fee_policy_students
@@ -78,7 +207,16 @@ export function calculateTreatmentsForStudent(
     }
     */
     for (const p of studentPolicies) {
-      if (p && p.feePolicyId) {
+      if (
+        p &&
+        p.feePolicyId &&
+        doesPolicyMatchScope(p, {
+          courseId: resolvedCourseId,
+          batchId: resolvedBatchId,
+          year: targetYear,
+          term: targetTerm,
+        })
+      ) {
         const key = `${p.feePolicyId}_${p.effect || ""}`;
         policyMap.set(key, p);
       }
@@ -176,7 +314,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
   const page = rawPage ? Math.max(1, Number(rawPage)) : 1;
   const limit = rawLimit ? Math.max(1, Number(rawLimit)) : null;
 
-  const effectiveBillingScheduleItemId = billingScheduleItemId
+  let effectiveBillingScheduleItemId = billingScheduleItemId
     ? Number(billingScheduleItemId)
     : null;
   let effectiveFeePlanItemId = queryParams.feePlanItemId ? Number(queryParams.feePlanItemId) : null;
@@ -214,7 +352,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
     }
   }
 
-  // 2. Resolve target batch and year
+  // 2. Resolve target batch, year, and term
   let targetBatchId = batchId ? Number(batchId) : feePlanItem?.batchId || null;
   const targetYear =
     queryParams.year != null
@@ -222,6 +360,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       : feePlanItem?.year != null
         ? Number(feePlanItem.year)
         : null;
+  const targetTerm = resolveTargetTerm({ queryParams, feePlanItem, schedule });
 
   // If batchId is not known yet and studentId is provided, look up student's batch
   let singleStudentPrefetch = null;
@@ -394,6 +533,13 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
   const invoiceByStudentId = new Map();
   for (const inv of invoiceRows) {
     const plainInv = toPlain(inv);
+    if (
+      effectiveBillingScheduleItemId &&
+      plainInv.billingScheduleItemId != null &&
+      Number(plainInv.billingScheduleItemId) !== Number(effectiveBillingScheduleItemId)
+    ) {
+      continue;
+    }
     invoiceByStudentId.set(Number(plainInv.studentId), plainInv);
   }
 
@@ -409,6 +555,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
   let totalRunAddCharges = 0;
   let totalRunNetBillable = 0;
   let billedCount = 0;
+  const batchCourseId = batch?.session?.courseId ?? batch?.session?.course?.courseId ?? null;
 
   const studentsList = billableStudents.map((student) => {
     const existingInvoice = invoiceByStudentId.get(Number(student.studentId)) || null;
@@ -420,6 +567,10 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
         batchPolicies,
         studentPoliciesMap,
         existingInvoice,
+        targetCourseId: student.courseId ?? batchCourseId,
+        targetBatchId: student.studyBatchId ?? targetBatchId ?? student.batchId,
+        targetYear,
+        targetTerm,
       }
     );
 
@@ -638,6 +789,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
         admissionBatch,
         context: batchContext,
         year: targetYear,
+        term: targetTerm,
         currentTerm: finalCurrentTerm,
         termType: primaryCourse?.termType || queryParams.termType || null,
       },
@@ -709,9 +861,10 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   const schedule = toPlain(scheduleRow);
   const feePlanItem = schedule.feePlanItem || null;
   const targetYear = feePlanItem?.year != null ? Number(feePlanItem.year) : null;
+  const targetTerm = resolveTargetTerm({ queryParams, feePlanItem, schedule });
 
   // 3. Resolve Batch details
-  const targetBatchId = student.studyBatchId ?? student.batchId;
+  const targetBatchId = student.studyBatchId ?? student.batchId ?? feePlanItem?.batchId ?? null;
   let batch = feePlanItem?.batch || null;
   if (!batch && targetBatchId) {
     const batchRow = await repo.findBatchById(targetBatchId);
@@ -773,9 +926,18 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
     feePlanItemId: feePlanItem.feePlanItemId,
     studentIds: [Number(studentId)],
   }) : [];
-  const existingInvoice = invoiceRows.length > 0 ? toPlain(invoiceRows[0]) : null;
+  const matchedInvoiceRow = invoiceRows.find((row) => {
+    const inv = toPlain(row);
+    return (
+      !effectiveBillingScheduleItemId ||
+      inv.billingScheduleItemId == null ||
+      Number(inv.billingScheduleItemId) === effectiveBillingScheduleItemId
+    );
+  });
+  const existingInvoice = matchedInvoiceRow ? toPlain(matchedInvoiceRow) : null;
 
   // 7. Calculate Treatments using existing helper
+  const batchCourseId = batch?.session?.courseId ?? batch?.session?.course?.courseId ?? null;
   const { treatments, totalDiscount, totalAddCharge } = calculateTreatmentsForStudent(
     student,
     {
@@ -783,6 +945,10 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
       batchPolicies,
       studentPoliciesMap,
       existingInvoice,
+      targetCourseId: student.courseId ?? batchCourseId,
+      targetBatchId,
+      targetYear,
+      targetTerm,
     }
   );
 
