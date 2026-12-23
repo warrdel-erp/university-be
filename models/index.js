@@ -36,7 +36,6 @@ import classSubjectMapperModel from "./classSubjectMapperModel.js";
 import studentElectiveSubjectModel from "./studentElectiveSubjectModel.js";
 import studentMetaData from "./studentMetaData.js";
 import studentClassSectionsHistoryModel from "./studentClassSectionsHistoryModel.js";
-import studentPromotionDecisionModel from "./studentPromotionDecisionModel.js";
 import userModel from "./userModel.js";
 import refreshTokenModel from "./refreshTokenModel.js";
 import employeeModel from "./employeeModel.js";
@@ -233,6 +232,9 @@ curriculumSubjectTermMappingModel.hasMany(studentResultItemModel, { foreignKey: 
 
 studentResultItemModel.belongsTo(assessmentPlanComponentModel, { foreignKey: "assessmentPlanComponentId", as: "assessmentPlanComponent" });
 assessmentPlanComponentModel.hasMany(studentResultItemModel, { foreignKey: "assessmentPlanComponentId", as: "resultItems" });
+
+studentResultItemModel.belongsTo(examinationSessionModel, { foreignKey: "examinationSessionId", as: "examinationSession" });
+examinationSessionModel.hasMany(studentResultItemModel, { foreignKey: "examinationSessionId", as: "resultItems" });
 
 studentResultItemModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
 studentResultItemModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
@@ -604,6 +606,18 @@ studentClassSectionsHistoryModel.belongsTo(classSectionTermModel, {
 classSectionTermModel.hasMany(studentClassSectionsHistoryModel, {
   foreignKey: "class_section_term_id",
   as: "sectionHistoryTerms",
+});
+studentClassSectionsHistoryModel.belongsTo(batchModel, {
+  foreignKey: "batchId",
+  as: "batch",
+});
+studentClassSectionsHistoryModel.belongsTo(batchModel, {
+  foreignKey: "studyBatchId",
+  as: "studyBatch",
+});
+studentClassSectionsHistoryModel.belongsTo(classSectionTermModel, {
+  foreignKey: "target_class_section_term_id",
+  as: "targetClassSectionTerm",
 });
 
 studentMetaData.belongsTo(employeeCodeMasterType, {
@@ -4532,7 +4546,6 @@ export {
   questionPaperBlueprintModel,
   subjectWeightageModel,
   studentClassSectionsHistoryModel,
-  studentPromotionDecisionModel,
   examScheduleRoomCapacityModel,
   studentExamSeatModel,
   studentFeeInvoiceModel,
@@ -4601,9 +4614,11 @@ batchModel.hasMany(classSectionModel, { foreignKey: 'batch_id', as: 'classSectio
 curriculumBatchMappingModel.belongsTo(batchModel, { foreignKey: 'batch_id', as: 'batch' });
 batchModel.hasMany(curriculumBatchMappingModel, { foreignKey: 'batch_id', as: 'curriculumMappings' });
 
-// Student to Session Batch Mapping (batch_id FK)
-studentModel.belongsTo(batchModel, { foreignKey: 'batch_id', as: 'batch' });
-batchModel.hasMany(studentModel, { foreignKey: 'batch_id', as: 'students' });
+// Student to Session Batch Mapping (batch_id = admission batch, study_batch_id = active studying batch)
+studentModel.belongsTo(batchModel, { foreignKey: 'batchId', as: 'batch' });
+batchModel.hasMany(studentModel, { foreignKey: 'batchId', as: 'students' });
+studentModel.belongsTo(batchModel, { foreignKey: 'studyBatchId', as: 'studyBatch' });
+batchModel.hasMany(studentModel, { foreignKey: 'studyBatchId', as: 'studyingStudents' });
 
 // Fee Policy Associations
 feePolicyModel.belongsTo(instituteModel, { foreignKey: 'institute_id', as: 'institute' });
@@ -4997,23 +5012,6 @@ studentDeactiveFinanceAdjustmentLineModel.belongsTo(feeTypeCatalogModel, {
 studentDeactiveFinanceAdjustmentLineModel.belongsTo(feePolicyModel, {
   foreignKey: "feePolicyId",
   as: "feePolicy",
-});
-
-studentPromotionDecisionModel.belongsTo(studentModel, {
-  foreignKey: "student_id",
-  as: "student",
-});
-studentModel.hasMany(studentPromotionDecisionModel, {
-  foreignKey: "student_id",
-  as: "promotionDecisions",
-});
-studentPromotionDecisionModel.belongsTo(batchModel, {
-  foreignKey: "batch_id",
-  as: "batch",
-});
-studentPromotionDecisionModel.belongsTo(classSectionTermModel, {
-  foreignKey: "target_class_section_term_id",
-  as: "targetClassSectionTerm",
 });
 
 studentFeeInvoiceModel.belongsTo(studentDeactiveRequestModel, {

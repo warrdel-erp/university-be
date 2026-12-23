@@ -231,7 +231,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       throw httpError(`Student with ID ${studentId} not found`, 404);
     }
     singleStudentPrefetch = toPlain(studentRow);
-    targetBatchId = singleStudentPrefetch.batchId;
+    targetBatchId = singleStudentPrefetch.studyBatchId ?? singleStudentPrefetch.batchId;
   }
 
   if (!targetBatchId) {
@@ -484,7 +484,9 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       scholarNumber,
       enrollNumber: student.enrollNumber || null,
       admissionNumber: student.admissionNumber || null,
-      batchId: student.batchId,
+      batchId: student.studyBatchId ?? student.batchId,
+      studyBatchId: student.studyBatchId ?? student.batchId,
+      admissionBatchId: student.batchId,
       courseId: student.courseId,
       courseName,
       batch: admissionBatch,
@@ -709,7 +711,7 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   const targetYear = feePlanItem?.year != null ? Number(feePlanItem.year) : null;
 
   // 3. Resolve Batch details
-  const targetBatchId = student.batchId;
+  const targetBatchId = student.studyBatchId ?? student.batchId;
   let batch = feePlanItem?.batch || null;
   if (!batch && targetBatchId) {
     const batchRow = await repo.findBatchById(targetBatchId);

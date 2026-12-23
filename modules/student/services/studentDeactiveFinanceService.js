@@ -210,7 +210,11 @@ export async function buildFinanceWorkspacePayload(
   const libApproval = approvalRows.find((a) => a.department === "LIBRARY") || null;
   const finApproval = approvalRows.find((a) => a.department === "FINANCE") || null;
   const studentBatchId =
-    plainReq.student?.batchId ?? plainReq.student?.batch?.batchId ?? null;
+    plainReq.student?.studyBatchId ??
+    plainReq.student?.batchId ??
+    plainReq.student?.studyBatch?.batchId ??
+    plainReq.student?.batch?.batchId ??
+    null;
 
   const [settlement, penaltyRows, liveData, incomingPayments] = await Promise.all([
     repo.findFinanceSettlementByRequestId(plainReq.id, { transaction }),
@@ -271,7 +275,11 @@ export async function buildFinanceWorkspacePayload(
     }
   } else {
     const evaluated = await evaluateStudentRefundPolicyAdjustments({
-      student: plainReq.student || { studentId: plainReq.studentId, batchId: studentBatchId },
+      student: plainReq.student || {
+        studentId: plainReq.studentId,
+        batchId: studentBatchId,
+        studyBatchId: studentBatchId,
+      },
       invoices: nonDemandInvoices,
       effectiveDate: formatDateOnly(plainReq.effectiveDate),
       referenceDate: formatDateOnly(plainReq.referenceDate || plainReq.requestDate),
@@ -818,7 +826,7 @@ export async function finalizeFinanceApprovalWithinTx({
   const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
     transaction,
   });
-  const studentBatchId = student?.batchId ?? null;
+  const studentBatchId = student?.studyBatchId ?? student?.batchId ?? null;
   const [rawInvoices, existingSettlement] = await Promise.all([
     repo.findGeneratedInvoicesForStudent(requestRow.studentId, { transaction }),
     repo.findFinanceSettlementByRequestId(requestRow.id, { lock: true, transaction }),
@@ -845,7 +853,11 @@ export async function finalizeFinanceApprovalWithinTx({
       : true;
 
   const evaluated = await evaluateStudentRefundPolicyAdjustments({
-    student: student || { studentId: requestRow.studentId, batchId: studentBatchId },
+    student: student || {
+      studentId: requestRow.studentId,
+      batchId: studentBatchId,
+      studyBatchId: studentBatchId,
+    },
     invoices,
     effectiveDate: formatDateOnly(requestRow.effectiveDate),
     referenceDate: formatDateOnly(requestRow.referenceDate || requestRow.requestDate),
@@ -1339,7 +1351,7 @@ export async function generateFinanceDemandInvoice({ requestId, body = {}, authU
       const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
         transaction,
       });
-      const studentBatchId = student?.batchId ?? null;
+      const studentBatchId = student?.studyBatchId ?? student?.batchId ?? null;
       const rawInvoices = await repo.findGeneratedInvoicesForStudent(requestRow.studentId, {
         transaction,
       });
@@ -1358,7 +1370,11 @@ export async function generateFinanceDemandInvoice({ requestId, body = {}, authU
         buildFinanceCycleSnapshot(nonDemandInvoices, schedules);
 
       const evaluated = await evaluateStudentRefundPolicyAdjustments({
-        student: student || { studentId: requestRow.studentId, batchId: studentBatchId },
+        student: student || {
+          studentId: requestRow.studentId,
+          batchId: studentBatchId,
+          studyBatchId: studentBatchId,
+        },
         invoices: nonDemandInvoices,
         effectiveDate: formatDateOnly(requestRow.effectiveDate),
         referenceDate: formatDateOnly(requestRow.referenceDate || requestRow.requestDate),

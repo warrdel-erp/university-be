@@ -65,9 +65,10 @@ function pickApplicableRefundPolicy(studentPolicies = [], batchPolicies = [], st
   if (!batchPolicies.length) return null;
 
   const plainBatches = batchPolicies.map(toPlain);
+  const activeStudyBatchId = student.studyBatchId ?? student.batchId;
   const exactBatch = plainBatches.find((p) =>
     (p.policyBatches || []).some(
-      (pb) => student.batchId && Number(pb.batchId) === Number(student.batchId)
+      (pb) => activeStudyBatchId && Number(pb.batchId) === Number(activeStudyBatchId)
     )
   );
   return exactBatch || plainBatches[0];

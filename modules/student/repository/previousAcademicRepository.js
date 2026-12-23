@@ -231,20 +231,20 @@ export async function getStudentCountsByBatchIds(batchIds) {
     scopeConfig: { academicYear: false },
   }).findAll({
     attributes: [
-      'batchId',
+      'studyBatchId',
       [
         sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('students.student_id'))),
         'studentCount',
       ],
     ],
-    where: { batchId: { [Op.in]: batchIds } },
-    group: ['batchId'],
+    where: { studyBatchId: { [Op.in]: batchIds } },
+    group: ['studyBatchId'],
     raw: true,
     subQuery: false,
   });
 
   for (const row of rows) {
-    countMap.set(Number(row.batchId), Number(row.studentCount) || 0);
+    countMap.set(Number(row.studyBatchId), Number(row.studentCount) || 0);
   }
   return countMap;
 }
@@ -469,7 +469,7 @@ export async function countStudentsByBatchId(batchId) {
   return scoped(models.studentModel, {
     scopeConfig: { academicYear: false },
   }).count({
-    where: { batchId: Number(batchId) },
+    where: { studyBatchId: Number(batchId) },
   });
 }
 
@@ -597,7 +597,7 @@ export async function findStudentsByCourseBatch(courseId, batchYear, sessionId, 
 
   const where = {};
   if (resolvedBatchId) {
-    where.batchId = resolvedBatchId;
+    where.studyBatchId = resolvedBatchId;
   }
 
   return scoped(models.studentModel, {
@@ -613,6 +613,7 @@ export async function findStudentsByCourseBatch(courseId, batchYear, sessionId, 
       'scholarNumber',
       'admissionNumber',
       'batchId',
+      'studyBatchId',
       'classSectionTermId',
       'sessionId',
     ],
@@ -620,6 +621,12 @@ export async function findStudentsByCourseBatch(courseId, batchYear, sessionId, 
       {
         model: models.batchModel,
         as: 'batch',
+        required: false,
+        attributes: ['batchId', 'batch', 'sessionId'],
+      },
+      {
+        model: models.batchModel,
+        as: 'studyBatch',
         required: false,
         attributes: ['batchId', 'batch', 'sessionId'],
       },
@@ -656,7 +663,7 @@ export async function findStudentsByBatchAndYear(batchId, year = null, options =
   }
 
   const where = {
-    batchId: bId,
+    studyBatchId: bId,
   };
   if (options.courseId) {
     where.courseId = Number(options.courseId);
@@ -691,6 +698,7 @@ export async function findStudentsByBatchAndYear(batchId, year = null, options =
       'enrollNumber',
       'scholarNumber',
       'batchId',
+      'studyBatchId',
       'batchYear',
       'classSectionTermId',
       'sessionId',
@@ -699,6 +707,12 @@ export async function findStudentsByBatchAndYear(batchId, year = null, options =
       {
         model: models.batchModel,
         as: 'batch',
+        required: false,
+        attributes: ['batchId', 'batch', 'sessionId'],
+      },
+      {
+        model: models.batchModel,
+        as: 'studyBatch',
         required: false,
         attributes: ['batchId', 'batch', 'sessionId'],
       },
@@ -785,7 +799,7 @@ export async function findStudentsWithTermResultItems(
 
   const where = {};
   if (resolvedBatchId) {
-    where.batchId = resolvedBatchId;
+    where.studyBatchId = resolvedBatchId;
   }
   if (classSectionTermIds.length > 0) {
     where.classSectionTermId = { [Op.in]: classSectionTermIds };
@@ -835,6 +849,8 @@ export async function findStudentsWithTermResultItems(
       'enrollNumber',
       'scholarNumber',
       'admissionNumber',
+      'batchId',
+      'studyBatchId',
       'sessionId',
     ],
     include,

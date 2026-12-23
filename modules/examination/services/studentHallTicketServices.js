@@ -60,8 +60,20 @@ function mapStudentRow(raw, dbStatus) {
     lastName: student.lastName || null,
     courseId: student.courseId,
     courseName: student.course ? student.course.courseName : null,
-    batchId: student.batchId || (student.batch ? student.batch.batchId : null) || null,
-    batch: student.batch ? student.batch.batch : null,
+    batchId:
+      student.studyBatchId ||
+      student.batchId ||
+      (student.studyBatch ? student.studyBatch.batchId : null) ||
+      (student.batch ? student.batch.batchId : null) ||
+      null,
+    admissionBatchId: student.batchId || (student.batch ? student.batch.batchId : null) || null,
+    studyBatchId:
+      student.studyBatchId ||
+      student.batchId ||
+      (student.studyBatch ? student.studyBatch.batchId : null) ||
+      (student.batch ? student.batch.batchId : null) ||
+      null,
+    batch: student.studyBatch ? student.studyBatch.batch : (student.batch ? student.batch.batch : null),
     sessionId: raw.mapperSessionId,
     sessionName: student.studentSession ? student.studentSession.sessionName : null,
     term: raw.classSectionTerm ? raw.classSectionTerm.term : null,
@@ -856,8 +868,26 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
     term: st && st.studentClassSectionTerm ? st.studentClassSectionTerm.term : null,
     courseId: st ? st.courseId : null,
     courseName: st && st.course ? st.course.courseName : null,
-    batchId: st ? (st.batchId || (st.batch ? st.batch.batchId : null) || null) : null,
-    batch: st && st.batch ? st.batch.batch : null,
+    batchId: st
+      ? (st.studyBatchId ||
+          st.batchId ||
+          (st.studyBatch ? st.studyBatch.batchId : null) ||
+          (st.batch ? st.batch.batchId : null) ||
+          null)
+      : null,
+    admissionBatchId: st
+      ? (st.batchId || (st.batch ? st.batch.batchId : null) || null)
+      : null,
+    studyBatchId: st
+      ? (st.studyBatchId ||
+          st.batchId ||
+          (st.studyBatch ? st.studyBatch.batchId : null) ||
+          (st.batch ? st.batch.batchId : null) ||
+          null)
+      : null,
+    batch: st
+      ? (st.studyBatch ? st.studyBatch.batch : st.batch ? st.batch.batch : null)
+      : null,
     sessionId: st ? st.sessionId : null,
     sessionName: st && st.studentSession ? st.studentSession.sessionName : (es ? es.sessionName : null),
     academicYearTitle: academicYear ? academicYear.yearTitle : null,
@@ -879,7 +909,12 @@ async function fetchHallTicketWithSchedules(ticket, transaction) {
     : null;
   const courseId = student.courseId;
   const sessionId = student.sessionId;
-  const batchId = student.batchId || (student.batch ? student.batch.batchId : null) || null;
+  const batchId =
+    student.studyBatchId ||
+    student.batchId ||
+    (student.studyBatch ? student.studyBatch.batchId : null) ||
+    (student.batch ? student.batch.batchId : null) ||
+    null;
 
   if (term == null || courseId == null || sessionId == null) {
     return flattenHallTicketDetail(ticket, [], [], new Map());

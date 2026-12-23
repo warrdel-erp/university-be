@@ -385,6 +385,7 @@ export async function findStudentForPaymentDetails(studentId, options = {}) {
       "courseId",
       "sessionId",
       "batchId",
+      "studyBatchId",
     ],
     include: [
       {
@@ -545,6 +546,7 @@ export async function findStudentsByIdsForPaymentList(studentIds, options = {}) 
       "courseId",
       "sessionId",
       "batchId",
+      "studyBatchId",
       "email",
       "mobileNumber",
       "enrollNumber",
@@ -578,6 +580,7 @@ export async function findStudentCourseSessionById(studentId, options = {}) {
       "courseId",
       "sessionId",
       "batchId",
+      "studyBatchId",
       "email",
       "mobileNumber",
       "enrollNumber",

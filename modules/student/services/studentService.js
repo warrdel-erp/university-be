@@ -310,6 +310,9 @@ export async function addStudent(
       if (!info.batchId && resolvedBatchId) {
         info.batchId = Number(resolvedBatchId);
       }
+      if (!info.studyBatchId && (info.batchId || resolvedBatchId)) {
+        info.studyBatchId = Number(info.batchId ?? resolvedBatchId);
+      }
       if (!info.sessionId && resolvedSessionId) {
         info.sessionId = Number(resolvedSessionId);
       }
@@ -398,8 +401,19 @@ export async function addStudent(
       await historyRepository.createHistory(
         {
           studentId,
+          universityId: student.dataValues.universityId ?? universityId,
+          instituteId: student.dataValues.instituteId ?? info.instituteId,
+          campusId: student.dataValues.campusId ?? info.campusId ?? null,
+          batchId: student.dataValues.batchId ?? info.batchId ?? null,
+          studyBatchId:
+            student.dataValues.studyBatchId ??
+            info.studyBatchId ??
+            student.dataValues.batchId ??
+            info.batchId ??
+            null,
           classSectionsId: historyClassSectionsId,
           classSectionTermId: studentPayload.classSectionTermId,
+          currentTerm: info.term ?? termPlain.term ?? null,
           status: "current",
           createdBy,
         },
@@ -492,6 +506,7 @@ export async function addStudent(
       courseId: plainStudent.courseId,
       sessionId: plainStudent.sessionId,
       batchId: plainStudent.batchId,
+      studyBatchId: plainStudent.studyBatchId ?? plainStudent.batchId ?? null,
       academicYearId: mapperAcademicYearId,
       userId,
       student: plainStudent,
@@ -1026,6 +1041,9 @@ export async function importStudentData(excelData, data = {}) {
           convertedData.batchId = Number(resolvedBatchId);
         }
       }
+      if (!convertedData.studyBatchId && convertedData.batchId) {
+        convertedData.studyBatchId = Number(convertedData.batchId);
+      }
 
       convertedData.affiliatedUniversityId = normalizeAffiliatedUniversityId(
         convertedData.affiliatedUniversityId,
@@ -1074,10 +1092,21 @@ export async function importStudentData(excelData, data = {}) {
       // Step 8: Prepare student-class mapping
       studentMapping.push({
         studentId: result.dataValues.studentId,
+        universityId: result.dataValues.universityId,
+        instituteId: result.dataValues.instituteId,
+        campusId: result.dataValues.campusId ?? convertedData.campusId ?? null,
+        batchId: result.dataValues.batchId ?? convertedData.batchId ?? null,
+        studyBatchId:
+          result.dataValues.studyBatchId ??
+          convertedData.studyBatchId ??
+          result.dataValues.batchId ??
+          convertedData.batchId ??
+          null,
         createdBy: result.dataValues.createdBy,
         academicYearId: mapperAcademicYearId,
         classSectionTermId: result.dataValues.classSectionTermId,
         classSectionsId: placement.classSectionsId,
+        currentTerm: placement.term ?? null,
         sessionId: result.dataValues.sessionId,
       });
 
@@ -1110,8 +1139,14 @@ export async function importStudentData(excelData, data = {}) {
       for (const mapping of studentMapping) {
         historyEntries.push({
           studentId: mapping.studentId,
+          universityId: mapping.universityId,
+          instituteId: mapping.instituteId,
+          campusId: mapping.campusId ?? null,
+          batchId: mapping.batchId ?? null,
+          studyBatchId: mapping.studyBatchId ?? mapping.batchId ?? null,
           classSectionsId: mapping.classSectionsId,
           classSectionTermId: mapping.classSectionTermId,
+          currentTerm: mapping.currentTerm ?? null,
           status: "current",
           createdBy: mapping.createdBy,
         });
@@ -1307,6 +1342,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
   "sessionId",
   "classSectionTermId",
   "batchId",
+  "studyBatchId",
   "scholarNumber",
   "enrollNumber",
   "admissionNumber",
@@ -1358,6 +1394,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
 const STUDENT_UPDATE_OPTIONAL_FK_KEYS = new Set([
   "specializationId",
   "batchId",
+  "studyBatchId",
 ]);
 
 const STUDENT_UPDATE_NUMERIC_FIELDS = new Set([
@@ -1656,10 +1693,13 @@ export async function sectionStudentMapping(data, createdBy) {
         { transaction },
       );
       if (placement?.classSectionsId) {
+        const sectionBatchId = placement.classSection?.batchId;
         await historyRepository.createHistory({
           studentId: id,
           classSectionsId: placement.classSectionsId,
           classSectionTermId: entryData.classSectionTermId,
+          currentTerm: placement.term ?? null,
+          ...(sectionBatchId != null ? { studyBatchId: Number(sectionBatchId) } : {}),
           status: "current",
           createdBy,
         }, transaction);
@@ -1667,6 +1707,9 @@ export async function sectionStudentMapping(data, createdBy) {
 
       await studentRepository.updateStudentDetails(id, {
         classSectionTermId: entryData.classSectionTermId,
+        ...(placement?.classSection?.batchId != null
+          ? { studyBatchId: Number(placement.classSection.batchId) }
+          : {}),
       }, transaction);
 
       results.push(result);
@@ -2202,13 +2245,23 @@ export async function promoteStudent(data) {
     totalTerms,
   );
 
-  if (!promotionStep || currentTerm >= totalTerms) {
+  const targetTerm = Number(targetTermPlain.term);
+  const currentYearGroup = termsPerYear > 0 ? Math.ceil(currentTerm / termsPerYear) : 1;
+  const finalTermRepeatFirstTerm = (currentYearGroup - 1) * (termsPerYear || 1) + 1;
+  const isYearRepeatTarget =
+    (promotionStep?.crossYear && targetTerm === promotionStep.repeatFirstTerm) ||
+    (Boolean(data.isYearRepeat) &&
+      currentTerm >= totalTerms &&
+      targetTerm === finalTermRepeatFirstTerm);
+
+  if ((!promotionStep || currentTerm >= totalTerms) && !isYearRepeatTarget) {
     throw new Error("Student has already reached the final term");
   }
 
-  const targetTerm = Number(targetTermPlain.term);
-  const isYearRepeatTarget = promotionStep.crossYear && targetTerm === promotionStep.repeatFirstTerm;
-  if (targetTerm !== promotionStep.nextTerm && !isYearRepeatTarget) {
+  if (
+    !isYearRepeatTarget &&
+    (!promotionStep || targetTerm !== promotionStep.nextTerm)
+  ) {
     throw new Error(
       "Target classSectionTermId must be the next term after the student's current term",
     );
@@ -2216,7 +2269,11 @@ export async function promoteStudent(data) {
   if (isYearRepeatTarget) {
     const curAyId = currentSection?.academicYearId ?? null;
     const tgtAyId = targetSection.academicYearId ?? null;
-    if (curAyId && tgtAyId && Number(tgtAyId) === Number(curAyId)) {
+    const sameBatch =
+      currentSection?.batchId == null ||
+      targetSection.batchId == null ||
+      Number(targetSection.batchId) === Number(currentSection.batchId);
+    if (sameBatch && curAyId && tgtAyId && Number(tgtAyId) === Number(curAyId)) {
       throw new Error("Repeat first-term section must belong to the next academic year");
     }
   }
@@ -2230,36 +2287,35 @@ export async function promoteStudent(data) {
   const historyStatus = data.previousHistoryStatus === "failed" ? "failed" : "passed";
 
   const runPromotion = async (transaction) => {
+    const resolvedNextStudyBatchId =
+      targetSection.batchId != null
+        ? Number(targetSection.batchId)
+        : (studentPlain.studyBatchId ?? studentPlain.batchId ?? null);
+
     const result = await studentRepository.promoteStudent(
       data.studentId,
       {
         classSectionTermId: targetClassSectionTermId,
         sessionId: nextSessionId,
-        ...(targetSection.batchId != null && { batchId: Number(targetSection.batchId) }),
+        ...(resolvedNextStudyBatchId != null && { studyBatchId: Number(resolvedNextStudyBatchId) }),
       },
       transaction,
     );
 
-    if (oldClassSectionId) {
-      await historyRepository.createHistory(
-        {
-          studentId: data.studentId,
-          classSectionsId: oldClassSectionId,
-          classSectionTermId: currentClassSectionTermId,
-          status: historyStatus,
-          createdBy,
-        },
-        transaction,
-      );
-    }
-
-    await historyRepository.createHistory(
+    await historyRepository.transitionCurrentHistory(
       {
         studentId: data.studentId,
-        classSectionsId: targetClassSectionsId,
-        classSectionTermId: targetClassSectionTermId,
-        status: "current",
+        previousClassSectionsId: oldClassSectionId,
+        previousClassSectionTermId: currentClassSectionTermId,
+        previousCurrentTerm: currentTerm,
+        previousStatus: historyStatus,
+        nextClassSectionsId: targetClassSectionsId,
+        nextClassSectionTermId: targetClassSectionTermId,
+        nextCurrentTerm: targetTerm,
+        nextBatchId: studentPlain.batchId,
+        nextStudyBatchId: resolvedNextStudyBatchId,
         createdBy,
+        decision: data.decision ?? null,
       },
       transaction,
     );
@@ -2273,12 +2329,14 @@ export async function promoteStudent(data) {
           classSectionsId: oldClassSectionId,
           sessionId: studentPlain.sessionId,
           batchId: studentPlain.batchId,
+          studyBatchId: studentPlain.studyBatchId ?? studentPlain.batchId ?? null,
         },
         current: {
           classSectionTermId: targetClassSectionTermId,
           classSectionsId: targetClassSectionsId,
           sessionId: nextSessionId,
-          batchId: targetSection.batchId || studentPlain.batchId,
+          batchId: studentPlain.batchId,
+          studyBatchId: resolvedNextStudyBatchId,
           year: targetSection.year,
           activeYear: targetSection.activeYear,
         },

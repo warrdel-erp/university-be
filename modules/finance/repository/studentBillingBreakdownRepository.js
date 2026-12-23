@@ -19,6 +19,7 @@ export async function findStudentById(studentId, options = {}) {
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
       "sessionId",
       "instituteId",
@@ -248,7 +249,7 @@ export async function findBillingScheduleItemWithDetails(billingScheduleItemId, 
 export async function findStudentsByBatch({ batchId, studentId, search } = {}, options = {}) {
   const where = {};
   if (batchId) {
-    where.batchId = Number(batchId);
+    where.studyBatchId = Number(batchId);
   }
   if (studentId) {
     where.studentId = Number(studentId);
@@ -278,6 +279,7 @@ export async function findStudentsByBatch({ batchId, studentId, search } = {}, o
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
       "sessionId",
       "instituteId",

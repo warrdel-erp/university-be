@@ -134,15 +134,15 @@ const activeCalendarYear = Number(academicCtx?.activeBatchYear);
   if (batchIds.length) {
     const countRows = await scoped(models.studentModel).findAll({
       attributes: [
-        'batchId',
+        'studyBatchId',
         [sequelize.fn('COUNT', sequelize.fn('DISTINCT', sequelize.col('student_id'))), 'studentCount'],
       ],
-      where: { batchId: { [Op.in]: batchIds } },
-      group: ['batchId'],
+      where: { studyBatchId: { [Op.in]: batchIds } },
+      group: ['studyBatchId'],
       raw: true,
     });
     for (const row of countRows) {
-      studentCountMap.set(Number(row.batchId), Number(row.studentCount) || 0);
+      studentCountMap.set(Number(row.studyBatchId), Number(row.studentCount) || 0);
     }
   }
 
@@ -494,7 +494,7 @@ export async function getBatches(curriculumId) {
     let studentCount = 0;
     if (m.batchId) {
       studentCount = await models.studentModel.count({
-        where: { batchId: m.batchId },
+        where: { studyBatchId: m.batchId },
       });
     } else if (m.batch) {
       studentCount = await curriculumRepository.countStudentsForCourseBatch(
@@ -1132,7 +1132,9 @@ export async function unmapBatch(curriculumBatchMappingId) {
   let studentCount = 0;
   if (mapping.batchId) {
     studentCount = await models.studentModel.count({
-      where: { batchId: mapping.batchId },
+      where: {
+        [Op.or]: [{ batchId: mapping.batchId }, { studyBatchId: mapping.batchId }],
+      },
     });
   } else if (mapping.batch) {
     studentCount = await curriculumRepository.countStudentsForCourseBatch(
