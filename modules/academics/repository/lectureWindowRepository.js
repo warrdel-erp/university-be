@@ -4,12 +4,22 @@ import { scoped } from "../../../utility/scoped.js";
 
 const excludeMeta = ["createdAt", "updatedAt", "createdBy", "updatedBy"];
 
-function buildLectureWindowIncludes(filters = {}) {
+function s3FileInclude() {
+  return {
+    model: model.s3FileModel,
+    as: "s3File",
+    attributes: ["id", "entityType", "entityId", "size", "mime", "status", "s3Key", "originalName"],
+    required: false,
+  };
+}
+
+function buildLectureWindowIncludes(filters = {}, { includeS3 = false } = {}) {
   const lessonWhere = filters.lessonId != null
     ? { lessonId: Number(filters.lessonId) }
     : undefined;
 
   return [
+    ...(includeS3 ? [s3FileInclude()] : []),
     {
       model: model.subjectModel,
       as: "lectureWindowSubject",
@@ -33,6 +43,7 @@ function buildLectureWindowIncludes(filters = {}) {
       required: filters.lessonId != null,
       where: lessonWhere,
       include: [
+        ...(includeS3 ? [s3FileInclude()] : []),
         {
           model: model.topicModel,
           as: "topicSession",
@@ -69,7 +80,7 @@ export async function getLectureWindows(filters = {}) {
   return scoped(model.lectureWindowModel).findAll({
     attributes: { exclude: excludeMeta },
     where,
-    include: buildLectureWindowIncludes(filters),
+    include: buildLectureWindowIncludes(filters, { includeS3: true }),
     order: [
       ["startDate", "DESC"],
       ["lectureWindowId", "DESC"],

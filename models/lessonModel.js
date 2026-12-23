@@ -10,6 +10,7 @@ import universityModel from "./universityModel.js";
 import employeeModel from "./employeeModel.js";
 import lectureWindowModel from "./lectureWindowModel.js";
 import s3FileModel from "./s3FileModel.js";
+import { jsonColumnAccessors } from "../utility/jsonColumn.js";
 
 const lessonModel = sequelize.define(
     'lesson',
@@ -88,8 +89,9 @@ const lessonModel = sequelize.define(
             allowNull: false,
         },
         description: {
-            type: DataTypes.STRING,
-            allowNull: true
+            type: DataTypes.JSON,
+            allowNull: true,
+            ...jsonColumnAccessors('description')
         },
         s3FileId: {
             type: DataTypes.INTEGER,

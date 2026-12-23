@@ -30,6 +30,11 @@ const optionalPositiveId = z.preprocess(
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD');
 
+const jsonDescriptionSchema = z
+    .union([z.record(z.string(), z.any()), z.array(z.any()), z.string()])
+    .nullable()
+    .optional();
+
 const lectureWindowBodySchema = z.object({
     subjectId: positiveIntegerId,
     userId: optionalPositiveId,
@@ -37,7 +42,8 @@ const lectureWindowBodySchema = z.object({
     startDate: dateString,
     endDate: dateString,
     name: z.string().optional(),
-    description: z.string().optional(),
+    description: jsonDescriptionSchema,
+    s3FileId: optionalPositiveId,
 }).strict();
 
 const lectureWindowListQuerySchema = z.object({
@@ -61,8 +67,9 @@ const lectureWindowUpdateSchema = z.object({
     startDate: dateString.optional(),
     endDate: dateString.optional(),
     name: z.string().optional(),
-    description: z.string().optional(),
+    description: jsonDescriptionSchema,
     lessonIds: z.array(positiveIntegerId).optional(),
+    s3FileId: optionalPositiveId,
 }).strict();
 
 router.post('/', userAuth, checkAccess(PERMISSIONS.LESSON_PLAN_BUILDER_ADD.value, null), validate({ body: lectureWindowBodySchema }), addLectureWindow);
