@@ -667,8 +667,40 @@ export async function mapStudentWithFeePolicies(body, authUser = {}) {
   }
 
   return withAuditEvent(AUDIT_EVENTS.FEE_POLICY_STUDENT_MAP, async ({ transaction }) => {
-    if (replace) {
-      for (const sid of distinctStudentIds) {
+    const invoicedStudentIds = await feePolicyRepo.findInvoicedStudentIds(distinctStudentIds, {
+      transaction,
+    });
+    const eligibleStudentIds = distinctStudentIds.filter(
+      (id) => !invoicedStudentIds.has(Number(id))
+    );
+    if (!eligibleStudentIds.length) {
+      throw httpError(
+        "Cannot apply or replace fee policy because invoice is already generated.",
+        400
+      );
+    }
+
+    const eligiblePairs = uniquePairs.filter(
+      (pair) => !invoicedStudentIds.has(Number(pair.studentId))
+    );
+
+    let finalPairs = eligiblePairs;
+    if (!replace) {
+      const existingEffectKeys = await feePolicyRepo.findExistingPolicyEffectsByStudentIds(
+        eligibleStudentIds,
+        { transaction }
+      );
+      finalPairs = eligiblePairs.filter(
+        (pair) => !existingEffectKeys.has(`${pair.studentId}_${pair.effect}`)
+      );
+      if (!finalPairs.length) {
+        throw httpError(
+          "Selected student(s) already have an active policy of this type. Enable replace to override.",
+          400
+        );
+      }
+    } else {
+      for (const sid of eligibleStudentIds) {
         if (effect) {
           await feePolicyRepo.deleteFeePolicyStudents({ studentId: sid, effect }, { transaction });
         } else {
@@ -677,7 +709,7 @@ export async function mapStudentWithFeePolicies(body, authUser = {}) {
       }
     }
 
-    const rows = uniquePairs.map((pair) => {
+    const rows = finalPairs.map((pair) => {
       const student = studentMap.get(pair.studentId);
       const policy = policyMap.get(pair.feePolicyId);
       return {
