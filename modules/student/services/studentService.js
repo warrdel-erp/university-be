@@ -1390,6 +1390,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
   "parentNumber",
   "aadharNumber",
   "panNumber",
+  "abcId",
   "AdditionalNotes",
   "bankName",
   "accountNumber",
@@ -1445,7 +1446,8 @@ function pickStudentUpdatePayload(info) {
       continue;
     }
     const shouldCoerceNumber =
-      (key.endsWith("Id") || STUDENT_UPDATE_NUMERIC_FIELDS.has(key)) &&
+      ((key.endsWith("Id") && key !== "abcId") ||
+        STUDENT_UPDATE_NUMERIC_FIELDS.has(key)) &&
       value !== null &&
       typeof value === "string" &&
       /^\d+$/.test(value);

@@ -34,6 +34,16 @@ const assignTemporaryRollSchema = z.object({
     selections: selectionsSchema,
 });
 
+const updateTemporaryRollSchema = z.object({
+    examinationSessionId: z.coerce.number().int().positive("examinationSessionId must be positive"),
+    studentId: z.coerce.number().int().positive("studentId must be positive"),
+    temporaryRollNumber: z
+        .string({ required_error: "temporaryRollNumber is required" })
+        .trim()
+        .min(1, "temporaryRollNumber cannot be empty")
+        .max(100, "temporaryRollNumber must be at most 100 characters"),
+});
+
 const parsePositiveIdList = (val) => {
     if (val === undefined || val === null || val === "") return undefined;
     const raw = Array.isArray(val) ? val : String(val).split(",");
@@ -197,6 +207,9 @@ router.get("/temporaryRollPreview/:examinationSessionId", userAuth, validate({ p
 
 // 6c. Assign temporary roll numbers for students missing roll numbers before generation
 router.post("/assignTemporaryRollNumbers", userAuth, validate({ body: assignTemporaryRollSchema }), studentHallTicketController.assignTemporaryRollNumbers);
+
+// 6d. Update temporary roll number for a single student without a permanent roll number
+router.patch("/assignTemporaryRollNumbers", userAuth, validate({ body: updateTemporaryRollSchema }), studentHallTicketController.updateTemporaryRollNumbers);
 
 // 7. Get one student's detailed eligibility before generating ticket
 router.get("/eligibility/:examinationSessionId/:studentId", userAuth, validate({ params: studentEligibilityParamsSchema }), studentHallTicketController.getStudentEligibilityDetails);
