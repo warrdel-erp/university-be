@@ -213,6 +213,7 @@ export async function getExamScheduleSlot(examScheduleId) {
       "curriculumSubjectTermMappingId",
       "subjectId",
       "term",
+      "examinationSessionId",
       "published",
     ],
     include: [
@@ -471,6 +472,16 @@ export async function getOccupiedCapacitiesForDateSlot(examDate, examinationSess
     acc[r.classRoomSectionId] = Number(r.totalUsedCapacity || 0);
     return acc;
   }, {});
+}
+
+export async function countMarkedAttendanceByRoomCapacityId(examScheduleRoomCapacityId, transaction = null) {
+  return await model.examAttendanceModel.count({
+    where: {
+      examScheduleRoomCapacityId: Number(examScheduleRoomCapacityId),
+      attendanceStatus: { [Op.in]: ["PRESENT", "ABSENT"] },
+    },
+    transaction,
+  });
 }
 
 export async function deleteAssociatedSeatsAndAttendance(examScheduleRoomCapacityId, transaction = null) {

@@ -9,7 +9,10 @@ import {
   ELIGIBILITY_REVIEW_REASON_CODE,
   ELIGIBILITY_STATUS_LABEL,
 } from "../../../constant.js";
-import { resolveHallTicketStatus } from "../../../utility/hallTicketEligibility.js";
+import {
+  resolveHallTicketStatus,
+  resolveStudentExamRollNumber,
+} from "../../../utility/hallTicketEligibility.js";
 
 export function checkDocuments(st, reviewReasons) {
   if (st.documentStatus === DOCUMENT_STATUS.PENDING) {
@@ -37,18 +40,20 @@ export function checkDocuments(st, reviewReasons) {
   }
 }
 
-export function checkRegistration(st, reviewReasons) {
-  const isMissingEnroll =
-    st.enrollNumber === null ||
-    st.enrollNumber === undefined ||
-    String(st.enrollNumber).trim() === "";
+export function checkRegistration(st, reviewReasons, eligibilityRecord = null) {
+  const resolvedEligibility =
+    eligibilityRecord ??
+    (st.examinationSessionEligibilities && st.examinationSessionEligibilities.length > 0
+      ? st.examinationSessionEligibilities[0]
+      : null);
+  const rollInfo = resolveStudentExamRollNumber(st, resolvedEligibility);
 
-  if (isMissingEnroll) {
+  if (!rollInfo.hasRollNumber) {
     reviewReasons.push({
-      code: ELIGIBILITY_REVIEW_REASON_CODE.MISSING_ENROLLMENT_NUMBER,
-      title: "Missing enrollment number",
+      code: ELIGIBILITY_REVIEW_REASON_CODE.MISSING_ROLL_NUMBER,
+      title: "Missing roll number",
       severity: "error",
-      message: "Student cannot be eligible for examination without an Enrollment Number.",
+      message: "Student cannot be eligible for examination without a Roll Number.",
     });
   }
 
@@ -234,9 +239,14 @@ export function calculateStudentEligibility(rawRecord) {
   // --------------------------------
 
   const reviewReasons = [];
+  const eligibilityRecord =
+    rawRecord.eligibilityRecord ??
+    (st.examinationSessionEligibilities && st.examinationSessionEligibilities.length > 0
+      ? st.examinationSessionEligibilities[0]
+      : null);
 
   // Break down into checks
-  checkRegistration(st, reviewReasons);
+  checkRegistration(st, reviewReasons, eligibilityRecord);
   checkDocuments(st, reviewReasons);
   const invoiceKPIs = checkInvoices(st, reviewReasons);
   checkAttendance(attendanceKPIs, reviewReasons);
@@ -265,6 +275,7 @@ export function calculateStudentEligibility(rawRecord) {
   // --------------------------------
 
   const hallTicket = (st.hallTickets || [])[0] ?? null;
+  const rollInfo = resolveStudentExamRollNumber(st, eligibilityRecord, hallTicket);
 
   const isGenerated = !!hallTicket;
   const isPublished = hallTicket?.isPublished ?? false;
@@ -312,11 +323,20 @@ export function calculateStudentEligibility(rawRecord) {
     markAsEligible: hallTicket?.markAsEligible ?? false,
 
     hallTicketId: hallTicket?.id ?? null,
+    versionCount: hallTicket ? Number(hallTicket.versionCount || 1) : 0,
 
     student: {
       studentId: st.studentId,
 
-      enrollmentNumber: st.enrollNumber ?? null,
+      scholarNumber: st.scholarNumber ?? null,
+
+      rollNumber: rollInfo.rollNumber,
+
+      permanentRollNumber: rollInfo.permanentRollNumber,
+
+      temporaryRollNumber: rollInfo.temporaryRollNumber,
+
+      isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
 
       studentName: [st.firstName, st.middleName, st.lastName]
         .filter(Boolean)
