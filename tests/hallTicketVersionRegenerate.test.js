@@ -203,6 +203,58 @@ describe("Hall Ticket Delete + Insert Regeneration & versionCount Lifecycle", ()
     );
   });
 
+  test("getSchedulesWithSubjectsForExaminationSession falls back when batchId is null or term lives on curriculum mapping", async () => {
+    jest.resetModules();
+
+    const fallbackRows = [
+      {
+        examScheduleId: 55,
+        batchId: null,
+        term: null,
+        curriculumSubjectTermMapping: { curriculumSubjectTermMappingId: 88, term: 4 },
+        subject: { subjectId: 201, subjectName: "Design Studio", subjectCode: "AR401" },
+      },
+    ];
+
+    const findAllSpy = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(fallbackRows);
+
+    await jest.unstable_mockModule("../utility/scoped.js", () => ({
+      buildScope: jest.fn(() => ({})),
+      scoped: jest.fn((m) => m),
+    }));
+
+    await jest.unstable_mockModule("../models/index.js", () => ({
+      examScheduleModel: {
+        tableName: "exam_schedule",
+        findAll: findAllSpy,
+      },
+      subjectModel: { tableName: "subject", scopeConfig: {} },
+      examinationSessionSlotModel: { tableName: "examination_session_slot" },
+      batchModel: { tableName: "batch" },
+      curriculumSubjectTermMappingModel: { tableName: "curriculum_subject_term_mapping" },
+    }));
+
+    const repo = await import(
+      "../modules/examination/repository/studentHallTicketRepository.js"
+    );
+
+    const rows = await repo.getSchedulesWithSubjectsForExaminationSession(3, {
+      courseId: 47,
+      sessionId: 32,
+      term: 4,
+      batchId: 40,
+    });
+
+    expect(findAllSpy).toHaveBeenCalledTimes(2);
+    const secondCallArgs = findAllSpy.mock.calls[1][0];
+    expect(secondCallArgs.subQuery).toBe(false);
+    expect(secondCallArgs.where.examinationSessionId).toBe(3);
+    expect(rows).toEqual(fallbackRows);
+  });
+
   test("getHallTicketHistory pairs DELETE+CREATE and ROLL_UPDATED logs with timestamps and roll numbers", async () => {
     jest.resetModules();
 
@@ -332,5 +384,250 @@ describe("Hall Ticket Delete + Insert Regeneration & versionCount Lifecycle", ()
         isTemporaryRollNumber: true,
       }),
     ]);
+  });
+
+  test("getHallTicketById preserves existing fields and populates admit card details with Theory/Practical split", async () => {
+    jest.resetModules();
+
+    const ticket = {
+      id: 99,
+      qr: "qr-uuid-99",
+      examinationSessionId: 3,
+      academicYearId: 87,
+      studentId: 2174,
+      instituteId: 12,
+      universityId: 4,
+      versionCount: 1,
+      isBlocked: false,
+      isPublished: true,
+      publishedAt: "2026-12-24T04:48:33.000Z",
+      blockedAt: null,
+      createdAt: "2026-12-24T04:48:33.000Z",
+      updatedAt: "2026-12-24T04:48:33.000Z",
+      rollNumber: "26EAAAR029",
+      permanentRollNumber: "26EAAAR029",
+      isTemporaryRollNumber: false,
+      student: {
+        studentId: 2174,
+        firstName: "Dakshita",
+        middleName: null,
+        lastName: "Agrawal",
+        scholarNumber: "Asa@rj03/P1/2026/100001",
+        rollNumber: "26EAAAR029",
+        fatherName: "Harish Agrawal",
+        motherName: "Anita Agrawal",
+        abcId: "618616672148",
+        studentPhoto: "students/dakshita-photo.jpg",
+        signature: "students/dakshita-sign.png",
+        courseId: 47,
+        specializationId: 12,
+        sessionId: 32,
+        batchId: 40,
+        admissionBatchId: 40,
+        studyBatchId: 40,
+        studentClassSectionTerm: { term: 1 },
+        batch: { batchId: 40, batch: 2026 },
+        studyBatch: { batchId: 40, batch: 2026 },
+        session: { sessionId: 32, sessionName: "Dec-2026" },
+        course: {
+          courseId: 47,
+          courseName: "B.Arch.",
+          courseCode: "BAR001",
+          termType: "Sem",
+          affiliated: {
+            affiliatedUniversityId: 9,
+            affiliatedUniversityName: "RTU, Kota",
+            affiliatedUniversityCode: "RTU",
+          },
+          courseProgram: {
+            departmentName: "Architecture",
+          },
+        },
+        specialization: {
+          specializationId: 12,
+          specializationName: "ARCHITECTURE",
+          specializationCode: "ARCH",
+        },
+        affiliatedUniversity: null,
+        campus: {
+          campusId: 3,
+          campusName: "Jaipur",
+          campusCode: "JPR",
+          addressLine: "ISI-4, RIICO, Sitapura, Jaipur",
+          administratorEmail: "ysr@aayojan.edu.in",
+        },
+      },
+      institute: {
+        instituteId: 12,
+        instituteName: "Aayojan School of Architecture, Jaipur",
+        instituteCode: "ASA",
+        campusData: null,
+      },
+      university: {
+        universityId: 4,
+        universityName: "Aayojan University",
+      },
+      examinationSession: {
+        examinationSessionId: 3,
+        academicYear: { academicYearTitle: "2026-27" },
+        assessmentTypeId: 49,
+        examType: "EXAMINATION",
+        examName: "UNIVERSITY EXAM-SESSION 2026-27",
+        examStartDate: "2026-12-01",
+        examEndDate: "2026-12-20",
+      },
+    };
+
+    const schedules = [
+      {
+        examScheduleId: 101,
+        subjectId: 501,
+        batchId: null,
+        term: null,
+        curriculumSubjectTermMappingId: 301,
+        curriculumSubjectTermMapping: { curriculumSubjectTermMappingId: 301, term: 1 },
+        examDate: "2026-12-02",
+        examTime: "10:00:00",
+        duration: "150",
+        type: "Theory",
+        batch: null,
+        examinationSessionSlot: {
+          examinationSessionSlotId: 1,
+          slotNumber: 1,
+          startTime: "10:00:00",
+          endTime: "12:30:00",
+          durationMinutes: 150,
+        },
+        subjectSchedule: {
+          subjectId: 501,
+          subjectName: "Ecology & Built Environment",
+          subjectCode: "1AR1",
+          shortName: "1A1132",
+          subjectType: "Core",
+          subjectCategory: "Theory",
+          courseId: 47,
+        },
+      },
+      {
+        examScheduleId: 102,
+        subjectId: 502,
+        batchId: null,
+        term: null,
+        curriculumSubjectTermMappingId: 302,
+        curriculumSubjectTermMapping: { curriculumSubjectTermMappingId: 302, term: 1 },
+        examDate: "2026-12-05",
+        examTime: "10:00:00",
+        duration: "150",
+        type: "Practical",
+        batch: null,
+        examinationSessionSlot: {
+          examinationSessionSlotId: 1,
+          slotNumber: 1,
+          startTime: "10:00:00",
+          endTime: "12:30:00",
+          durationMinutes: 150,
+        },
+        subjectSchedule: {
+          subjectId: 502,
+          subjectName: "Architectural Graphics-I",
+          subjectCode: "1AR4",
+          shortName: null,
+          subjectType: "Core",
+          subjectCategory: "Practical",
+          courseId: 47,
+        },
+      },
+    ];
+
+    const seatingMap = new Map([
+      [101, { row: 1, column: 2, seatNumber: "A2", roomNumber: "Hall-1" }],
+    ]);
+
+    const { default: sequelize } = await import("../database/sequelizeConfig.js");
+    const txSpy = jest
+      .spyOn(sequelize, "transaction")
+      .mockImplementation(async (cb) => cb({ id: "tx-detail" }));
+
+    await jest.unstable_mockModule(
+      "../modules/examination/repository/studentHallTicketRepository.js",
+      () => ({
+        getHallTicketById: jest.fn(async () => ticket),
+        getSchedulesWithSubjectsForExaminationSession: jest.fn(async () => schedules),
+        getMappedExamScheduleIds: jest.fn(async () => [101]),
+        getStudentRoomSeatingDetails: jest.fn(async () => seatingMap),
+      }),
+    );
+
+    const services = await import(
+      "../modules/examination/services/studentHallTicketServices.js"
+    );
+
+    let detail;
+    try {
+      detail = await services.getHallTicketById(99);
+    } finally {
+      txSpy.mockRestore();
+    }
+
+    expect(detail).toMatchObject({
+      id: 99,
+      qr: "qr-uuid-99",
+      studentId: 2174,
+      studentFirstName: "Dakshita",
+      studentLastName: "Agrawal",
+      rollNumber: "26EAAAR029",
+      term: 1,
+      courseId: 47,
+      courseName: "B.Arch.",
+      courseCode: "BAR001",
+      termType: "Sem",
+      fatherName: "Harish Agrawal",
+      motherName: "Anita Agrawal",
+      abcId: "618616672148",
+      studentPhoto: "students/dakshita-photo.jpg",
+      signature: "students/dakshita-sign.png",
+      specializationId: 12,
+      specializationName: "ARCHITECTURE",
+      specializationCode: "ARCH",
+      departmentName: "Architecture",
+      instituteName: "Aayojan School of Architecture, Jaipur",
+      instituteCode: "ASA",
+      universityName: "Aayojan University",
+      affiliatedUniversityId: 9,
+      affiliatedUniversityName: "RTU, Kota",
+      affiliatedUniversityCode: "RTU",
+      campusName: "Jaipur",
+      campusCode: "JPR",
+      campusAddressLine: "ISI-4, RIICO, Sitapura, Jaipur",
+      contactEmail: "ysr@aayojan.edu.in",
+      examCentreName: "Aayojan School of Architecture, Jaipur",
+      collegeOfStudyName: "Aayojan School of Architecture, Jaipur",
+      examStartDate: "2026-12-01",
+      examEndDate: "2026-12-20",
+      shift: "Morning Shift",
+      examTiming: "10:00 AM To 12:30 PM",
+      reportingTime: "09:30 AM",
+    });
+
+    expect(detail.subjects).toHaveLength(2);
+    expect(detail.theorySubjects).toHaveLength(1);
+    expect(detail.practicalSubjects).toHaveLength(1);
+    expect(detail.theorySubjects[0]).toMatchObject({
+      subjectCode: "1AR1",
+      subjectName: "Ecology & Built Environment",
+      shortName: "1A1132",
+      paperCode: "1A1132",
+      isMapped: true,
+      term: 1,
+      shift: "Morning Shift",
+      examTiming: "10:00 AM To 12:30 PM",
+      reportingTime: "09:30 AM",
+      seating: { row: 1, column: 2, seatNumber: "A2", roomNumber: "Hall-1" },
+    });
+    expect(detail.practicalSubjects[0]).toMatchObject({
+      subjectCode: "1AR4",
+      subjectName: "Architectural Graphics-I",
+      subjectCategory: "Practical",
+    });
   });
 });

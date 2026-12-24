@@ -41,7 +41,15 @@ function getHallTicketIncludes() {
     {
       model: model.instituteModel,
       as: "institute",
-      attributes: ["instituteId", "instituteName"],
+      attributes: ["instituteId", "instituteName", "instituteCode", "campusId"],
+      include: [
+        {
+          model: model.campusModel,
+          as: "campusData",
+          required: false,
+          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+        },
+      ],
     },
     {
       model: model.universityModel,
@@ -61,10 +69,19 @@ function getHallTicketIncludes() {
         "firstName",
         "middleName",
         "lastName",
+        "fatherName",
+        "motherName",
+        "abcId",
+        "studentPhoto",
+        "signature",
         "scholarNumber",
         "admissionNumber",
         "rollNumber",
         "courseId",
+        "specializationId",
+        "affiliatedUniversityId",
+        "campusId",
+        "departmentId",
         "sessionId",
         "batchId",
         "studyBatchId",
@@ -72,6 +89,51 @@ function getHallTicketIncludes() {
       where: buildScope(model.studentModel),
       required: false,
       include: [
+        {
+          model: model.courseModel,
+          as: "course",
+          required: false,
+          attributes: [
+            "courseId",
+            "courseName",
+            "courseCode",
+            "termType",
+            "affiliatedUniversityId",
+            "departmentId",
+          ],
+          include: [
+            {
+              model: model.affiliatedIniversityModel,
+              as: "affiliated",
+              required: false,
+              attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+            },
+            {
+              model: model.departmentModel,
+              as: "courseProgram",
+              required: false,
+              attributes: ["departmentId", "departmentName", "departmentCode"],
+            },
+          ],
+        },
+        {
+          model: model.specializationModel,
+          as: "specialization",
+          required: false,
+          attributes: ["specializationId", "specializationName", "specializationCode"],
+        },
+        {
+          model: model.affiliatedIniversityModel,
+          as: "affiliatedUniversity",
+          required: false,
+          attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+        },
+        {
+          model: model.campusModel,
+          as: "campus",
+          required: false,
+          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+        },
         {
           model: model.batchModel,
           as: "batch",
@@ -395,38 +457,52 @@ export async function getSchedulesByExaminationSessionId(examinationSessionId, t
 export async function getSchedulesWithSubjectsForExaminationSession(examinationSessionId, filters = {}, transaction = null) {
   const { courseId, sessionId, term, batchId } = filters;
 
-  return scoped(model.examScheduleModel).findAll({
+  const scheduleAttributes = [
+    "examScheduleId",
+    "subjectId",
+    "batchId",
+    "curriculumSubjectTermMappingId",
+    "term",
+    "examDate",
+    "examTime",
+    "duration",
+    "type",
+    "examinationSessionSlotId",
+  ];
+
+  const subjectInclude = {
+    model: model.subjectModel,
+    as: "subjectSchedule",
+    required: courseId != null,
+    attributes: [
+      "subjectId",
+      "subjectName",
+      "subjectCode",
+      "shortName",
+      "subjectType",
+      "subjectCategory",
+      "courseId",
+    ],
+    where: { ...buildScope(model.subjectModel), ...(courseId != null && { courseId }) },
+  };
+
+  const slotInclude = {
+    model: model.examinationSessionSlotModel,
+    as: "examinationSessionSlot",
+    required: false,
+    attributes: ["examinationSessionSlotId", "slotNumber", "startTime", "endTime", "durationMinutes"],
+  };
+
+  const strictMatches = await scoped(model.examScheduleModel).findAll({
     transaction,
     where: {
       examinationSessionId,
       ...(term != null && { term }),
       ...(batchId != null && { batchId }),
     },
-    attributes: [
-      "examScheduleId",
-      "subjectId",
-      "batchId",
-      "curriculumSubjectTermMappingId",
-      "term",
-      "examDate",
-      "examTime",
-      "duration",
-      "type",
-      "examinationSessionSlotId",
-    ],
+    attributes: scheduleAttributes,
     include: [
-      {
-        model: model.subjectModel,
-        as: "subjectSchedule",
-        required: courseId != null,
-        attributes: [
-          "subjectId",
-          "subjectName",
-          "subjectCode",
-          "courseId",
-        ],
-        where: { ...buildScope(model.subjectModel), ...(courseId != null && { courseId }) },
-      },
+      subjectInclude,
       {
         model: model.batchModel,
         as: "batch",
@@ -434,12 +510,53 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
         attributes: ["batchId", "batch", "sessionId"],
         where: { ...(sessionId != null && { sessionId: Number(sessionId) }) },
       },
+      slotInclude,
+    ],
+    order: [["examDate", "ASC"], ["examTime", "ASC"], ["examScheduleId", "ASC"]],
+  });
+
+  if (strictMatches.length > 0) {
+    return strictMatches;
+  }
+
+  // Fallback when schedule was created without batchId or stores term on curriculumSubjectTermMapping
+  const fallbackWhere = { examinationSessionId };
+  const andConditions = [];
+  if (batchId != null) {
+    andConditions.push({ [Op.or]: [{ batchId: Number(batchId) }, { batchId: null }] });
+  }
+  if (term != null) {
+    andConditions.push({
+      [Op.or]: [
+        { term: Number(term) },
+        { "$curriculumSubjectTermMapping.term$": Number(term) },
+      ],
+    });
+  }
+  if (andConditions.length > 0) {
+    fallbackWhere[Op.and] = andConditions;
+  }
+
+  return scoped(model.examScheduleModel).findAll({
+    transaction,
+    where: fallbackWhere,
+    subQuery: false,
+    attributes: scheduleAttributes,
+    include: [
+      subjectInclude,
       {
-        model: model.examinationSessionSlotModel,
-        as: "examinationSessionSlot",
+        model: model.batchModel,
+        as: "batch",
         required: false,
-        attributes: ["examinationSessionSlotId", "slotNumber", "startTime", "endTime", "durationMinutes"],
+        attributes: ["batchId", "batch", "sessionId"],
       },
+      {
+        model: model.curriculumSubjectTermMappingModel,
+        as: "curriculumSubjectTermMapping",
+        required: false,
+        attributes: ["curriculumSubjectTermMappingId", "term"],
+      },
+      slotInclude,
     ],
     order: [["examDate", "ASC"], ["examTime", "ASC"], ["examScheduleId", "ASC"]],
   });

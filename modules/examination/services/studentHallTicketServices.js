@@ -1368,7 +1368,65 @@ export async function blockHallTicket(id) {
 
 function resolveScheduleTerm(plain) {
   if (plain.term != null) return Number(plain.term);
+  if (plain.curriculumSubjectTermMapping?.term != null) {
+    return Number(plain.curriculumSubjectTermMapping.term);
+  }
   return null;
+}
+
+function parseTimeToMinutes(timeStr) {
+  if (!timeStr) return null;
+  const parts = String(timeStr).trim().split(":");
+  if (parts.length < 2) return null;
+  const hours = Number(parts[0]);
+  const minutes = Number(parts[1]);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null;
+  return hours * 60 + minutes;
+}
+
+function formatMinutes12Hour(totalMinutes) {
+  if (!Number.isFinite(totalMinutes)) return null;
+  const normalized = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h24 = Math.floor(normalized / 60);
+  const mins = normalized % 60;
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 || 12;
+  const hh = String(h12).padStart(2, "0");
+  const mm = String(mins).padStart(2, "0");
+  return `${hh}:${mm} ${period}`;
+}
+
+function deriveShiftAndTiming(slot, examTime, duration) {
+  const startRaw = slot?.startTime || examTime || null;
+  const startMinutes = parseTimeToMinutes(startRaw);
+  if (startMinutes == null) {
+    return { shift: null, examTiming: null, reportingTime: null };
+  }
+
+  let endMinutes = parseTimeToMinutes(slot?.endTime);
+  if (endMinutes == null) {
+    const durMins = Number(slot?.durationMinutes ?? duration);
+    if (Number.isFinite(durMins) && durMins > 0) {
+      endMinutes = startMinutes + durMins;
+    }
+  }
+
+  let shift = "Evening Shift";
+  if (startMinutes < 12 * 60) {
+    shift = "Morning Shift";
+  } else if (startMinutes < 17 * 60) {
+    shift = "Afternoon Shift";
+  }
+
+  const startFormatted = formatMinutes12Hour(startMinutes);
+  const endFormatted = endMinutes != null ? formatMinutes12Hour(endMinutes) : null;
+  const reportingFormatted = formatMinutes12Hour(startMinutes - 30);
+
+  return {
+    shift,
+    examTiming: endFormatted ? `${startFormatted} To ${endFormatted}` : startFormatted,
+    reportingTime: reportingFormatted,
+  };
 }
 
 function schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap) {
@@ -1379,6 +1437,8 @@ function schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap)
     const plain = row.get ? row.get({ plain: true }) : row;
     const sub = plain.subjectSchedule;
     const seatInfo = roomSeatingMap.get(plain.examScheduleId);
+    const slot = plain.examinationSessionSlot || null;
+    const timingInfo = deriveShiftAndTiming(slot, plain.examTime, plain.duration);
 
     let seatNumber = "";
     if (seatInfo && seatInfo.row && seatInfo.column) {
@@ -1397,6 +1457,10 @@ function schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap)
           : null,
       subjectName: sub ? sub.subjectName : null,
       subjectCode: sub ? sub.subjectCode : null,
+      shortName: sub ? sub.shortName || null : null,
+      paperCode: sub ? sub.shortName || null : null,
+      subjectType: sub ? sub.subjectType || null : null,
+      subjectCategory: sub ? sub.subjectCategory || null : null,
       batchId: plain.batchId || (plain.batch ? plain.batch.batchId : null) || null,
       batch: plain.batch ? plain.batch.batch : null,
       curriculumSubjectTermMappingId: plain.curriculumSubjectTermMappingId || null,
@@ -1405,7 +1469,10 @@ function schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap)
       examTime: plain.examTime || null,
       duration: plain.duration || null,
       scheduleKind: plain.type || null,
-      slot: plain.examinationSessionSlot || null,
+      shift: timingInfo.shift,
+      examTiming: timingInfo.examTiming,
+      reportingTime: timingInfo.reportingTime,
+      slot,
       subject: sub || null,
       seating: seatInfo
         ? {
@@ -1427,6 +1494,29 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
   const assessmentType = es ? es.assessmentType : null;
   const academicYear = ticket.academicYear || (es ? es.academicYear : null);
   const rollInfo = resolveStudentExamRollNumber(st, null, ticket);
+  const course = st ? st.course : null;
+  const specialization = st ? st.specialization : null;
+  const affiliatedUniversity =
+    (st && st.affiliatedUniversity) || (course && course.affiliated) || null;
+  const department = (course && course.courseProgram) || null;
+  const institute = ticket.institute || null;
+  const university = ticket.university || null;
+  const campus = (st && st.campus) || (institute && institute.campusData) || null;
+
+  const subjects = schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap);
+  const theorySubjects = [];
+  const practicalSubjects = [];
+  for (const subj of subjects) {
+    const categoryLower = String(subj.subjectCategory || "").toLowerCase();
+    if (categoryLower === "practical" || categoryLower === "lab") {
+      practicalSubjects.push(subj);
+    } else {
+      theorySubjects.push(subj);
+    }
+  }
+
+  const firstTimedSubject = subjects.find((s) => Boolean(s.examTiming)) || subjects[0] || null;
+  const instituteName = institute ? institute.instituteName : null;
 
   return {
     id: ticket.id,
@@ -1446,13 +1536,42 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
     studentFirstName: st ? st.firstName : null,
     studentMiddleName: st ? st.middleName : null,
     studentLastName: st ? st.lastName : null,
+    fatherName: st ? st.fatherName || null : null,
+    motherName: st ? st.motherName || null : null,
+    abcId: st ? st.abcId || null : null,
+    studentPhoto: st ? st.studentPhoto || null : null,
+    signature: st ? st.signature || null : null,
     scholarNumber: st ? st.scholarNumber : null,
     rollNumber: rollInfo.rollNumber,
     permanentRollNumber: rollInfo.permanentRollNumber,
     isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
     term: st && st.studentClassSectionTerm ? st.studentClassSectionTerm.term : null,
     courseId: st ? st.courseId : null,
-    courseName: st && st.course ? st.course.courseName : null,
+    courseName: course ? course.courseName : null,
+    courseCode: course ? course.courseCode || null : null,
+    termType: course ? course.termType || null : null,
+    specializationId: st ? st.specializationId || null : null,
+    specializationName: specialization ? specialization.specializationName || null : null,
+    specializationCode: specialization ? specialization.specializationCode || null : null,
+    departmentName: department ? department.departmentName || null : null,
+    instituteName,
+    instituteCode: institute ? institute.instituteCode || null : null,
+    universityName: university ? university.universityName || null : null,
+    affiliatedUniversityId: affiliatedUniversity
+      ? affiliatedUniversity.affiliatedUniversityId || null
+      : null,
+    affiliatedUniversityName: affiliatedUniversity
+      ? affiliatedUniversity.affiliatedUniversityName || null
+      : null,
+    affiliatedUniversityCode: affiliatedUniversity
+      ? affiliatedUniversity.affiliatedUniversityCode || null
+      : null,
+    campusName: campus ? campus.campusName || null : null,
+    campusCode: campus ? campus.campusCode || null : null,
+    campusAddressLine: campus ? campus.addressLine || null : null,
+    contactEmail: campus ? campus.administratorEmail || null : null,
+    examCentreName: instituteName,
+    collegeOfStudyName: instituteName,
     batchId: st
       ? (st.studyBatchId ||
           st.batchId ||
@@ -1479,7 +1598,14 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
     assessmentTypeId: es ? es.assessmentTypeId : null,
     examType: assessmentType ? assessmentType.examCategory : null,
     examName: assessmentType ? assessmentType.examName : null,
-    subjects: schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap),
+    examStartDate: es ? es.examStartDate || null : null,
+    examEndDate: es ? es.examEndDate || null : null,
+    shift: firstTimedSubject ? firstTimedSubject.shift || null : null,
+    examTiming: firstTimedSubject ? firstTimedSubject.examTiming || null : null,
+    reportingTime: firstTimedSubject ? firstTimedSubject.reportingTime || null : null,
+    subjects,
+    theorySubjects,
+    practicalSubjects,
   };
 }
 

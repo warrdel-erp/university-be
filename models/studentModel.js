@@ -269,6 +269,11 @@ const studentModel = sequelize.define(
             allowNull: true,
             field: 'pan_number'
         },
+        abcId: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+            field: 'abc_id'
+        },
         AdditionalNotes: {
             type: DataTypes.TEXT,
             allowNull: true,
