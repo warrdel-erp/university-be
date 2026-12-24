@@ -217,6 +217,9 @@ router.get("/eligibility/:examinationSessionId/:studentId", userAuth, validate({
 // 7b. Get detailed review requirements for a student
 router.get("/reviewDetails/:studentId", userAuth, validate({ params: reviewDetailsParamsSchema, query: reviewDetailsQuerySchema }), studentHallTicketController.getReviewDetails);
 
+// 7c. Preview complete hall ticket details for a student in an examination session (including before hall ticket generation)
+router.get("/preview/:examinationSessionId/:studentId", userAuth, validate({ params: studentEligibilityParamsSchema }), studentHallTicketController.previewStudentHallTicket);
+
 // 8. Get hall ticket eligibility overview counts for summary cards
 router.get("/eligibilityOverview/:examinationSessionId", userAuth, validate({ params: examinationSessionIdParamsSchema, query: sessionStudentsQuerySchema }), studentHallTicketController.getHallTicketEligibilityOverview);
 

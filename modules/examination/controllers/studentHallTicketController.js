@@ -100,6 +100,19 @@ export async function getHallTicketById(req, res) {
     }
 }
 
+export async function previewStudentHallTicket(req, res) {
+    try {
+        const result = await studentHallTicketServices.previewStudentHallTicket(
+            req.params.examinationSessionId,
+            req.params.studentId,
+            req.user,
+        );
+        return SuccessResponse(res, 200, "Hall ticket preview fetched successfully", result);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
 export async function getHallTicketByQr(req, res) {
     try {
         const result = await studentHallTicketServices.getHallTicketDetailsByQr(req.query.qr);
