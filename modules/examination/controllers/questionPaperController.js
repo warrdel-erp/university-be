@@ -2,7 +2,7 @@ import * as questionPaperServices from "../services/questionPaperServices.js";
 import { SuccessResponse, ErrorResponse } from "../../../utility/response.js";
 import { validateEmployeeUser } from "../../../utility/employeeValidation.js";
 import { ROLES } from "../../../const/roles.js";
-import { questionStatus } from "../../../constant.js";
+import { questionStatus, QUESTION_STATUS } from "../../../constant.js";
 
 
 
@@ -20,12 +20,19 @@ export async function addQuestionPaper(req, res) {
 }
 
 export async function getAllQuestionPapers(req, res) {
-    const { page = 1, limit = 10, examScheduleId, createdBy } = req.query;
+    const { page = 1, limit = 10, examScheduleId, createdBy, status } = req.query;
     const offset = (page - 1) * limit;
 
     try {
+        const filters = { examScheduleId, createdBy };
+        if (status && status !== "all") {
+            filters.status = status;
+        } else if (!createdBy) {
+            filters.excludeStatus = QUESTION_STATUS.DRAFT;
+        }
+
         const result = await questionPaperServices.getQuestionPapers(
-            { examScheduleId, createdBy },
+            filters,
             { limit, offset }
         );
         return SuccessResponse(res, 200, "Question papers fetched successfully", result.questionPapers, {
@@ -45,6 +52,9 @@ export async function getSingleQuestionPaper(req, res) {
         const result = await questionPaperServices.getSingleQuestionPaper(id);
 
         if (result) {
+            if (result.status === QUESTION_STATUS.DRAFT && Number(result.createdBy) !== Number(req.user.userId)) {
+                return ErrorResponse(res, 403, "Draft question papers can only be viewed by their creator.");
+            }
             if (result.status === questionStatus[1] && req.user.role !== ROLES.ADMIN) {
                 return ErrorResponse(res, 403, "This question paper is approved and can only be viewed by an administrator.");
             }
@@ -184,9 +194,13 @@ export async function addMyQuestionPaper(req, res) {
     const { userId } = validation;
 
     try {
-        const result = await questionPaperServices.addQuestionPaper(req.body, userId, userId);
+        const status = req.body.status === QUESTION_STATUS.DRAFT ? QUESTION_STATUS.DRAFT : QUESTION_STATUS.PENDING;
+        const result = await questionPaperServices.addQuestionPaper({ ...req.body, status }, userId, userId);
 
-        return SuccessResponse(res, 201, "Question paper created successfully", result);
+        const msg = status === QUESTION_STATUS.DRAFT
+            ? "Question paper saved as draft"
+            : "Question paper created successfully";
+        return SuccessResponse(res, 201, msg, result);
     } catch (error) {
         return ErrorResponse(res, 500, error.message);
     }
@@ -225,11 +239,16 @@ export async function updateMyQuestionPaper(req, res) {
         if (!existingPaper) {
             return ErrorResponse(res, 404, "Question paper not found or unauthorized");
         }
-        if (existingPaper.status === questionStatus[1]) {
+        if (existingPaper.status === QUESTION_STATUS.APPROVED) {
             return ErrorResponse(res, 400, "Approved question papers cannot be modified");
         }
 
-        const result = await questionPaperServices.updateQuestionPaper(id, req.body, userId, userId);
+        const updateData = { ...req.body };
+        if (updateData.status && ![QUESTION_STATUS.DRAFT, QUESTION_STATUS.PENDING].includes(updateData.status)) {
+            delete updateData.status;
+        }
+
+        const result = await questionPaperServices.updateQuestionPaper(id, updateData, userId, userId);
 
         if (result[0] > 0) {
             return SuccessResponse(res, 200, "Question paper updated successfully", result);
@@ -256,7 +275,7 @@ export async function deleteMyQuestionPaper(req, res) {
         if (!existingPaper) {
             return ErrorResponse(res, 404, "Question paper not found or unauthorized");
         }
-        if (existingPaper.status === questionStatus[1]) {
+        if (existingPaper.status === QUESTION_STATUS.APPROVED) {
             return ErrorResponse(res, 400, "Approved question papers cannot be deleted");
         }
         const deleted = await questionPaperServices.deleteQuestionPaper(id, userId);
