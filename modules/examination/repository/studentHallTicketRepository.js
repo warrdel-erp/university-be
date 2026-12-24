@@ -36,7 +36,33 @@ function buildHallTicketWhere(filters) {
   return where;
 }
 
-function getHallTicketIncludes() {
+const HALL_TICKET_STUDENT_BASE_ATTRIBUTES = [
+  "studentId",
+  "firstName",
+  "middleName",
+  "lastName",
+  "fatherName",
+  "motherName",
+  "studentPhoto",
+  "signature",
+  "scholarNumber",
+  "admissionNumber",
+  "rollNumber",
+  "courseId",
+  "specializationId",
+  "affiliatedUniversityId",
+  "campusId",
+  "departmentId",
+  "sessionId",
+  "batchId",
+  "studyBatchId",
+];
+
+function getHallTicketIncludes({ includeStudentAbcId = true } = {}) {
+  const studentAttributes = includeStudentAbcId
+    ? [...HALL_TICKET_STUDENT_BASE_ATTRIBUTES, "abcId"]
+    : HALL_TICKET_STUDENT_BASE_ATTRIBUTES;
+
   return [
     {
       model: model.instituteModel,
@@ -64,28 +90,7 @@ function getHallTicketIncludes() {
     {
       model: model.studentModel,
       as: "student",
-      attributes: [
-        "studentId",
-        "firstName",
-        "middleName",
-        "lastName",
-        "fatherName",
-        "motherName",
-        "abcId",
-        "studentPhoto",
-        "signature",
-        "scholarNumber",
-        "admissionNumber",
-        "rollNumber",
-        "courseId",
-        "specializationId",
-        "affiliatedUniversityId",
-        "campusId",
-        "departmentId",
-        "sessionId",
-        "batchId",
-        "studyBatchId",
-      ],
+      attributes: studentAttributes,
       where: buildScope(model.studentModel),
       required: false,
       include: [
@@ -931,11 +936,45 @@ export async function findHallTicketByStudentAndSession(studentId, examinationSe
   });
 }
 
+function isMissingStudentAbcIdColumnError(error) {
+  const dbCode = error?.original?.code || error?.parent?.code;
+  const dbErrno = error?.original?.errno ?? error?.parent?.errno;
+  const message = [
+    error?.message,
+    error?.original?.sqlMessage,
+    error?.parent?.sqlMessage,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const isUnknownColumn =
+    dbCode === "ER_BAD_FIELD_ERROR" ||
+    dbErrno === 1054 ||
+    /unknown column/i.test(message);
+  return isUnknownColumn && /\babc_id\b/i.test(message);
+}
+
+/**
+ * Retries hall-ticket reads without `student.abcId` when an environment has
+ * not yet applied the `students.abc_id` migration.
+ */
+async function runWithAbcIdFallback(queryFn) {
+  try {
+    return await queryFn(getHallTicketIncludes({ includeStudentAbcId: true }));
+  } catch (error) {
+    if (!isMissingStudentAbcIdColumnError(error)) {
+      throw error;
+    }
+    return await queryFn(getHallTicketIncludes({ includeStudentAbcId: false }));
+  }
+}
+
 export async function getHallTicketById(id, transaction) {
-  return scoped(model.studentHallTicketModel).findByPk(id, {
-    transaction,
-    include: getHallTicketIncludes(),
-  });
+  return runWithAbcIdFallback((include) =>
+    scoped(model.studentHallTicketModel).findByPk(id, {
+      transaction,
+      include,
+    }),
+  );
 }
 
 export async function getHallTicketsByIds(ids, transaction = null) {
@@ -947,36 +986,42 @@ export async function getHallTicketsByIds(ids, transaction = null) {
   const rows = [];
   for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
     const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
-    const chunkRows = await scoped(model.studentHallTicketModel).findAll({
-      where: { id: { [Op.in]: chunk }, isBlocked: false },
-      include: getHallTicketIncludes(),
-      transaction,
-    });
+    const chunkRows = await runWithAbcIdFallback((include) =>
+      scoped(model.studentHallTicketModel).findAll({
+        where: { id: { [Op.in]: chunk }, isBlocked: false },
+        include,
+        transaction,
+      }),
+    );
     rows.push(...chunkRows);
   }
   return rows;
 }
 
 export async function getHallTicketByQr(qr, transaction) {
-  return scoped(model.studentHallTicketModel).findOne({
-    transaction,
-    where: { qr },
-    include: getHallTicketIncludes(),
-  });
+  return runWithAbcIdFallback((include) =>
+    scoped(model.studentHallTicketModel).findOne({
+      transaction,
+      where: { qr },
+      include,
+    }),
+  );
 }
 
 export async function getAllHallTickets(filters = {}, transaction, options = {}) {
   const where = buildHallTicketWhere(filters);
-  const query = {
-    transaction,
-    where,
-    include: getHallTicketIncludes(),
-    order: [["id", "DESC"]],
-  };
-  if (options.limit != null) query.limit = options.limit;
-  if (options.offset != null) query.offset = options.offset;
+  return runWithAbcIdFallback((include) => {
+    const query = {
+      transaction,
+      where,
+      include,
+      order: [["id", "DESC"]],
+    };
+    if (options.limit != null) query.limit = options.limit;
+    if (options.offset != null) query.offset = options.offset;
 
-  return scoped(model.studentHallTicketModel).findAll(query);
+    return scoped(model.studentHallTicketModel).findAll(query);
+  });
 }
 
 export async function countHallTickets(filters = {}, transaction) {

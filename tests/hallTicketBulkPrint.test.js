@@ -1,9 +1,24 @@
 import { jest } from "@jest/globals";
 import express from "express";
 import request from "supertest";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib";
 import QRCode from "qrcode";
 import { ELIGIBILITY_STATUS } from "../constant.js";
+
+function extractPdfDecodedText(parsedPdf) {
+  const chunks = [];
+  for (const [, obj] of parsedPdf.context.enumerateIndirectObjects()) {
+    if (obj instanceof PDFRawStream) {
+      const streamText = Buffer.from(decodePDFRawStream(obj).decode()).toString("latin1");
+      chunks.push(
+        streamText.replace(/<([0-9A-Fa-f]+)>/g, (_, hex) =>
+          Buffer.from(hex, "hex").toString("latin1"),
+        ),
+      );
+    }
+  }
+  return chunks.join("\n");
+}
 
 describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
   test("generateBulkHallTicketsPdf builds a valid multi-student A4 PDF matching FE preview layout without history", async () => {
@@ -126,9 +141,13 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
     // Student 1 fits on 1 page; Student 2 has 18 practical subjects so spans >= 2 pages
     expect(parsedPdf.getPageCount()).toBeGreaterThanOrEqual(3);
 
-    const rawPdfText = pdfBuffer.toString("latin1");
-    expect(rawPdfText).not.toContain("Generation & Regeneration History");
-  });
+    const decodedText = extractPdfDecodedText(parsedPdf);
+    expect(decodedText).toContain("TMP-1 (Temporary)");
+    expect(decodedText).toContain("IMPORTANT INSTRUCTIONS:");
+    expect(decodedText).toContain("CANDIDATE SIGNATURE");
+    expect(decodedText).toContain("CONTROLLER OF EXAMS");
+    expect(decodedText).not.toContain("Generation & Regeneration History");
+  }, 15000);
 
   test("generateBulkHallTicketsPdf throws 404 when no tickets provided", async () => {
     const { generateBulkHallTicketsPdf } = await import(
@@ -325,8 +344,8 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
         versionCount: 1,
         isBlocked: false,
         isPublished: false,
-        rollNumber: "TMP-2",
-        isTemporaryRollNumber: true,
+        rollNumber: null,
+        isTemporaryRollNumber: false,
         institute: { instituteId: 12, instituteName: "Aayojan School of Architecture", campusData: { campusName: "Jaipur" } },
         university: { universityId: 4, universityName: "Aayojan University" },
         academicYear: { academicYearId: 60, yearTitle: "2026-2027" },
@@ -456,6 +475,9 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
 
       const parsedPdf = await PDFDocument.load(result.pdfBuffer);
       expect(parsedPdf.getPageCount()).toBe(2);
+      const decodedText = extractPdfDecodedText(parsedPdf);
+      expect(decodedText).toContain("TMP-2 (Temporary)");
+      expect(decodedText).toContain("26MCA010");
 
       // Verify pagination is NOT forwarded and requireHallTicket is set
       expect(mockRepo.getStudentsByExaminationSessionId).toHaveBeenCalledWith(
