@@ -732,6 +732,27 @@ export async function getLibraryIssueBookTransactions(query = {}) {
   if (query.memberType != null) {
     where.memberType = query.memberType;
   }
+  if (query.status === "pending") {
+    const pendingTxRows = await scoped(model.libraryBookIssueInventoryItemModel).findAll({
+      where: { libraryReturnBookTransactionId: null },
+      attributes: ["libraryIssueBookTransactionId"],
+      group: ["libraryIssueBookTransactionId"],
+      raw: true,
+    });
+    const pendingTxIds = pendingTxRows.map((r) => r.libraryIssueBookTransactionId);
+    if (pendingTxIds.length === 0) {
+      return {
+        data: [],
+        paginationData: {
+          total: 0,
+          page,
+          limit,
+          totalPages: 0,
+        },
+      };
+    }
+    where.libraryIssueBookTransactionId = { [Op.in]: pendingTxIds };
+  }
 
   if (search) {
     const likeSearch = `%${search}%`;
@@ -820,6 +841,7 @@ export async function getLibraryIssueBookTransactions(query = {}) {
       total: count,
       page,
       limit,
+      totalPages: Math.ceil(count / limit),
     },
   };
 }
