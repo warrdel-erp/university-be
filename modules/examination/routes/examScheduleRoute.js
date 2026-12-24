@@ -26,23 +26,23 @@ const addExamRoomCapacitySchema = z.object({
   classRoomSectionIds: z
     .array(
       z.union([
-        z.number(),
+        z.coerce.number().int().positive(),
         z.object({
-          classRoomSectionId: z.number(),
-          orderKey: z.number().int().positive().optional(),
+          classRoomSectionId: z.coerce.number().int().positive(),
+          orderKey: z.coerce.number().int().positive().optional(),
         }),
       ]),
     )
     .min(1, "At least one room is required"),
-  examScheduleId: z.number({ required_error: "examScheduleId is required" }),
+  examScheduleId: z.coerce.number({ required_error: "examScheduleId is required" }).int().positive(),
 });
 
 const updateExamRoomCapacitySchema = z.object({
-  examScheduleRoomCapacityId: z.number({
+  examScheduleRoomCapacityId: z.coerce.number({
     required_error: "examScheduleRoomCapacityId is required",
-  }),
-  capacity: z.number(),
-  columns: z.number(),
+  }).int().positive(),
+  capacity: z.coerce.number().int().nonnegative(),
+  columns: z.coerce.number().int().positive(),
 });
 
 const deleteRoomCapacityParamsSchema = z.object({
@@ -50,7 +50,7 @@ const deleteRoomCapacityParamsSchema = z.object({
 });
 
 const allocateSeatsSchema = z.object({
-  examScheduleId: z.number({ required_error: "examScheduleId is required" }),
+  examScheduleId: z.coerce.number({ required_error: "examScheduleId is required" }).int().positive(),
 });
 
 const availableRoomsQuerySchema = z.object({

@@ -28,6 +28,8 @@ import * as libraryRepository from "../../library/repository/libraryCreationRepo
 import * as timeTableCreateRepository from "../../timetable/repository/timeTablecreateRepository.js";
 import * as model from "../../../models/index.js";
 import { Op } from "sequelize";
+import { syncPermanentRollNumberForStudent } from "../../examination/repository/examinationSessionEligibilityRepository.js";
+import { normalizeRollNumberValue } from "../../../utility/hallTicketEligibility.js";
 import {
   classSectionTermsInclude,
   resolveProgramTerm,
@@ -499,6 +501,7 @@ export async function addStudent(
       scholarNumber: plainStudent.scholarNumber,
       enrollNumber: plainStudent.enrollNumber,
       admissionNumber: plainStudent.admissionNumber,
+      rollNumber: plainStudent.rollNumber ?? null,
       email: plainStudent.email,
       firstName: plainStudent.firstName,
       lastName: plainStudent.lastName,
@@ -531,6 +534,25 @@ async function assertStudentEnrollNumberAvailable(enrollNumber) {
   }
 }
 
+async function assertStudentRollNumberAvailable(
+  rollNumber,
+  excludeStudentId = null,
+  transaction = null,
+) {
+  const normalized = normalizeRollNumberValue(rollNumber);
+  if (!normalized) return;
+  const existing = await studentRepository.findStudentByRollNumber(
+    normalized,
+    excludeStudentId,
+    transaction,
+  );
+  if (existing) {
+    const err = new Error(`Roll number "${normalized}" already exists`);
+    err.statusCode = 409;
+    throw err;
+  }
+}
+
 async function assertStudentEmailAvailable(email) {
   if (!email) return;
   const existing = await model.userModel.findOne({
@@ -552,6 +574,7 @@ async function resolveStudentRoleId() {
 export async function addStudentWithFeePlanProfile({ info, files, createdBy }) {
   await assertStudentEmailAvailable(info.email);
   await assertStudentEnrollNumberAvailable(info.enrollNumber);
+  await assertStudentRollNumberAvailable(info.rollNumber);
 
   const { universityId, sessionId } = info;
 
@@ -1346,6 +1369,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
   "scholarNumber",
   "enrollNumber",
   "admissionNumber",
+  "rollNumber",
   "firstName",
   "middleName",
   "lastName",
@@ -1494,12 +1518,30 @@ export async function updateStudentDetails(StudentId, info, files, createdBy) {
 
     const studentPayload = pickStudentUpdatePayload(info);
 
+    if (studentPayload.rollNumber) {
+      studentPayload.rollNumber = normalizeRollNumberValue(studentPayload.rollNumber);
+      await assertStudentRollNumberAvailable(
+        studentPayload.rollNumber,
+        StudentId,
+        transaction,
+      );
+    }
+
     let rowsUpdated = 0;
     if (Object.keys(studentPayload).length > 0) {
       [rowsUpdated] = await studentRepository.updateStudentDetails(
         StudentId,
         studentPayload,
         transaction,
+      );
+    }
+
+    if (studentPayload.rollNumber) {
+      await syncPermanentRollNumberForStudent(
+        StudentId,
+        studentPayload.rollNumber,
+        createdBy,
+        { transaction },
       );
     }
 

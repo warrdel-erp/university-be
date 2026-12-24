@@ -1,4 +1,6 @@
 import * as examScheduleRepository from "../repository/examScheduleRepository.js";
+import * as examRoomCapacityRepository from "../repository/examScheduleRoomCapacityRepository.js";
+import * as studentHallTicketRepository from "../repository/studentHallTicketRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import {
   buildStudentGroupFromSchedule,
@@ -113,6 +115,116 @@ function sortRoomCapacitiesByAllocationOrder(roomCapacities) {
   return [...roomCapacities].sort((a, b) => a.orderKey - b.orderKey);
 }
 
+export async function resolveScheduleStudentsList(schedule, options = {}) {
+  const transaction = options.transaction;
+  const batchId = schedule.batchId || schedule.batch?.batchId;
+  const term = schedule.term || schedule.curriculumSubjectTermMapping?.term;
+
+  let students = [];
+  if (batchId && term) {
+    students = await examScheduleRepository.findStudentsByBatchAndTerm(
+      batchId,
+      term,
+      { transaction },
+    );
+  }
+  if (!students.length) {
+    const cohort = buildStudentGroupFromSchedule(schedule);
+    students = await findStudentsForExamGroup(
+      cohort.sessionId,
+      cohort.courseId,
+      cohort.term,
+      cohort.academicYearId,
+      {
+        batchId: cohort.batchId,
+        batchYear: cohort.batchYear,
+        yearNumber: cohort.yearNumber,
+        curriculumBatchTermMappingId: cohort.curriculumBatchTermMappingId,
+        curriculumSubjectTermMappingId: cohort.curriculumSubjectTermMappingId,
+        transaction,
+      },
+    );
+  }
+  return students;
+}
+
+export async function rebalanceRoomCapacitiesForSchedule({
+  examSchedule,
+  totalStudents,
+  userId,
+  transaction,
+}) {
+  const examScheduleId = Number(examSchedule.examScheduleId);
+  const roomCapacities = await examScheduleRepository.getRoomsByExamScheduleId(
+    examScheduleId,
+    { transaction },
+  );
+  if (!roomCapacities.length) return { changed: false, roomCapacities };
+
+  const orderedRooms = [...roomCapacities].sort(
+    (a, b) => Number(a.orderKey || 0) - Number(b.orderKey || 0),
+  );
+  const roomIds = [];
+  for (const rc of orderedRooms) {
+    roomIds.push(Number(rc.classRoomSectionId));
+  }
+  const roomLookup = await examScheduleRepository.getRoomsForAssignmentLookup(
+    roomIds,
+    { transaction },
+  );
+
+  let remainingStudents = Math.max(0, Number(totalStudents || 0));
+  let anyChanged = false;
+
+  for (let idx = 0; idx < orderedRooms.length; idx++) {
+    const rc = orderedRooms[idx];
+    const targetOrderKey = idx + 1;
+    const roomId = Number(rc.classRoomSectionId);
+    const room = roomLookup.get(roomId) || rc.classRoom;
+    const roomMaxCapacity = room ? (room.examCapacity ?? room.capacity) : rc.capacity;
+    const resolvedCols = room
+      ? (room.examCapacityColumns ?? rc.columns ?? 1)
+      : (rc.columns ?? 1);
+
+    const usedByOthers = await examScheduleRepository.getOccupiedRoomSlotCapacity(
+      roomId,
+      examSchedule.examDate,
+      examSchedule.examinationSessionSlotId,
+      { excludeExamScheduleId: examScheduleId, transaction },
+    );
+    const availableCapacity = Math.max(
+      0,
+      decimalSubtract(roomMaxCapacity, usedByOthers),
+    );
+    const capacityToSave = Math.min(remainingStudents, availableCapacity);
+    remainingStudents = Math.max(
+      0,
+      decimalSubtract(remainingStudents, capacityToSave),
+    );
+
+    const needsUpdate =
+      Number(rc.capacity) !== Number(capacityToSave) ||
+      Number(rc.columns) !== Number(resolvedCols) ||
+      Number(rc.orderKey) !== Number(targetOrderKey);
+
+    if (needsUpdate) {
+      await examRoomCapacityRepository.updateExamRoomCapacity(
+        rc.examScheduleRoomCapacityId,
+        {
+          capacity: capacityToSave,
+          columns: resolvedCols,
+          orderKey: targetOrderKey,
+          updatedBy: userId,
+        },
+        transaction,
+      );
+      anyChanged = true;
+    }
+  }
+
+  return { changed: anyChanged, roomCapacities: orderedRooms };
+}
+
 export async function allocateSeatsByStrategy(
   examScheduleId,
   userId,
@@ -129,34 +241,11 @@ export async function allocateSeatsByStrategy(
     }
 
     // 1. Get students — batch + term → classSectionTerm
-    const batchId = schedule.batchId || schedule.batch?.batchId;
-    const term = schedule.term || schedule.curriculumSubjectTermMapping?.term;
+    const students =
+      Array.isArray(options.scheduleStudents) && options.scheduleStudents.length > 0
+        ? options.scheduleStudents
+        : await resolveScheduleStudentsList(schedule, { transaction });
 
-    let students = [];
-    if (batchId && term) {
-      students = await examScheduleRepository.findStudentsByBatchAndTerm(
-        batchId,
-        term,
-        { transaction },
-      );
-    }
-    if (!students.length) {
-      const cohort = buildStudentGroupFromSchedule(schedule);
-      students = await findStudentsForExamGroup(
-        cohort.sessionId,
-        cohort.courseId,
-        cohort.term,
-        cohort.academicYearId,
-        {
-          batchId: cohort.batchId,
-          batchYear: cohort.batchYear,
-          yearNumber: cohort.yearNumber,
-          curriculumBatchTermMappingId: cohort.curriculumBatchTermMappingId,
-          curriculumSubjectTermMappingId: cohort.curriculumSubjectTermMappingId,
-          transaction,
-        },
-      );
-    }
     if (students.length === 0) {
       throw new Error("No students found for this schedule");
     }
@@ -174,6 +263,14 @@ export async function allocateSeatsByStrategy(
     const orderedRoomCapacities =
       sortRoomCapacitiesByAllocationOrder(roomCapacities);
 
+    const roomCapacityToClassRoomId = new Map();
+    for (const rc of orderedRoomCapacities) {
+      roomCapacityToClassRoomId.set(
+        Number(rc.examScheduleRoomCapacityId),
+        Number(rc.classRoomSectionId),
+      );
+    }
+
     const totalCapacity = orderedRoomCapacities.reduce(
       (sum, rc) => sum + rc.capacity,
       0,
@@ -183,6 +280,14 @@ export async function allocateSeatsByStrategy(
         `Insufficient capacity. Total capacity: ${totalCapacity}, Students: ${students.length}`,
       );
     }
+
+    // Snapshot previous seat placements before clearing so we know whose room/seat actually changed
+    const prevSeatMap =
+      options.prevSeatMap ||
+      (await examScheduleRepository.getExistingSeatPositionsBySchedule(
+        examScheduleId,
+        transaction,
+      ));
 
     // 3. Prepare seat pool
     let seatPool = [];
@@ -221,10 +326,41 @@ export async function allocateSeatsByStrategy(
       transaction,
     );
 
+    // 7. Regenerate existing hall tickets (versionCount + 1) for students whose room or seat changed
+    let regeneratedTickets = [];
+    if (!options.skipHallTicketSync && schedule.examinationSessionId) {
+      const changedStudentIds = [];
+      for (const alloc of allocations) {
+        const sid = Number(alloc.studentId);
+        const newClassRoomId = roomCapacityToClassRoomId.get(
+          Number(alloc.examScheduleRoomCapacityId),
+        );
+        const prevSeat = prevSeatMap.get(sid);
+        const isSameSeat =
+          prevSeat &&
+          Number(prevSeat.classRoomSectionId) === Number(newClassRoomId) &&
+          Number(prevSeat.row) === Number(alloc.row) &&
+          Number(prevSeat.column) === Number(alloc.column);
+        if (!isSameSeat) {
+          changedStudentIds.push(sid);
+        }
+      }
+
+      if (changedStudentIds.length > 0) {
+        regeneratedTickets =
+          await studentHallTicketRepository.regenerateHallTicketsForSessionStudents(
+            schedule.examinationSessionId,
+            changedStudentIds,
+            transaction,
+          );
+      }
+    }
+
     return {
       allocatedCount: result.length,
       totalStudents: orderedStudents.length,
       totalCapacity,
+      regeneratedHallTicketsCount: regeneratedTickets.length,
     };
   };
 
@@ -540,9 +676,12 @@ export async function addExamRoomCapacity(data, userId) {
   // 1. Normalize room selections and detect payload duplicates
   const inputSelections = classRoomSectionIds.map((item, idx) => {
     const classRoomSectionId =
-      typeof item === "number" ? item : item.classRoomSectionId;
+      typeof item === "object" && item !== null
+        ? Number(item.classRoomSectionId)
+        : Number(item);
     const orderKey =
-      typeof item === "number" ||
+      typeof item !== "object" ||
+      item === null ||
       item.orderKey === undefined ||
       item.orderKey === null
         ? null
@@ -567,38 +706,65 @@ export async function addExamRoomCapacity(data, userId) {
     await examScheduleRepository.getRoomsByExamScheduleId(
       resolvedExamScheduleId,
     );
-  const existingMap = new Map(
-    existingAssignments.map((a) => [a.classRoomSectionId, a]),
-  );
-
-  const newCandidates = [];
-  const finalRoomsMap = new Map();
-
+  const existingMap = new Map();
   for (const ext of existingAssignments) {
-    finalRoomsMap.set(ext.classRoomSectionId, ext.orderKey);
+    existingMap.set(Number(ext.classRoomSectionId), ext);
   }
+
+  const inputOrderByRoomId = new Map();
+  const newCandidates = [];
 
   for (const input of inputSelections) {
-    if (existingMap.has(input.classRoomSectionId)) {
-      continue;
+    if (input.orderKey !== null) {
+      inputOrderByRoomId.set(input.classRoomSectionId, input.orderKey);
     }
-    newCandidates.push(input);
+    if (!existingMap.has(input.classRoomSectionId)) {
+      newCandidates.push(input);
+    }
   }
 
-  // 3. Assign sequential order keys to new room candidates
-  let maxOrderKey =
-    finalRoomsMap.size > 0 ? Math.max(...finalRoomsMap.values()) : 0;
+  // 3. Build unified finalRoomsMap (allowing existing rooms to update orderKey)
+  const finalRoomsMap = new Map();
+  const usedOrderKeys = new Set();
+
+  for (const ext of existingAssignments) {
+    const rid = Number(ext.classRoomSectionId);
+    if (inputOrderByRoomId.has(rid)) {
+      const targetOrder = inputOrderByRoomId.get(rid);
+      finalRoomsMap.set(rid, targetOrder);
+      usedOrderKeys.add(targetOrder);
+    }
+  }
+
+  let nextSequentialOrder = 1;
+  const takeNextOrder = () => {
+    while (usedOrderKeys.has(nextSequentialOrder)) {
+      nextSequentialOrder++;
+    }
+    const assigned = nextSequentialOrder;
+    usedOrderKeys.add(assigned);
+    return assigned;
+  };
+
+  for (const ext of existingAssignments) {
+    const rid = Number(ext.classRoomSectionId);
+    if (!finalRoomsMap.has(rid)) {
+      finalRoomsMap.set(rid, takeNextOrder());
+    }
+  }
+
   for (const candidate of newCandidates) {
     if (candidate.orderKey === null) {
-      maxOrderKey++;
-      candidate.orderKey = maxOrderKey;
+      candidate.orderKey = takeNextOrder();
+    } else {
+      usedOrderKeys.add(candidate.orderKey);
     }
     finalRoomsMap.set(candidate.classRoomSectionId, candidate.orderKey);
   }
 
   // 4. Validate complete sequence of order keys (1 to N without gaps or duplicates)
   const allOrderKeys = Array.from(finalRoomsMap.values()).sort((a, b) => a - b);
-  if (new Set(allOrderKeys).size !== allOrderKeys.length) {
+  if (new Set(allOrderKeys).size !== finalRoomsMap.size) {
     throw new Error(
       "Invalid room order. Duplicate order keys detected in final assignments.",
     );
@@ -612,15 +778,21 @@ export async function addExamRoomCapacity(data, userId) {
     );
   }
 
-  if (newCandidates.length === 0) {
-    return [];
+  let orderChanged = false;
+  for (const ext of existingAssignments) {
+    const rid = Number(ext.classRoomSectionId);
+    if (Number(ext.orderKey) !== Number(finalRoomsMap.get(rid))) {
+      orderChanged = true;
+      break;
+    }
   }
 
   const candidateRoomIds = newCandidates.map((c) => c.classRoomSectionId);
 
-  // 5. Fetch room details for new candidates
-  const roomLookup =
-    await examScheduleRepository.getRoomsForAssignmentLookup(candidateRoomIds);
+  // 5. Fetch room details for new candidates (when any)
+  const roomLookup = candidateRoomIds.length
+    ? await examScheduleRepository.getRoomsForAssignmentLookup(candidateRoomIds)
+    : new Map();
   if (roomLookup.size !== candidateRoomIds.length) {
     throw new Error("One or more class rooms not found");
   }
@@ -632,11 +804,6 @@ export async function addExamRoomCapacity(data, userId) {
   if (!examSchedule) {
     throw new Error("Exam schedule not found");
   }
-  if (examSchedule.published) {
-    throw new Error(
-      "Room assignment cannot be changed because the exam schedule is already published.",
-    );
-  }
 
   const examDate = examSchedule.examDate;
 
@@ -644,54 +811,33 @@ export async function addExamRoomCapacity(data, userId) {
   return withAuditEvent(
     AUDIT_EVENTS.EXAM_ROOM_CAPACITY_CREATE,
     async ({ transaction }) => {
-      const batchId = examSchedule.batchId || examSchedule.batch?.batchId;
-      const term =
-        examSchedule.term || examSchedule.curriculumSubjectTermMapping?.term;
-
-      let students = [];
-      if (batchId && term) {
-        students = await examScheduleRepository.findStudentsByBatchAndTerm(
-          batchId,
-          term,
-          { transaction },
-        );
-      }
-      if (!students.length) {
-        const cohort = buildStudentGroupFromSchedule(examSchedule);
-        students = await findStudentsForExamGroup(
-          cohort.sessionId,
-          cohort.courseId,
-          cohort.term,
-          cohort.academicYearId,
-          {
-            batchId: cohort.batchId,
-            batchYear: cohort.batchYear,
-            yearNumber: cohort.yearNumber,
-            curriculumBatchTermMappingId: cohort.curriculumBatchTermMappingId,
-            curriculumSubjectTermMappingId:
-              cohort.curriculumSubjectTermMappingId,
-            transaction,
-          },
-        );
-      }
+      const students = await resolveScheduleStudentsList(examSchedule, {
+        transaction,
+      });
       const totalStudents = students.length;
 
-      const alreadyAssignedCapacity =
-        await examScheduleRepository.getAlreadyAssignedRoomCapacity(
+      const prevSeatMap =
+        await examScheduleRepository.getExistingSeatPositionsBySchedule(
           resolvedExamScheduleId,
-          { transaction },
+          transaction,
         );
 
-      let remainingStudents = Math.max(
-        0,
-        decimalSubtract(totalStudents, alreadyAssignedCapacity),
-      );
+      for (const ext of existingAssignments) {
+        const rid = Number(ext.classRoomSectionId);
+        const targetOrder = finalRoomsMap.get(rid);
+        if (Number(ext.orderKey) !== Number(targetOrder)) {
+          await examRoomCapacityRepository.updateExamRoomCapacityOrderKey(
+            ext.examScheduleRoomCapacityId,
+            targetOrder,
+            transaction,
+          );
+        }
+      }
 
       const assignments = [];
       for (const candidate of newCandidates) {
         const roomId = candidate.classRoomSectionId;
         const room = roomLookup.get(roomId);
-
         const roomMaxCapacity = room.examCapacity ?? room.capacity;
         const resolvedExamColumns = room.examCapacityColumns ?? 1;
 
@@ -704,35 +850,24 @@ export async function addExamRoomCapacity(data, userId) {
             roomId,
             examDate,
             examSchedule.examinationSessionSlotId,
-            { transaction },
+            { excludeExamScheduleId: resolvedExamScheduleId, transaction },
           );
-
         const remainingRoomCapacity = Math.max(
           0,
           decimalSubtract(roomMaxCapacity, usedCapacity),
         );
-        const capacityToSave = Math.min(
-          remainingStudents,
-          remainingRoomCapacity,
-        );
-
         if (remainingRoomCapacity <= 0) {
           throw new Error(
             `Room ${room.roomNumber} is not available for the selected time slot. Booked capacity: ${usedCapacity}/${roomMaxCapacity}`,
           );
         }
 
-        remainingStudents = Math.max(
-          0,
-          decimalSubtract(remainingStudents, capacityToSave),
-        );
-
         assignments.push({
           universityId: examSchedule.universityId || room.universityId,
           instituteId: examSchedule.instituteId || room.instituteId,
           classRoomSectionId: room.classRoomSectionId,
           examScheduleId: resolvedExamScheduleId,
-          capacity: capacityToSave,
+          capacity: 0,
           columns: resolvedExamColumns,
           orderKey: candidate.orderKey,
           createdBy: userId,
@@ -740,27 +875,46 @@ export async function addExamRoomCapacity(data, userId) {
         });
       }
 
-      const result = await examScheduleRepository.bulkCreateRoomAssignments(
-        assignments,
-        { transaction },
-      );
+      const createdResult = assignments.length
+        ? await examScheduleRepository.bulkCreateRoomAssignments(assignments, {
+            transaction,
+          })
+        : [];
 
-      // Auto-allocate seats using "ascending" strategy
-      try {
-        await allocateSeatsByStrategy(
-          resolvedExamScheduleId,
-          userId,
-          "ascending",
-          { transaction },
-        );
-      } catch (seatErr) {
-        console.error(
-          "Auto seat allocation skipped or failed:",
-          seatErr.message,
-        );
+      const rebalanceRes = await rebalanceRoomCapacitiesForSchedule({
+        examSchedule,
+        totalStudents,
+        userId,
+        transaction,
+      });
+
+      const shouldAllocateSeats =
+        newCandidates.length > 0 ||
+        orderChanged ||
+        rebalanceRes.changed ||
+        prevSeatMap.size === 0;
+
+      if (shouldAllocateSeats && totalStudents > 0) {
+        try {
+          await allocateSeatsByStrategy(
+            resolvedExamScheduleId,
+            userId,
+            "ascending",
+            {
+              transaction,
+              scheduleStudents: students,
+              prevSeatMap,
+            },
+          );
+        } catch (seatErr) {
+          console.error(
+            "Auto seat allocation skipped or failed:",
+            seatErr.message,
+          );
+        }
       }
 
-      return result;
+      return createdResult;
     },
   );
 }

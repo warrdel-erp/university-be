@@ -88,6 +88,7 @@ function buildStudentListWhere(search, courseId, sessionId, batchId) {
             { scholarNumber: { [Op.like]: term } },
             { enrollNumber: { [Op.like]: term } },
             { admissionNumber: { [Op.like]: term } },
+            { rollNumber: { [Op.like]: term } },
             { fatherName: { [Op.like]: term } },
             { birthDate: { [Op.like]: term } },
             { '$course.course_name$': { [Op.like]: term } },
@@ -1101,6 +1102,24 @@ export async function findStudentByEnrollNumber(enrollNumber) {
         });
     } catch (error) {
         console.error(`Error finding student by enroll number ${enrollNumber}:`, error);
+        throw error;
+    }
+}
+
+export async function findStudentByRollNumber(rollNumber, excludeStudentId = null, transaction = null) {
+    try {
+        const where = { rollNumber };
+        if (excludeStudentId != null) {
+            where.studentId = { [Op.ne]: Number(excludeStudentId) };
+        }
+        return await model.studentModel.findOne({
+            attributes: ["studentId", "rollNumber"],
+            where,
+            paranoid: false,
+            transaction,
+        });
+    } catch (error) {
+        console.error(`Error finding student by roll number ${rollNumber}:`, error);
         throw error;
     }
 }

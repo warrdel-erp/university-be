@@ -183,6 +183,7 @@ const studentSharedOptionalFields = {
   scholarNumber: optionalNonEmptyString,
   enrollNumber: optionalNonEmptyString,
   admissionNumber: optionalNonEmptyString,
+  rollNumber: optionalNonEmptyString,
   middleName: optionalString,
   lastName: optionalString,
   motherName: optionalString,
