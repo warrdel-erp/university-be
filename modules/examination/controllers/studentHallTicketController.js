@@ -224,6 +224,20 @@ export async function assignTemporaryRollNumbers(req, res) {
     }
 }
 
+export async function updateTemporaryRollNumbers(req, res) {
+    try {
+        const result = await studentHallTicketServices.updateTemporaryRollNumbers({
+            examinationSessionId: Number(req.body.examinationSessionId),
+            studentId: Number(req.body.studentId),
+            temporaryRollNumber: req.body.temporaryRollNumber,
+            user: req.user,
+        });
+        return SuccessResponse(res, 200, "Temporary roll number updated successfully", result);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
 export async function bulkPrintHallTickets(req, res) {
     try {
         const { examinationSessionId } = req.params;
