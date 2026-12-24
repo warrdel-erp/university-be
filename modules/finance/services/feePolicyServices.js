@@ -700,12 +700,15 @@ export async function mapStudentWithFeePolicies(body, authUser = {}) {
         );
       }
     } else {
-      for (const sid of eligibleStudentIds) {
-        if (effect) {
-          await feePolicyRepo.deleteFeePolicyStudents({ studentId: sid, effect }, { transaction });
-        } else {
-          await feePolicyRepo.deleteFeePolicyStudents({ studentId: sid }, { transaction });
-        }
+      const replaceTargets = new Set();
+      for (const pair of finalPairs) {
+        const key = `${pair.studentId}_${pair.effect}`;
+        if (replaceTargets.has(key)) continue;
+        replaceTargets.add(key);
+        await feePolicyRepo.deleteFeePolicyStudents(
+          { studentId: pair.studentId, effect: pair.effect },
+          { transaction }
+        );
       }
     }
 
