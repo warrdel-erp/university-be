@@ -1681,20 +1681,20 @@ function flattenHallTicketDetail(
   const instituteName = institute ? institute.instituteName : null;
 
   return {
-    id: ticket.id,
-    qr: ticket.qr,
+    id: ticket.id ?? null,
+    qr: ticket.qr ?? null,
     examinationSessionId: ticket.examinationSessionId,
-    academicYearId: ticket.academicYearId,
+    academicYearId: ticket.academicYearId ?? null,
     studentId: ticket.studentId,
-    instituteId: ticket.instituteId,
-    universityId: ticket.universityId,
-    versionCount: Number(ticket.versionCount || 1),
+    instituteId: ticket.instituteId ?? null,
+    universityId: ticket.universityId ?? null,
+    versionCount: ticket.versionCount != null ? Number(ticket.versionCount) : 1,
     isBlocked: ticket.isBlocked || false,
     isPublished: ticket.isPublished || false,
     publishedAt: ticket.publishedAt || null,
     blockedAt: ticket.blockedAt || null,
-    createdAt: ticket.createdAt,
-    updatedAt: ticket.updatedAt,
+    createdAt: ticket.createdAt ?? null,
+    updatedAt: ticket.updatedAt ?? null,
     studentFirstName: st ? st.firstName : null,
     studentMiddleName: st ? st.middleName : null,
     studentLastName: st ? st.lastName : null,
@@ -1776,17 +1776,31 @@ function flattenHallTicketDetail(
   };
 }
 
-async function fetchHallTicketWithSchedules(ticket, transaction) {
+async function fetchHallTicketWithSchedules(
+  ticket,
+  transaction,
+  { resolvedTerm = null, resolvedSessionId = null, eligibilityRecord = null } = {},
+) {
   const student = ticket.student;
   if (!student) {
-    return flattenHallTicketDetail(ticket, [], [], new Map());
+    return flattenHallTicketDetail(
+      ticket,
+      [],
+      [],
+      new Map(),
+      resolvedTerm,
+      eligibilityRecord,
+    );
   }
 
-  const term = student.studentClassSectionTerm
-    ? student.studentClassSectionTerm.term
-    : null;
+  const term =
+    resolvedTerm != null
+      ? resolvedTerm
+      : student.studentClassSectionTerm
+        ? student.studentClassSectionTerm.term
+        : null;
   const courseId = student.courseId;
-  const sessionId = student.sessionId;
+  const sessionId = resolvedSessionId ?? student.sessionId;
   const batchId =
     student.studyBatchId ||
     student.batchId ||
@@ -1795,7 +1809,14 @@ async function fetchHallTicketWithSchedules(ticket, transaction) {
     null;
 
   if (term == null || courseId == null || sessionId == null) {
-    return flattenHallTicketDetail(ticket, [], [], new Map());
+    return flattenHallTicketDetail(
+      ticket,
+      [],
+      [],
+      new Map(),
+      term,
+      eligibilityRecord,
+    );
   }
 
   const schedules =
@@ -1830,10 +1851,139 @@ async function fetchHallTicketWithSchedules(ticket, transaction) {
     schedules,
     mappedScheduleIds,
     roomSeatingMap,
+    term,
+    eligibilityRecord,
   );
 }
 
-// -- Hall ticket detail / QR --
+// -- Hall ticket detail / preview / QR --
+
+/**
+ * Build a complete hall ticket preview payload for a student in an examination session
+ * matching the `GET /studentHallTicket/:id` response shape, including before generation.
+ */
+export async function previewStudentHallTicket(
+  examinationSessionId,
+  studentId,
+  user = null,
+) {
+  const numericSessionId = Number(examinationSessionId);
+  const numericStudentId = Number(studentId);
+
+  return await sequelize.transaction(async (transaction) => {
+    const examSessionDetail =
+      await studentHallTicketRepository.findExaminationSessionDetailForHallTicket(
+        numericSessionId,
+        transaction,
+      );
+    if (!examSessionDetail) {
+      const error = new Error("Examination Session not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const cohortRows =
+      await studentHallTicketRepository.getStudentsByExaminationSessionId(
+        numericSessionId,
+        {
+          studentId: numericStudentId,
+          purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
+        },
+        transaction,
+      );
+    const cohortRow = cohortRows && cohortRows.length > 0 ? cohortRows[0] : null;
+    if (!cohortRow || !cohortRow.student) {
+      const error = new Error("Student not found in this examination session");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const cohortStudent = cohortRow.student;
+    const eligibilityRecords = cohortStudent.examinationSessionEligibilities;
+    const eligibilityRecord =
+      eligibilityRecords && eligibilityRecords.length > 0
+        ? eligibilityRecords[0]
+        : null;
+    const resolvedTerm =
+      cohortRow.classSectionTerm?.term ??
+      cohortStudent.studentClassSectionTerm?.term ??
+      null;
+    const resolvedSessionId =
+      cohortRow.mapperSessionId ?? cohortStudent.sessionId ?? null;
+
+    const existingTicket =
+      await studentHallTicketRepository.getHallTicketBySessionAndStudent(
+        numericSessionId,
+        numericStudentId,
+        transaction,
+      );
+    if (existingTicket) {
+      return fetchHallTicketWithSchedules(existingTicket, transaction, {
+        resolvedTerm,
+        resolvedSessionId,
+        eligibilityRecord,
+      });
+    }
+
+    const studentDetail =
+      await studentHallTicketRepository.getStudentDetailForHallTicketPreview(
+        numericStudentId,
+        transaction,
+      );
+    if (!studentDetail) {
+      const error = new Error("Student not found");
+      error.statusCode = 404;
+      throw error;
+    }
+
+    const resolvedAcademicYearId =
+      eligibilityRecord?.academicYearId ||
+      getAcademicYearId() ||
+      (user && user.academicYearId ? Number(user.academicYearId) : null) ||
+      null;
+    const academicYear =
+      await studentHallTicketRepository.findAcademicYearForHallTicketPreview(
+        resolvedAcademicYearId,
+        transaction,
+      );
+
+    const previewTicket = {
+      id: null,
+      qr: null,
+      examinationSessionId: numericSessionId,
+      academicYearId: academicYear
+        ? academicYear.academicYearId
+        : resolvedAcademicYearId,
+      studentId: numericStudentId,
+      instituteId:
+        studentDetail.institute?.instituteId ??
+        examSessionDetail.instituteId ??
+        null,
+      universityId: examSessionDetail.universityId ?? null,
+      versionCount: 0,
+      isBlocked: false,
+      isPublished: false,
+      publishedAt: null,
+      blockedAt: null,
+      createdAt: null,
+      updatedAt: null,
+      rollNumber: null,
+      isTemporaryRollNumber: false,
+      student: studentDetail,
+      examinationSession: examSessionDetail,
+      academicYear,
+      institute:
+        examSessionDetail.institute || studentDetail.institute || null,
+      university: examSessionDetail.university || null,
+    };
+
+    return fetchHallTicketWithSchedules(previewTicket, transaction, {
+      resolvedTerm,
+      resolvedSessionId,
+      eligibilityRecord,
+    });
+  });
+}
 
 export async function getHallTicketById(id) {
   return await sequelize.transaction(async (transaction) => {
