@@ -96,48 +96,163 @@ function normalizeRoomIds(classRoomSectionIds) {
     return { uniqueRoomIds, orderedRoomIds, roomOrderLookup };
 }
 
+function createStatusError(message, statusCode = 400) {
+    const error = new Error(message);
+    error.statusCode = statusCode;
+    return error;
+}
+
 export async function addExamRoomCapacity(data, userId) {
     return examScheduleServices.addExamRoomCapacity(data, userId);
 }
 
 export async function updateExamRoomCapacity(examScheduleRoomCapacityId, data, userId) {
-    const { capacity, columns } = data;
-    const updatePayload = {
-        examScheduleRoomCapacityId,
-        capacity,
-        columns
-    };
+    const resolvedCapacity =
+        data.allocatedSeats !== undefined && data.allocatedSeats !== null
+            ? Number(data.allocatedSeats)
+            : Number(data.capacity);
+
     const existing = await examRoomCapacityRepository.getExamRoomCapacityById(examScheduleRoomCapacityId);
     if (!existing) {
-        throw new Error("Exam room capacity not found");
+        throw createStatusError("Exam room capacity not found", 404);
     }
 
-    updatePayload.updatedBy = userId;
+    const resolvedColumns =
+        data.columns !== undefined && data.columns !== null
+            ? Number(data.columns)
+            : Number(existing.columns);
+
+    const examScheduleId = Number(existing.examScheduleId);
+    const examSchedule = await examScheduleRepository.getExamScheduleForRoomAssignment(examScheduleId);
+    if (!examSchedule) {
+        throw createStatusError("Exam schedule not found", 404);
+    }
 
     return withAuditEvent(AUDIT_EVENTS.EXAM_ROOM_CAPACITY_UPDATE, async ({ transaction }) => {
-        const seatCount = await examRoomCapacityRepository.getSeatAllocationCountByCapacityId(examScheduleRoomCapacityId, transaction);
-        if (seatCount > 0) {
-            if (Number(existing.columns) !== Number(columns)) {
-                throw new Error("Room seating configuration cannot be changed because seats have already been allocated.");
-            }
-            if (Number(capacity) < seatCount) {
-                throw new Error("Room seating configuration cannot be changed because seats have already been allocated.");
+        const markedAttendanceCount =
+            typeof examRoomCapacityRepository.countMarkedAttendanceByRoomCapacityId === "function"
+                ? await examRoomCapacityRepository.countMarkedAttendanceByRoomCapacityId(
+                      examScheduleRoomCapacityId,
+                      transaction,
+                  )
+                : 0;
+
+        if (
+            markedAttendanceCount > 0 &&
+            (Number(existing.columns) !== resolvedColumns || Number(existing.capacity) !== resolvedCapacity)
+        ) {
+            throw createStatusError(
+                "Room seating configuration cannot be changed because student attendance has already been marked in this room.",
+                400,
+            );
+        }
+
+        const students = await examScheduleServices.resolveScheduleStudentsList(examSchedule, { transaction });
+        const totalStudents = students.length;
+
+        if (totalStudents > 0 && resolvedCapacity <= 0) {
+            throw createStatusError("Allocated seats must be greater than 0.", 400);
+        }
+
+        const scheduleRooms = await examScheduleRepository.getRoomsByExamScheduleId(examScheduleId, { transaction });
+        const targetRoomEntry = scheduleRooms.find(
+            (rc) => Number(rc.examScheduleRoomCapacityId) === Number(examScheduleRoomCapacityId),
+        );
+        const classRoomSectionId = Number(existing.classRoomSectionId || targetRoomEntry?.classRoomSectionId);
+
+        let room = targetRoomEntry?.classRoom || null;
+        if (!room && classRoomSectionId) {
+            const lookup = await examScheduleRepository.getRoomsForAssignmentLookup([classRoomSectionId], { transaction });
+            room = lookup.get(classRoomSectionId) || null;
+        }
+
+        if (room && classRoomSectionId) {
+            const roomMaxCapacity = Number(room.examCapacity ?? room.capacity ?? 0);
+            const usedByOthers = await examScheduleRepository.getOccupiedRoomSlotCapacity(
+                classRoomSectionId,
+                examSchedule.examDate,
+                examSchedule.examinationSessionSlotId,
+                { excludeExamScheduleId: examScheduleId, transaction },
+            );
+            const availableCapacity = Math.max(0, decimalSubtract(roomMaxCapacity, usedByOthers));
+            if (resolvedCapacity > availableCapacity) {
+                throw createStatusError(
+                    `Allocated seats (${resolvedCapacity}) for room ${room.roomNumber || classRoomSectionId} exceeds available room capacity (${availableCapacity}).`,
+                    400,
+                );
             }
         }
 
+        let newTotalCapacity = 0;
+        const scheduleRcIds = [];
+        for (const rc of scheduleRooms) {
+            scheduleRcIds.push(rc.examScheduleRoomCapacityId);
+            if (Number(rc.examScheduleRoomCapacityId) === Number(examScheduleRoomCapacityId)) {
+                newTotalCapacity += resolvedCapacity;
+            } else {
+                newTotalCapacity += Number(rc.capacity || 0);
+            }
+        }
+        if (scheduleRooms.length === 0) {
+            newTotalCapacity = resolvedCapacity;
+            scheduleRcIds.push(Number(examScheduleRoomCapacityId));
+        }
+
+        if (newTotalCapacity > totalStudents) {
+            throw createStatusError(
+                `Total allocated seats (${newTotalCapacity}) cannot exceed total students (${totalStudents}).`,
+                400,
+            );
+        }
+
+        const prevCapacity = Number(existing.capacity);
+        const prevColumns = Number(existing.columns);
+
+        const prevSeatMap = await examScheduleRepository.getExistingSeatPositionsBySchedule(
+            examScheduleId,
+            transaction,
+        );
+
         const result = await examRoomCapacityRepository.updateExamRoomCapacity(
             examScheduleRoomCapacityId,
-            updatePayload,
-            transaction
+            {
+                examScheduleRoomCapacityId,
+                capacity: resolvedCapacity,
+                columns: resolvedColumns,
+                updatedBy: userId,
+            },
+            transaction,
         );
+
+        const configChanged =
+            prevCapacity !== resolvedCapacity ||
+            prevColumns !== resolvedColumns;
+
+        if (totalStudents > 0 && newTotalCapacity < totalStudents) {
+            if (prevSeatMap.size > 0 && scheduleRcIds.length > 0) {
+                await examScheduleRepository.clearExistingAllocations(scheduleRcIds, transaction);
+            }
+        } else if (totalStudents > 0 && (configChanged || prevSeatMap.size === 0)) {
+            await examScheduleServices.allocateSeatsByStrategy(
+                examScheduleId,
+                userId,
+                "ascending",
+                {
+                    transaction,
+                    scheduleStudents: students,
+                    prevSeatMap,
+                },
+            );
+        }
+
         return result;
     });
 }
 
 export async function getExamScheduleRooms(examScheduleId) {
-    const examSchedule = await examScheduleServices.getExamScheduleExists(examScheduleId);
+    const examSchedule = await examRoomCapacityRepository.getExamScheduleSlot(examScheduleId);
     if (!examSchedule) {
-        throw new Error("Exam schedule not found");
+        throw createStatusError("Exam schedule not found", 404);
     }
 
     const rows = await examRoomCapacityRepository.getRoomsByExamScheduleId(examScheduleId);
@@ -145,17 +260,53 @@ export async function getExamScheduleRooms(examScheduleId) {
         return [];
     }
 
-    return rows.map((plain) => {
-      return {
-        examScheduleRoomCapacityId: plain.examScheduleRoomCapacityId,
-        examScheduleId: plain.examScheduleId,
-        classRoomSectionId: plain.classRoomSectionId,
-        capacity: plain.capacity,
-        columns: plain.columns,
-        orderKey: plain.orderKey,
-        classRoom: plain.classRoom ?? null,
-      };
-    });
+    const capacityIds = [];
+    for (const row of rows) {
+        capacityIds.push(Number(row.examScheduleRoomCapacityId));
+    }
+
+    const [occupiedByOthersMap, seatCountRows] = await Promise.all([
+        examRoomCapacityRepository.getOccupiedCapacitiesForDateSlot(
+            examSchedule.examDate,
+            examSchedule.examinationSessionSlotId,
+            null,
+            examScheduleId,
+        ),
+        examRoomCapacityRepository.getSeatAllocationCountsByRoomCapacityIds(capacityIds),
+    ]);
+
+    const seatCountMap = new Map();
+    for (const row of seatCountRows || []) {
+        seatCountMap.set(
+            Number(row.examScheduleRoomCapacityId),
+            parseInt(row.allocatedSeatCount, 10) || 0,
+        );
+    }
+
+    const result = [];
+    for (const plain of rows) {
+        const roomMaxCapacity = Number(plain.classRoom?.examCapacity ?? plain.classRoom?.capacity ?? 0);
+        const usedByOthers = Number(occupiedByOthersMap[plain.classRoomSectionId] || 0);
+        const availableCapacity = Math.max(0, decimalSubtract(roomMaxCapacity, usedByOthers));
+        const allocatedSeats = Number(plain.capacity) || 0;
+        const allocatedSeatCount = seatCountMap.get(Number(plain.examScheduleRoomCapacityId)) || 0;
+
+        result.push({
+            examScheduleRoomCapacityId: plain.examScheduleRoomCapacityId,
+            examScheduleId: plain.examScheduleId,
+            classRoomSectionId: plain.classRoomSectionId,
+            capacity: plain.capacity,
+            allocatedSeats,
+            allocatedSeatCount,
+            roomCapacity: roomMaxCapacity,
+            availableCapacity,
+            columns: plain.columns,
+            orderKey: plain.orderKey,
+            classRoom: plain.classRoom ?? null,
+        });
+    }
+
+    return result;
 }
 
 export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId) {
@@ -275,6 +426,8 @@ export async function getAvailableRoomsForExamSchedule(examScheduleId) {
         if (remainingCapacity > 0) {
             availableRooms.push({
                 ...room,
+                roomCapacity: roomMaxCapacity,
+                availableCapacity: remainingCapacity,
                 examCapacity: remainingCapacity,
                 effectiveExamCapacity: remainingCapacity,
             });
