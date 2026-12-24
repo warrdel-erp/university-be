@@ -1798,6 +1798,32 @@
           "response": []
         },
         {
+          "name": "6.11b Preview Student Hall Ticket (Before Generation)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "description": "Preview the complete hall ticket payload (exact same response shape as `GET /studentHallTicket/:id`) for a student in an examination session, including students whose hall ticket has not been generated yet (`id: null`, `qr: null`, `versionCount: 0`, `isPublished: false`).",
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/preview/{{examinationSessionId}}/{{studentId}}",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "preview",
+                "{{examinationSessionId}}",
+                "{{studentId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "6.12 Get Hall Ticket By QR",
           "request": {
             "method": "GET",
