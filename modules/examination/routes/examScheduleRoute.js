@@ -30,6 +30,7 @@ const addExamRoomCapacitySchema = z.object({
         z.object({
           classRoomSectionId: z.coerce.number().int().positive(),
           orderKey: z.coerce.number().int().positive().optional(),
+          allocatedSeats: z.coerce.number().int().nonnegative().optional(),
         }),
       ]),
     )
@@ -37,13 +38,19 @@ const addExamRoomCapacitySchema = z.object({
   examScheduleId: z.coerce.number({ required_error: "examScheduleId is required" }).int().positive(),
 });
 
-const updateExamRoomCapacitySchema = z.object({
-  examScheduleRoomCapacityId: z.coerce.number({
-    required_error: "examScheduleRoomCapacityId is required",
-  }).int().positive(),
-  capacity: z.coerce.number().int().nonnegative(),
-  columns: z.coerce.number().int().positive(),
-});
+const updateExamRoomCapacitySchema = z
+  .object({
+    examScheduleRoomCapacityId: z.coerce.number({
+      required_error: "examScheduleRoomCapacityId is required",
+    }).int().positive(),
+    capacity: z.coerce.number().int().nonnegative().optional(),
+    allocatedSeats: z.coerce.number().int().nonnegative().optional(),
+    columns: z.coerce.number().int().positive().optional(),
+  })
+  .refine(
+    (val) => val.capacity !== undefined || val.allocatedSeats !== undefined,
+    { message: "allocatedSeats or capacity is required" },
+  );
 
 const deleteRoomCapacityParamsSchema = z.object({
   examScheduleRoomCapacityId: z.coerce.number().int().positive(),

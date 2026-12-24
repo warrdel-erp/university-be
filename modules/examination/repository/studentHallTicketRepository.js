@@ -58,25 +58,144 @@ const HALL_TICKET_STUDENT_BASE_ATTRIBUTES = [
   "studyBatchId",
 ];
 
-function getHallTicketIncludes({ includeStudentAbcId = true } = {}) {
-  const studentAttributes = includeStudentAbcId
+function getInstituteWithCampusInclude() {
+  return {
+    model: model.instituteModel,
+    as: "institute",
+    attributes: ["instituteId", "instituteName", "instituteCode", "campusId"],
+    include: [
+      {
+        model: model.campusModel,
+        as: "campusData",
+        required: false,
+        attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+      },
+    ],
+  };
+}
+
+function getStudentDetailConfig({
+  includeStudentAbcId = true,
+  includeInstitute = false,
+} = {}) {
+  const attributes = includeStudentAbcId
     ? [...HALL_TICKET_STUDENT_BASE_ATTRIBUTES, "abcId"]
     : HALL_TICKET_STUDENT_BASE_ATTRIBUTES;
 
-  return [
+  const include = [
     {
-      model: model.instituteModel,
-      as: "institute",
-      attributes: ["instituteId", "instituteName", "instituteCode", "campusId"],
+      model: model.courseModel,
+      as: "course",
+      required: false,
+      attributes: [
+        "courseId",
+        "courseName",
+        "courseCode",
+        "termType",
+        "affiliatedUniversityId",
+        "departmentId",
+      ],
       include: [
         {
-          model: model.campusModel,
-          as: "campusData",
+          model: model.affiliatedIniversityModel,
+          as: "affiliated",
           required: false,
-          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+          attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+        },
+        {
+          model: model.departmentModel,
+          as: "courseProgram",
+          required: false,
+          attributes: ["departmentId", "departmentName", "departmentCode"],
         },
       ],
     },
+    {
+      model: model.specializationModel,
+      as: "specialization",
+      required: false,
+      attributes: ["specializationId", "specializationName", "specializationCode"],
+    },
+    {
+      model: model.affiliatedIniversityModel,
+      as: "affiliatedUniversity",
+      required: false,
+      attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+    },
+    {
+      model: model.campusModel,
+      as: "campus",
+      required: false,
+      attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+    },
+    {
+      model: model.batchModel,
+      as: "batch",
+      required: false,
+      attributes: ["batchId", "batch", "sessionId"],
+    },
+    {
+      model: model.batchModel,
+      as: "studyBatch",
+      required: false,
+      attributes: ["batchId", "batch", "sessionId"],
+    },
+    {
+      model: model.sessionModel,
+      as: "studentSession",
+      required: false,
+      attributes: ["sessionId", "sessionName"],
+    },
+    studentClassSectionTermWithSectionInclude({
+      sectionAttributes: ["classSectionsId", "year", "section", "sessionId"],
+      includeSectionTerms: false,
+    }),
+  ];
+
+  if (includeInstitute) {
+    include.push({
+      ...getInstituteWithCampusInclude(),
+      required: false,
+    });
+  }
+
+  return { attributes, include };
+}
+
+function getExaminationSessionDetailInclude({
+  includeInstituteAndUniversity = false,
+} = {}) {
+  const include = [
+    {
+      model: model.examSetupTypeModel,
+      as: "assessmentType",
+      attributes: ["examSetupTypeId", "examName", "examCode", "examCategory", "managedBy"],
+    },
+  ];
+
+  if (includeInstituteAndUniversity) {
+    include.push(
+      {
+        ...getInstituteWithCampusInclude(),
+        required: false,
+      },
+      {
+        model: model.universityModel,
+        as: "university",
+        required: false,
+        attributes: ["universityId", "universityName"],
+      },
+    );
+  }
+
+  return include;
+}
+
+function getHallTicketIncludes({ includeStudentAbcId = true } = {}) {
+  const studentConfig = getStudentDetailConfig({ includeStudentAbcId });
+
+  return [
+    getInstituteWithCampusInclude(),
     {
       model: model.universityModel,
       as: "university",
@@ -90,78 +209,10 @@ function getHallTicketIncludes({ includeStudentAbcId = true } = {}) {
     {
       model: model.studentModel,
       as: "student",
-      attributes: studentAttributes,
+      attributes: studentConfig.attributes,
       where: buildScope(model.studentModel),
       required: false,
-      include: [
-        {
-          model: model.courseModel,
-          as: "course",
-          required: false,
-          attributes: [
-            "courseId",
-            "courseName",
-            "courseCode",
-            "termType",
-            "affiliatedUniversityId",
-            "departmentId",
-          ],
-          include: [
-            {
-              model: model.affiliatedIniversityModel,
-              as: "affiliated",
-              required: false,
-              attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
-            },
-            {
-              model: model.departmentModel,
-              as: "courseProgram",
-              required: false,
-              attributes: ["departmentId", "departmentName", "departmentCode"],
-            },
-          ],
-        },
-        {
-          model: model.specializationModel,
-          as: "specialization",
-          required: false,
-          attributes: ["specializationId", "specializationName", "specializationCode"],
-        },
-        {
-          model: model.affiliatedIniversityModel,
-          as: "affiliatedUniversity",
-          required: false,
-          attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
-        },
-        {
-          model: model.campusModel,
-          as: "campus",
-          required: false,
-          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
-        },
-        {
-          model: model.batchModel,
-          as: "batch",
-          required: false,
-          attributes: ["batchId", "batch", "sessionId"],
-        },
-        {
-          model: model.batchModel,
-          as: "studyBatch",
-          required: false,
-          attributes: ["batchId", "batch", "sessionId"],
-        },
-        {
-          model: model.sessionModel,
-          as: "studentSession",
-          required: false,
-          attributes: ["sessionId", "sessionName"],
-        },
-        studentClassSectionTermWithSectionInclude({
-          sectionAttributes: ["classSectionsId", "year", "section", "sessionId"],
-          includeSectionTerms: false,
-        }),
-      ],
+      include: studentConfig.include,
     },
     {
       model: model.examinationSessionModel,
@@ -169,13 +220,7 @@ function getHallTicketIncludes({ includeStudentAbcId = true } = {}) {
       attributes: ["examinationSessionId", "sessionName", "examStartDate", "examEndDate", "assessmentTypeId", "executionType", "executionProfile"],
       where: buildScope(model.examinationSessionModel),
       required: false,
-      include: [
-        {
-          model: model.examSetupTypeModel,
-          as: "assessmentType",
-          attributes: ["examSetupTypeId", "examName", "examCode", "examCategory", "managedBy"],
-        },
-      ],
+      include: getExaminationSessionDetailInclude(),
     },
   ];
 }
@@ -957,14 +1002,17 @@ function isMissingStudentAbcIdColumnError(error) {
  * Retries hall-ticket reads without `student.abcId` when an environment has
  * not yet applied the `students.abc_id` migration.
  */
-async function runWithAbcIdFallback(queryFn) {
+async function runWithAbcIdFallback(
+  queryFn,
+  configBuilder = getHallTicketIncludes,
+) {
   try {
-    return await queryFn(getHallTicketIncludes({ includeStudentAbcId: true }));
+    return await queryFn(configBuilder({ includeStudentAbcId: true }));
   } catch (error) {
     if (!isMissingStudentAbcIdColumnError(error)) {
       throw error;
     }
-    return await queryFn(getHallTicketIncludes({ includeStudentAbcId: false }));
+    return await queryFn(configBuilder({ includeStudentAbcId: false }));
   }
 }
 
@@ -975,6 +1023,81 @@ export async function getHallTicketById(id, transaction) {
       include,
     }),
   );
+}
+
+export async function getHallTicketBySessionAndStudent(
+  examinationSessionId,
+  studentId,
+  transaction = null,
+) {
+  return runWithAbcIdFallback((include) =>
+    scoped(model.studentHallTicketModel).findOne({
+      where: {
+        examinationSessionId: Number(examinationSessionId),
+        studentId: Number(studentId),
+      },
+      include,
+      transaction,
+    }),
+  );
+}
+
+export async function getStudentDetailForHallTicketPreview(
+  studentId,
+  transaction = null,
+) {
+  return runWithAbcIdFallback(
+    (studentConfig) =>
+      scoped(model.studentModel).findByPk(Number(studentId), {
+        attributes: studentConfig.attributes,
+        include: studentConfig.include,
+        transaction,
+      }),
+    (opts) => getStudentDetailConfig({ ...opts, includeInstitute: true }),
+  );
+}
+
+export async function findExaminationSessionDetailForHallTicket(
+  examinationSessionId,
+  transaction = null,
+) {
+  return scoped(model.examinationSessionModel).findByPk(
+    Number(examinationSessionId),
+    {
+      attributes: [
+        "examinationSessionId",
+        "sessionName",
+        "examStartDate",
+        "examEndDate",
+        "assessmentTypeId",
+        "executionType",
+        "executionProfile",
+        "instituteId",
+        "universityId",
+      ],
+      include: getExaminationSessionDetailInclude({
+        includeInstituteAndUniversity: true,
+      }),
+      transaction,
+    },
+  );
+}
+
+export async function findAcademicYearForHallTicketPreview(
+  academicYearId = null,
+  transaction = null,
+) {
+  if (academicYearId != null) {
+    return scoped(model.acedmicYearModel).findByPk(Number(academicYearId), {
+      attributes: ["academicYearId", "yearTitle", "startingDate", "endingDate"],
+      transaction,
+    });
+  }
+  return scoped(model.acedmicYearModel).findOne({
+    where: { isActive: true },
+    attributes: ["academicYearId", "yearTitle", "startingDate", "endingDate"],
+    transaction,
+  });
 }
 
 export async function getHallTicketsByIds(ids, transaction = null) {

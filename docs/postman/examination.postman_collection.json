@@ -1057,7 +1057,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examScheduleId\": {{examScheduleId}},\n  \"classRoomSectionIds\": [\n    {\n      \"classRoomSectionId\": {{classRoomSectionId}},\n      \"orderKey\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"examScheduleId\": {{examScheduleId}},\n  \"classRoomSectionIds\": [\n    {\n      \"classRoomSectionId\": {{classRoomSectionId}},\n      \"orderKey\": 1,\n      \"allocatedSeats\": 30\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1122,7 +1122,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examScheduleRoomCapacityId\": {{examScheduleRoomCapacityId}},\n  \"capacity\": 30,\n  \"columns\": 3\n}",
+              "raw": "{\n  \"examScheduleRoomCapacityId\": {{examScheduleRoomCapacityId}},\n  \"allocatedSeats\": 30,\n  \"columns\": 3\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1792,6 +1792,32 @@
               "path": [
                 "studentHallTicket",
                 "{{hallTicketId}}"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.11b Preview Student Hall Ticket (Before Generation)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "description": "Preview the complete hall ticket payload (exact same response shape as `GET /studentHallTicket/:id`) for a student in an examination session, including students whose hall ticket has not been generated yet (`id: null`, `qr: null`, `versionCount: 0`, `isPublished: false`).",
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/preview/{{examinationSessionId}}/{{studentId}}",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "preview",
+                "{{examinationSessionId}}",
+                "{{studentId}}"
               ]
             }
           },
