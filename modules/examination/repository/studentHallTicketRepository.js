@@ -65,6 +65,7 @@ function getHallTicketIncludes() {
         "courseId",
         "sessionId",
         "batchId",
+        "studyBatchId",
       ],
       where: buildScope(model.studentModel),
       required: false,
@@ -72,6 +73,12 @@ function getHallTicketIncludes() {
         {
           model: model.batchModel,
           as: "batch",
+          required: false,
+          attributes: ["batchId", "batch", "sessionId"],
+        },
+        {
+          model: model.batchModel,
+          as: "studyBatch",
           required: false,
           attributes: ["batchId", "batch", "sessionId"],
         },
@@ -115,6 +122,7 @@ const LIST_STUDENT_ATTRIBUTES = [
   "courseId",
   "sessionId",
   "batchId",
+  "studyBatchId",
   "classSectionTermId",
 ];
 
@@ -187,6 +195,12 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
     {
       model: model.batchModel,
       as: "batch",
+      required: false,
+      attributes: ["batchId", "batch", "sessionId"],
+    },
+    {
+      model: model.batchModel,
+      as: "studyBatch",
       required: false,
       attributes: ["batchId", "batch", "sessionId"],
     },
@@ -595,7 +609,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
       }
 
       const clause = {};
-      if (comb.batchId != null) clause.batchId = comb.batchId;
+      if (comb.batchId != null) clause.studyBatchId = comb.batchId;
 
       if (termIdsForComb.length > 0 || historyIdsForComb.length > 0) {
         clause[Op.or] = [
@@ -614,7 +628,10 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
       ? filters.sessionId.map(Number)
       : [Number(filters.sessionId)];
     combinedWhere[Op.and].push({
-      "$batch.session_id$": { [Op.in]: allowedSessions },
+      [Op.or]: [
+        { "$studyBatch.session_id$": { [Op.in]: allowedSessions } },
+        { "$batch.session_id$": { [Op.in]: allowedSessions } },
+      ],
     });
   }
 

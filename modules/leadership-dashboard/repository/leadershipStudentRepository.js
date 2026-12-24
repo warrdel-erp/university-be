@@ -94,6 +94,7 @@ export async function getStudentStrengthAndAdmissions({
         "studentId",
         "courseId",
         "batchId",
+        "studyBatchId",
         "sessionId",
         "studentStatus",
         "admisssionDate",
@@ -210,8 +211,12 @@ export async function getStudentStrengthAndAdmissions({
   // Admission intake from batchModel.intakeCapacity
   const enrolledByBatch = new Map();
   for (const s of students) {
-    if (s.batchId != null) {
-      enrolledByBatch.set(Number(s.batchId), (enrolledByBatch.get(Number(s.batchId)) || 0) + 1);
+    const activeBatchId = s.studyBatchId ?? s.batchId;
+    if (activeBatchId != null) {
+      enrolledByBatch.set(
+        Number(activeBatchId),
+        (enrolledByBatch.get(Number(activeBatchId)) || 0) + 1,
+      );
     }
   }
 

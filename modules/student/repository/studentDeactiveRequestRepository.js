@@ -57,6 +57,7 @@ const STUDENT_SUMMARY_ATTRIBUTES = [
   "admissionNumber",
   "studentStatus",
   "batchId",
+  "studyBatchId",
   "courseId",
   "sessionId",
   "campusId",
@@ -134,6 +135,12 @@ function studentInclude(studentWhere = undefined) {
       {
         model: model.batchModel,
         as: "batch",
+        attributes: ["batchId", "batch"],
+        required: false,
+      },
+      {
+        model: model.batchModel,
+        as: "studyBatch",
         attributes: ["batchId", "batch"],
         required: false,
       },

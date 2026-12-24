@@ -827,7 +827,7 @@ export async function calculateFeePolicyImpact(query = {}, authUser = {}) {
   const academicCtx = await resolveActiveAcademicYearContext();
   const activeBatchYear = Number(academicCtx.activeBatchYear) || new Date().getFullYear();
 
-  const batchId = student.batchId;
+  const batchId = student.studyBatchId ?? student.batchId;
   let batch = null;
   if (batchId) {
     const batchRow = await studentRepo.findBatchById(batchId);

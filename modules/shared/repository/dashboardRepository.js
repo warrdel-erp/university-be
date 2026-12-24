@@ -643,10 +643,10 @@ export async function getStudentAttendanceOverviewStats() {
     }),
     scoped(model.studentModel).findAll({
       attributes: [
-        'batchId',
+        'studyBatchId',
         [fn('COUNT', fn('DISTINCT', col('students.student_id'))), 'studentCount'],
       ],
-      group: ['batchId'],
+      group: ['studyBatchId'],
       raw: true,
     }),
   ]);
@@ -659,7 +659,7 @@ export async function getStudentAttendanceOverviewStats() {
 
   const studentCountByCourseId = new Map();
   for (const row of studentCountsByBatch) {
-    const courseId = batchToCourse.get(Number(row.batchId));
+    const courseId = batchToCourse.get(Number(row.studyBatchId));
     if (courseId) {
       studentCountByCourseId.set(
         courseId,

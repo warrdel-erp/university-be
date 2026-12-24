@@ -590,6 +590,9 @@ export async function updateLesson(lessonId, data, updatedBy) {
     if (data.description !== undefined) {
       payload.description = data.description;
     }
+    if (data.s3FileId !== undefined) {
+      payload.s3FileId = data.s3FileId == null ? null : Number(data.s3FileId);
+    }
     if (data.subjectId !== undefined) {
       payload.subjectId = Number(data.subjectId);
     }

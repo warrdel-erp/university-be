@@ -69,7 +69,9 @@ function formatPaymentListStudent(student) {
     email: s.email ?? null,
     mobileNumber: s.mobileNumber ?? null,
     enrollNumber: s.enrollNumber ?? null,
-    batchId: s.batchId ?? null,
+    batchId: s.studyBatchId ?? s.batchId ?? null,
+    admissionBatchId: s.batchId ?? null,
+    studyBatchId: s.studyBatchId ?? s.batchId ?? null,
     courseId: course.courseId ?? s.courseId ?? null,
     courseName: course.courseName ?? null,
     sessionId: session.sessionId ?? s.sessionId ?? null,
@@ -177,15 +179,6 @@ export async function executeStudentFeePaymentInTx({
     throw httpError(
       `amount must equal the sum of paymentItems amounts (${itemsTotal})`
     );
-  }
-
-  if (body.transactionId) {
-    const existingPayment = await paymentRepo.findPaymentByTransactionId(body.transactionId, {
-      transaction,
-    });
-    if (existingPayment) {
-      throw httpError(`A payment with transactionId '${body.transactionId}' already exists`, 409);
-    }
   }
 
   // 1. Resolve true referenceId for all items prior to locking

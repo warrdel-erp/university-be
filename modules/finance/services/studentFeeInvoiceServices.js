@@ -265,7 +265,7 @@ export async function generateStudentFeeInvoice({
     if (studentId != null) {
       const student = toPlain(
         await repo.findStudentById(studentId, {
-          attributes: ["studentId", "instituteId", "batchId", "studentStatus"],
+          attributes: ["studentId", "instituteId", "batchId", "studyBatchId", "studentStatus"],
           transaction,
         })
       );
@@ -276,14 +276,16 @@ export async function generateStudentFeeInvoice({
           400
         );
       }
-      if (Number(student.batchId) !== itemBatchId) {
+      if (Number(student.studyBatchId ?? student.batchId) !== itemBatchId) {
         throw httpError("Student does not belong to this fee plan batch", 400);
       }
       targetStudents = [student];
     } else if (Array.isArray(studentIds) && studentIds.length > 0) {
       const uniqueIds = Array.from(new Set(studentIds.map(Number)));
       const students = (await repo.findStudentsByIds(uniqueIds, { transaction })).map(toPlain);
-      const invalidBatch = students.find((s) => Number(s.batchId) !== itemBatchId);
+      const invalidBatch = students.find(
+        (s) => Number(s.studyBatchId ?? s.batchId) !== itemBatchId
+      );
       if (invalidBatch) {
         throw httpError(`Student (ID: ${invalidBatch.studentId}) does not belong to fee plan batch ${itemBatchId}`, 400);
       }
@@ -392,6 +394,8 @@ export async function generateStudentFeeInvoice({
       feePlanItemId: feePlanItemId ?? undefined,
       billingScheduleItemId: effectiveScheduleItemId ?? undefined,
       batchId: itemBatchId,
+      year: feePlanItem.year != null ? Number(feePlanItem.year) : undefined,
+      term: feePlanItem.term != null ? Number(feePlanItem.term) : undefined,
     });
     
     const studentBreakdownMap = new Map(

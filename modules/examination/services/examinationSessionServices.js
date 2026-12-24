@@ -4528,7 +4528,7 @@ export async function getExaminationSessionSubjectStudents(
     ...buildScope(model.studentModel),
   };
   if (batchId) {
-    studentWhere.batchId = Number(batchId);
+    studentWhere.studyBatchId = Number(batchId);
   } else if (courseId) {
     studentWhere.courseId = Number(courseId);
   }
@@ -4757,6 +4757,7 @@ export async function getExaminationSessionSubjectStudents(
         attributes: ["studentId", "status"],
         where: {
           curriculumSubjectTermMappingId,
+          examinationSessionId,
           ...(assessmentPlanComponentId ? { assessmentPlanComponentId } : {}),
         },
         include: [
@@ -4851,6 +4852,7 @@ export async function getExaminationSessionSubjectStudents(
       "fatherName",
       "email",
       "batchId",
+      "studyBatchId",
       "courseId",
       "classSectionTermId",
     ],
@@ -4887,6 +4889,7 @@ export async function getExaminationSessionSubjectStudents(
             where: {
               studentId: { [Op.in]: studentIds },
               curriculumSubjectTermMappingId,
+              examinationSessionId,
               ...(assessmentPlanComponentId
                 ? { assessmentPlanComponentId }
                 : {}),
@@ -4940,7 +4943,9 @@ export async function getExaminationSessionSubjectStudents(
       admissionNumber: s.admissionNumber || null,
       fatherName: s.fatherName || null,
       email: s.email || null,
-      batchId: s.batchId ? Number(s.batchId) : null,
+      batchId: s.studyBatchId ? Number(s.studyBatchId) : (s.batchId ? Number(s.batchId) : null),
+      admissionBatchId: s.batchId ? Number(s.batchId) : null,
+      studyBatchId: s.studyBatchId ? Number(s.studyBatchId) : (s.batchId ? Number(s.batchId) : null),
       courseId: s.courseId ? Number(s.courseId) : null,
       classSectionTermId: s.classSectionTermId
         ? Number(s.classSectionTermId)
@@ -5328,6 +5333,7 @@ export async function saveExaminationSessionSubjectMarks(
             curriculumSubjectTermMappingId,
           ),
           assessmentPlanComponentId: Number(assessmentPlanComponentId),
+          examinationSessionId,
         },
         raw: true,
         transaction,
@@ -5390,11 +5396,33 @@ export async function saveExaminationSessionSubjectMarks(
           isLocked: itemStatus === "SUBMITTED",
         });
       } else {
-        const student = await scoped(model.studentModel).findByPk(sId, {
-          attributes: ["studentId", "universityId", "instituteId"],
-          raw: true,
-          transaction,
-        });
+        const [student, latestAttemptRow] = await Promise.all([
+          scoped(model.studentModel).findByPk(sId, {
+            attributes: ["studentId", "universityId", "instituteId"],
+            raw: true,
+            transaction,
+          }),
+          scoped(model.studentResultItemModel).findOne({
+            where: {
+              studentId: sId,
+              curriculumSubjectTermMappingId: Number(
+                curriculumSubjectTermMappingId,
+              ),
+              assessmentPlanComponentId: Number(assessmentPlanComponentId),
+            },
+            attributes: ["attempt"],
+            order: [
+              ["attempt", "DESC"],
+              ["studentResultItemId", "DESC"],
+            ],
+            raw: true,
+            transaction,
+          }),
+        ]);
+
+        const nextAttempt = latestAttemptRow
+          ? Number(latestAttemptRow.attempt || 1) + 1
+          : 1;
 
         const created = await scoped(model.studentResultItemModel).create(
           {
@@ -5403,11 +5431,12 @@ export async function saveExaminationSessionSubjectMarks(
               curriculumSubjectTermMappingId,
             ),
             assessmentPlanComponentId: Number(assessmentPlanComponentId),
+            examinationSessionId,
             maximumMarks: maxMarks,
             obtainedMarks: obtMarks,
             status: itemStatus,
             creditEarned: 0,
-            attempt: 1,
+            attempt: nextAttempt,
             universityId: student?.universityId || sessionRecord.universityId,
             instituteId: student?.instituteId || sessionRecord.instituteId,
           },
@@ -5579,6 +5608,7 @@ export async function updateExaminationSessionSubjectMarksStatus(
     // 5. Build Where Clause
     const itemWhere = {
       curriculumSubjectTermMappingId: Number(curriculumSubjectTermMappingId),
+      examinationSessionId,
     };
     if (assessmentPlanComponentId) {
       itemWhere.assessmentPlanComponentId = Number(assessmentPlanComponentId);
@@ -5598,7 +5628,7 @@ export async function updateExaminationSessionSubjectMarksStatus(
     } else if (rawBatchId) {
       const batchStudents = await scoped(model.studentModel).findAll({
         where: {
-          batchId: Number(rawBatchId),
+          studyBatchId: Number(rawBatchId),
           ...buildScope(model.studentModel),
         },
         attributes: ["studentId"],
