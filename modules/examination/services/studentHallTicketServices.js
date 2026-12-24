@@ -1649,12 +1649,13 @@ function flattenHallTicketDetail(
   mappedScheduleIds,
   roomSeatingMap,
   resolvedTerm = null,
+  eligibilityRecord = null,
 ) {
   const st = ticket.student;
   const es = ticket.examinationSession;
   const assessmentType = es ? es.assessmentType : null;
   const academicYear = ticket.academicYear || (es ? es.academicYear : null);
-  const rollInfo = resolveStudentExamRollNumber(st, null, ticket);
+  const rollInfo = resolveStudentExamRollNumber(st, eligibilityRecord, ticket);
   const course = st ? st.course : null;
   const specialization = st ? st.specialization : null;
   const affiliatedUniversity =
@@ -2003,6 +2004,7 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
     pickedEntries.push({
       studentId: Number(student.studentId),
       hallTicketId: Number(hallTicket.id),
+      eligibilityRecord,
       resolvedTerm:
         raw.classSectionTerm?.term ??
         student.studentClassSectionTerm?.term ??
@@ -2079,7 +2081,12 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
         }
       }
 
-      ticketContexts.push({ ticket, schedules, resolvedTerm });
+      ticketContexts.push({
+        ticket,
+        schedules,
+        resolvedTerm,
+        eligibilityRecord: entry?.eligibilityRecord || null,
+      });
     }
 
     const allScheduleIds = Array.from(allScheduleIdSet);
@@ -2108,6 +2115,7 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
           mappedIds,
           seatingMap,
           ctx.resolvedTerm,
+          ctx.eligibilityRecord,
         ),
       );
     }
