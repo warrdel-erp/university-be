@@ -927,26 +927,14 @@ export async function getHallTicketHistoryBySessionAndStudent(
       [Op.or]: [
         {
           [Op.and]: [
-            Sequelize.where(
-              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.new_data"), "$.studentId")),
-              sidStr,
-            ),
-            Sequelize.where(
-              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.new_data"), "$.examinationSessionId")),
-              sessionIdStr,
-            ),
+            Sequelize.where(Sequelize.json("new_data.studentId"), sidStr),
+            Sequelize.where(Sequelize.json("new_data.examinationSessionId"), sessionIdStr),
           ],
         },
         {
           [Op.and]: [
-            Sequelize.where(
-              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.old_data"), "$.studentId")),
-              sidStr,
-            ),
-            Sequelize.where(
-              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.old_data"), "$.examinationSessionId")),
-              sessionIdStr,
-            ),
+            Sequelize.where(Sequelize.json("old_data.studentId"), sidStr),
+            Sequelize.where(Sequelize.json("old_data.examinationSessionId"), sessionIdStr),
           ],
         },
       ],
