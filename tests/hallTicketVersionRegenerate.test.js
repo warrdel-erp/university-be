@@ -115,6 +115,94 @@ describe("Hall Ticket Delete + Insert Regeneration & versionCount Lifecycle", ()
     ]);
   });
 
+  test("regenerateHallTicketsForSessionStudents increments versionCount via destroy+create and respects permanent > temp roll priority", async () => {
+    jest.resetModules();
+
+    const ops = [];
+    const existingTicket = {
+      id: 77,
+      examinationSessionId: 3,
+      academicYearId: 60,
+      studentId: 2343,
+      rollNumber: "TMP-1",
+      isTemporaryRollNumber: true,
+      versionCount: 1,
+      isPublished: true,
+      publishedAt: new Date("2026-12-24T01:00:00Z"),
+      markAsEligible: true,
+      markedBy: 46,
+      markedAt: new Date("2026-12-24T00:30:00Z"),
+      previousEligibilityStatus: "REVIEW",
+      student: { studentId: 2343, rollNumber: "26MCA007" },
+      destroy: jest.fn(async () => {
+        ops.push("destroy:77");
+      }),
+    };
+
+    const findAllTickets = jest.fn(async () => [existingTicket]);
+    const findOneTicket = jest.fn(async () => existingTicket);
+    const createTicket = jest.fn(async (payload) => {
+      ops.push(`create:v${payload.versionCount}:${payload.rollNumber}`);
+      return { id: 78, ...payload };
+    });
+
+    await jest.unstable_mockModule("../models/index.js", () => ({
+      studentHallTicketModel: {
+        tableName: "student_hall_ticket",
+        scopeConfig: { university: true, institute: true },
+        rawAttributes: {},
+        findAll: findAllTickets,
+        findOne: findOneTicket,
+        create: createTicket,
+      },
+      examinationSessionEligibilityModel: {
+        tableName: "examination_session_eligibility",
+        scopeConfig: { university: true, institute: true },
+        rawAttributes: {},
+        findAll: jest.fn(async () => [
+          { studentId: 2343, temporaryRollNumber: "TMP-1" },
+        ]),
+      },
+      studentModel: {
+        tableName: "students",
+        scopeConfig: { university: true, institute: true },
+        rawAttributes: {},
+      },
+    }));
+
+    const htRepo = await import(
+      "../modules/examination/repository/studentHallTicketRepository.js"
+    );
+
+    const tx = { id: "tx-sync" };
+    const result = await htRepo.regenerateHallTicketsForSessionStudents(
+      3,
+      [2343],
+      tx,
+    );
+
+    expect(findAllTickets).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          examinationSessionId: 3,
+          isBlocked: false,
+        }),
+      }),
+    );
+    expect(ops).toEqual(["destroy:77", "create:v2:26MCA007"]);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        id: 78,
+        versionCount: 2,
+        rollNumber: "26MCA007",
+        isTemporaryRollNumber: false,
+        isPublished: true,
+        markAsEligible: true,
+      }),
+    );
+  });
+
   test("getHallTicketHistory pairs DELETE+CREATE and ROLL_UPDATED logs with timestamps and roll numbers", async () => {
     jest.resetModules();
 

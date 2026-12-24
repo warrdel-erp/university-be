@@ -1,5 +1,6 @@
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as examRoomCapacityRepository from "../repository/examScheduleRoomCapacityRepository.js";
+import * as examScheduleRepository from "../repository/examScheduleRepository.js";
 import * as examScheduleServices from "./examScheduleServices.js";
 import * as examinationSessionServices from "./examinationSessionServices.js";
 import { countStudentsForExamGroup } from "../../../modules/student/services/studentCountServices.js";
@@ -111,11 +112,6 @@ export async function updateExamRoomCapacity(examScheduleRoomCapacityId, data, u
         throw new Error("Exam room capacity not found");
     }
 
-    const schedule = await examRoomCapacityRepository.getExamScheduleSlot(existing.examScheduleId);
-    if (schedule?.published) {
-        throw new Error("Room assignment cannot be changed because the exam schedule is already published.");
-    }
-
     updatePayload.updatedBy = userId;
 
     return withAuditEvent(AUDIT_EVENTS.EXAM_ROOM_CAPACITY_UPDATE, async ({ transaction }) => {
@@ -169,12 +165,25 @@ export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId)
     }
 
     const examScheduleId = existing.examScheduleId;
-    const schedule = await examRoomCapacityRepository.getExamScheduleSlot(examScheduleId);
-    if (schedule?.published) {
-        throw new Error("Room assignment cannot be changed because the exam schedule is already published.");
+    const examSchedule = await examScheduleRepository.getExamScheduleForRoomAssignment(examScheduleId);
+    if (!examSchedule) {
+        throw new Error("Exam schedule not found");
     }
 
     return withAuditEvent(AUDIT_EVENTS.EXAM_ROOM_CAPACITY_DELETE, async ({ transaction }) => {
+        const markedAttendanceCount = await examRoomCapacityRepository.countMarkedAttendanceByRoomCapacityId(
+            examScheduleRoomCapacityId,
+            transaction
+        );
+        if (markedAttendanceCount > 0) {
+            throw new Error("Room cannot be removed because student attendance has already been marked in this room.");
+        }
+
+        const prevSeatMap = await examScheduleRepository.getExistingSeatPositionsBySchedule(
+            examScheduleId,
+            transaction
+        );
+
         await examRoomCapacityRepository.deleteAssociatedSeatsAndAttendance(
             examScheduleRoomCapacityId,
             transaction
@@ -185,7 +194,7 @@ export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId)
             transaction
         );
 
-        // Fetch remaining room capacities and re-sequence orderKey sequentially from 1
+        // Fetch remaining room capacities, re-sequence orderKey from 1, and rebalance capacities
         const remainingRooms = await examRoomCapacityRepository.getRoomsByExamScheduleId(examScheduleId, transaction);
         let currentOrder = 1;
         for (const room of remainingRooms) {
@@ -199,9 +208,25 @@ export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId)
             }
         }
 
-        // Auto allocate seats using "ascending" strategy for the remaining rooms in their updated order
+        if (remainingRooms.length > 0) {
+            const students = await examScheduleServices.resolveScheduleStudentsList(examSchedule, { transaction });
+            const totalStudents = students.length;
+            await examScheduleServices.rebalanceRoomCapacitiesForSchedule({
+                examSchedule,
+                totalStudents,
+                userId,
+                transaction,
+            });
+        }
+
+        // Auto allocate seats using "ascending" strategy for remaining rooms and sync changed hall tickets
         try {
-            await examScheduleServices.allocateSeatsByStrategy(examScheduleId, userId, "ascending", { transaction });
+            await examScheduleServices.allocateSeatsByStrategy(
+                examScheduleId,
+                userId,
+                "ascending",
+                { transaction, prevSeatMap }
+            );
         } catch (seatErr) {
             console.error("Auto seat allocation after room deletion skipped or failed:", seatErr.message);
         }

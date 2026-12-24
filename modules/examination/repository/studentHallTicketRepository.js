@@ -14,6 +14,7 @@ import {
 import {
   normalizeEligibilityStatuses,
   buildReviewReasonEligibilityClause,
+  resolveStudentExamRollNumber,
 } from "../../../utility/hallTicketEligibility.js";
 import { resolveSelectionCombinations } from "../../../utility/examScheduleSelection.js";
 
@@ -1062,6 +1063,87 @@ export async function generateOrRegenerateStudentHallTicket(
     },
     { transaction },
   );
+}
+
+/**
+ * Regenerates non-blocked existing hall tickets for students in an examination session
+ * inside the caller's transaction (deletes old row + inserts new row with versionCount + 1).
+ */
+export async function regenerateHallTicketsForSessionStudents(
+  examinationSessionId,
+  studentIds,
+  transaction = null,
+) {
+  if (!examinationSessionId || !Array.isArray(studentIds) || studentIds.length === 0) {
+    return [];
+  }
+
+  const numericSessionId = Number(examinationSessionId);
+  const numericStudentIds = studentIds.map(Number).filter((id) => id > 0);
+  if (numericStudentIds.length === 0) return [];
+
+  const existingTickets = await scoped(model.studentHallTicketModel).findAll({
+    where: {
+      examinationSessionId: numericSessionId,
+      studentId: { [Op.in]: numericStudentIds },
+      isBlocked: false,
+    },
+    include: [
+      {
+        model: model.studentModel,
+        as: "student",
+        attributes: ["studentId", "rollNumber"],
+        required: false,
+      },
+    ],
+    transaction,
+  });
+
+  if (!existingTickets.length) return [];
+
+  const ticketStudentIds = [];
+  for (const t of existingTickets) {
+    ticketStudentIds.push(Number(t.studentId));
+  }
+
+  const eligRows = await scoped(model.examinationSessionEligibilityModel).findAll({
+    where: {
+      examinationSessionId: numericSessionId,
+      studentId: { [Op.in]: ticketStudentIds },
+    },
+    attributes: ["studentId", "temporaryRollNumber"],
+    transaction,
+  });
+
+  const eligByStudentId = new Map();
+  for (const row of eligRows) {
+    eligByStudentId.set(Number(row.studentId), row);
+  }
+
+  const regenerated = [];
+  for (const ticket of existingTickets) {
+    const eligRecord = eligByStudentId.get(Number(ticket.studentId)) || null;
+    const rollInfo = resolveStudentExamRollNumber(
+      ticket.student,
+      eligRecord,
+      ticket,
+    );
+    if (!rollInfo.hasRollNumber) continue;
+
+    const updatedTicket = await generateOrRegenerateStudentHallTicket(
+      {
+        examinationSessionId: numericSessionId,
+        academicYearId: ticket.academicYearId ?? null,
+        studentId: Number(ticket.studentId),
+        rollNumber: rollInfo.rollNumber,
+        isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
+      },
+      transaction,
+    );
+    regenerated.push(updatedTicket);
+  }
+
+  return regenerated;
 }
 
 export async function publishHallTickets(
