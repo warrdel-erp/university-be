@@ -1001,6 +1001,160 @@ export async function assignTemporaryRollNumbers({
   );
 }
 
+export async function updateTemporaryRollNumbers({
+  examinationSessionId,
+  studentId,
+  temporaryRollNumber,
+  user,
+}) {
+  return await withAuditEvent(
+    AUDIT_EVENTS.HALL_TICKET_TEMP_ROLL_UPDATE,
+    async ({ transaction }) => {
+      const sessionId = Number(examinationSessionId);
+      const numericStudentId = Number(studentId);
+      const cleanRoll = normalizeRollNumberValue(temporaryRollNumber);
+      const userId = (user && user.userId) || (user && user.id) || null;
+
+      if (!cleanRoll) {
+        const error = new Error("temporaryRollNumber cannot be empty");
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const examinationSession =
+        await studentHallTicketRepository.findExaminationSessionById(
+          sessionId,
+          transaction,
+        );
+      if (!examinationSession) {
+        const error = new Error("Examination Session not found");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const detailRows =
+        await studentHallTicketRepository.getStudentsByExaminationSessionId(
+          sessionId,
+          {
+            studentId: [numericStudentId],
+            purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_DETAIL,
+          },
+          transaction,
+        );
+      const detailRaw = detailRows.find(
+        (r) => Number(r.student?.studentId) === numericStudentId,
+      );
+      if (!detailRaw) {
+        const error = new Error(
+          "Student not found in this examination session",
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const st = detailRaw.student;
+      if (normalizeRollNumberValue(st.rollNumber)) {
+        const error = new Error(
+          "Cannot update temporary roll number for a student who already has a permanent roll number",
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const existingInstances =
+        await examinationSessionEligibilityRepo.getEligibilityInstancesBySessionAndStudents(
+          sessionId,
+          [numericStudentId],
+          { transaction },
+        );
+      const existing = existingInstances[0] || null;
+      if (!existing) {
+        const error = new Error(
+          "Temporary roll number record not found for this student in this examination session",
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const hasConflict =
+        await examinationSessionEligibilityRepo.findRollNumberConflictForSession(
+          sessionId,
+          cleanRoll,
+          numericStudentId,
+          { transaction },
+        );
+      if (hasConflict) {
+        const error = new Error(
+          `Temporary roll number "${cleanRoll}" is already in use`,
+        );
+        error.statusCode = 409;
+        throw error;
+      }
+
+      const previousTemporaryRollNumber =
+        normalizeRollNumberValue(existing.temporaryRollNumber) || null;
+      const { status: calculatedStatus, reviewReason } =
+        mapCalculatedEligibility(detailRaw, cleanRoll);
+      const nextStatus =
+        existing.status === ELIGIBILITY_STATUS.APPROVED
+          ? ELIGIBILITY_STATUS.APPROVED
+          : calculatedStatus;
+
+      try {
+        await existing.update(
+          {
+            temporaryRollNumber: cleanRoll,
+            status: nextStatus,
+            reviewReason:
+              nextStatus === ELIGIBILITY_STATUS.READY ||
+              nextStatus === ELIGIBILITY_STATUS.APPROVED
+                ? null
+                : reviewReason,
+            updatedBy: userId,
+          },
+          { transaction },
+        );
+
+        const tempTickets =
+          await examinationSessionEligibilityRepo.getTemporaryHallTicketsBySessionAndStudents(
+            sessionId,
+            [numericStudentId],
+            { transaction },
+          );
+        let updatedTicketsCount = 0;
+        for (const ticket of tempTickets) {
+          if (ticket.rollNumber === cleanRoll) continue;
+          await ticket.update({ rollNumber: cleanRoll }, { transaction });
+          updatedTicketsCount++;
+        }
+
+        const studentName = [st.firstName, st.middleName, st.lastName]
+          .filter(Boolean)
+          .join(" ");
+
+        return {
+          examinationSessionId: sessionId,
+          studentId: numericStudentId,
+          scholarNumber: st.scholarNumber || null,
+          studentName: studentName || null,
+          previousTemporaryRollNumber,
+          temporaryRollNumber: cleanRoll,
+          updatedTicketsCount,
+        };
+      } catch (error) {
+        if (error?.name === "SequelizeUniqueConstraintError") {
+          const conflictError = new Error(
+            `Temporary roll number "${cleanRoll}" is already in use`,
+          );
+          conflictError.statusCode = 409;
+          throw conflictError;
+        }
+        throw error;
+      }
+    },
+  );
+}
+
 export async function generateHallTickets({ examinationSessionId, studentIds, user }) {
   return await withAuditEvent(AUDIT_EVENTS.HALL_TICKET_GENERATE, async ({ transaction }) => {
     const readiness = await buildGenerationReadiness({ examinationSessionId, transaction });

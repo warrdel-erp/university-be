@@ -396,14 +396,41 @@ describe("Temporary Roll Number Generation, Hall Ticket Lifecycle & Audit Sync",
 
     mockEligibilityRepo = {
       getUsedRollNumbersForSessionPrefix: jest.fn(async () => new Set(["TMP-1"])),
+      findRollNumberConflictForSession: jest.fn(async (sid, rollNumber, excludeStudentId) => {
+        const conflictElig = mockEligDbRows.find(
+          (row) =>
+            Number(row.examinationSessionId) === Number(sid) &&
+            row.temporaryRollNumber === rollNumber &&
+            Number(row.studentId) !== Number(excludeStudentId),
+        );
+        const conflictPerm = COHORT_ROWS.find((r) => r.student.rollNumber === rollNumber);
+        return Boolean(conflictElig || conflictPerm);
+      }),
       getEligibilityInstancesBySessionAndStudents: jest.fn(async (_sid, targetIds) => {
         const set = new Set(targetIds.map(Number));
         return mockEligDbRows.filter((row) => set.has(row.studentId));
       }),
+      getTemporaryHallTicketsBySessionAndStudents: jest.fn(async (sid, targetIds) => {
+        const set = new Set(targetIds.map(Number));
+        return mockGeneratedTickets.filter(
+          (t) =>
+            Number(t.examinationSessionId) === Number(sid) &&
+            set.has(Number(t.studentId)) &&
+            t.isTemporaryRollNumber === true &&
+            !t.isBlocked,
+        );
+      }),
       createEligibilityRecordsWithAudit: jest.fn(async (records) => {
         for (const r of records) {
           assignEvents.push({ type: "CREATE", studentId: r.studentId, record: r });
-          mockEligDbRows.push(r);
+          mockEligDbRows.push({
+            ...r,
+            update: jest.fn(async function (patch) {
+              Object.assign(this, patch);
+              assignEvents.push({ type: "UPDATE", studentId: this.studentId, patch });
+              return this;
+            }),
+          });
         }
         return records;
       }),
@@ -505,6 +532,82 @@ describe("Temporary Roll Number Generation, Hall Ticket Lifecycle & Audit Sync",
         }),
       ]),
     );
+  });
+
+  test("updateTemporaryRollNumbers updates a single student temp roll, syncs temp ticket, rejects duplicates/permanent/missing rows, and fires audit event", async () => {
+    await studentHallTicketServices.assignTemporaryRollNumbers({
+      examinationSessionId: 2,
+      prefix: "TMP-",
+      startCounter: 1,
+      user: { userId: 46, academicYearId: 60 },
+    });
+
+    const ticketUpdates = [];
+    mockGeneratedTickets.push({
+      id: 201,
+      examinationSessionId: 2,
+      studentId: 2289,
+      rollNumber: "TMP-2",
+      isTemporaryRollNumber: true,
+      isBlocked: false,
+      update: jest.fn(async function (patch) {
+        Object.assign(this, patch);
+        ticketUpdates.push({ studentId: this.studentId, patch });
+        return this;
+      }),
+    });
+
+    // Rejects duplicate temporary roll number belonging to another student (2290 has TMP-3)
+    await expect(
+      studentHallTicketServices.updateTemporaryRollNumbers({
+        examinationSessionId: 2,
+        studentId: 2289,
+        temporaryRollNumber: "TMP-3",
+        user: { userId: 46, academicYearId: 60 },
+      }),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
+    // Rejects permanent roll number student
+    await expect(
+      studentHallTicketServices.updateTemporaryRollNumbers({
+        examinationSessionId: 2,
+        studentId: 2291,
+        temporaryRollNumber: "TMP-99",
+        user: { userId: 46, academicYearId: 60 },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    // Rejects when eligibility row does not exist
+    mockEligDbRows = mockEligDbRows.filter((r) => r.studentId !== 2290);
+    await expect(
+      studentHallTicketServices.updateTemporaryRollNumbers({
+        examinationSessionId: 2,
+        studentId: 2290,
+        temporaryRollNumber: "TMP-88",
+        user: { userId: 46, academicYearId: 60 },
+      }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+
+    // Updates single student temp roll number cleanly and syncs non-blocked temporary hall ticket
+    const res = await studentHallTicketServices.updateTemporaryRollNumbers({
+      examinationSessionId: 2,
+      studentId: 2289,
+      temporaryRollNumber: "TMP-99",
+      user: { userId: 46, academicYearId: 60 },
+    });
+
+    expect(mockAuditCalls).toContain(AUDIT_EVENTS.HALL_TICKET_TEMP_ROLL_UPDATE);
+    expect(res).toEqual({
+      examinationSessionId: 2,
+      studentId: 2289,
+      scholarNumber: "SCH-001",
+      studentName: "Manish Prajapat",
+      previousTemporaryRollNumber: "TMP-2",
+      temporaryRollNumber: "TMP-99",
+      updatedTicketsCount: 1,
+    });
+    expect(mockEligDbRows.find((r) => r.studentId === 2289).status).toBe(ELIGIBILITY_STATUS.APPROVED);
+    expect(ticketUpdates).toEqual([{ studentId: 2289, patch: { rollNumber: "TMP-99" } }]);
   });
 
   test("generateHallTickets blocks students without roll number and succeeds once temp roll is assigned", async () => {
