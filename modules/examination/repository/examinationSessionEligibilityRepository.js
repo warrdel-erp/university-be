@@ -311,6 +311,68 @@ export async function getEligibilityInstancesBySessionAndStudents(
   });
 }
 
+export async function findRollNumberConflictForSession(
+  examinationSessionId,
+  rollNumber,
+  excludeStudentId,
+  options = {},
+) {
+  const sessionId = Number(examinationSessionId);
+  const studentId = Number(excludeStudentId);
+
+  const [eligConflict, ticketConflict, studentConflict] = await Promise.all([
+    scoped(model.examinationSessionEligibilityModel).findOne({
+      where: {
+        examinationSessionId: sessionId,
+        temporaryRollNumber: rollNumber,
+        studentId: { [Op.ne]: studentId },
+      },
+      attributes: ["studentId", "temporaryRollNumber"],
+      transaction: options.transaction,
+      raw: true,
+    }),
+    scoped(model.studentHallTicketModel).findOne({
+      where: {
+        examinationSessionId: sessionId,
+        rollNumber,
+        [Op.not]: {
+          studentId,
+          isTemporaryRollNumber: true,
+        },
+      },
+      attributes: ["studentId", "rollNumber"],
+      transaction: options.transaction,
+      raw: true,
+    }),
+    model.studentModel.findOne({
+      where: { rollNumber },
+      attributes: ["studentId", "rollNumber"],
+      paranoid: false,
+      transaction: options.transaction,
+      raw: true,
+    }),
+  ]);
+
+  return Boolean(eligConflict || ticketConflict || studentConflict);
+}
+
+export async function getTemporaryHallTicketsBySessionAndStudents(
+  examinationSessionId,
+  studentIds,
+  options = {},
+) {
+  if (!studentIds || studentIds.length === 0) return [];
+  return scoped(model.studentHallTicketModel).findAll({
+    where: {
+      examinationSessionId: Number(examinationSessionId),
+      studentId: { [Op.in]: studentIds.map(Number) },
+      isTemporaryRollNumber: true,
+      isBlocked: false,
+    },
+    transaction: options.transaction,
+  });
+}
+
 export async function createEligibilityRecordsWithAudit(records, options = {}) {
   if (!records || records.length === 0) return [];
   return scoped(model.examinationSessionEligibilityModel).bulkCreate(records, {

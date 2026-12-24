@@ -241,6 +241,7 @@ export const AUDIT_EVENTS = Object.freeze({
     HALL_TICKET_PUBLISH                          : "Hall Ticket Publish",
     HALL_TICKET_BLOCK                            : "Hall Ticket Block",
     HALL_TICKET_TEMP_ROLL_ASSIGN                 : "Hall Ticket Temporary Roll Assign",
+    HALL_TICKET_TEMP_ROLL_UPDATE                 : "Hall Ticket Temporary Roll Update",
 
     // ─── Result ───────────────────────────────────────────────────────
     RESULT_GENERATE                              : "Result Generate",

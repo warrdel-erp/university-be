@@ -200,6 +200,7 @@ const studentSharedOptionalFields = {
   parentNumber: optionalString,
   aadharNumber: optionalString,
   panNumber: optionalString,
+  abcId: optionalString,
   placeOfBirth: optionalString,
   pAddress: optionalString,
   pPincode: z.preprocess(emptyToUndefined, z.coerce.number().int().optional()),
