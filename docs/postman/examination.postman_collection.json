@@ -1849,6 +1849,56 @@
             }
           },
           "response": []
+        },
+        {
+          "name": "6.14 Bulk Print Hall Tickets (PDF Download)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "description": "Generates and downloads a combined A4 PDF containing all non-blocked generated & published hall tickets matching the session filters (ignores pagination). Layout matches FE Hall Ticket Preview without generation history.",
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/bulkPrint/{{examinationSessionId}}?status=Approved,Ready&search=",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "bulkPrint",
+                "{{examinationSessionId}}"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "Approved,Ready"
+                },
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "selections",
+                  "value": "[{\"batchId\":{{batchId}},\"terms\":[1]}]",
+                  "disabled": true
+                },
+                {
+                  "key": "hallTicketStatus",
+                  "value": "Generated,Published",
+                  "disabled": true
+                },
+                {
+                  "key": "studentIds",
+                  "value": "{{studentId}}",
+                  "disabled": true
+                }
+              ]
+            }
+          },
+          "response": []
         }
       ]
     }

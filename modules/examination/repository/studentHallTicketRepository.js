@@ -313,11 +313,19 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
 
   if (purpose !== HALL_TICKET_STUDENT_QUERY_PURPOSE.SUMMARY &&
       purpose !== HALL_TICKET_STUDENT_QUERY_PURPOSE.ELIGIBILITY_SYNC) {
+    const hallTicketWhere = {
+      ...(filters.requireHallTicket ? buildScope(model.studentHallTicketModel) : {}),
+      examinationSessionId: Number(examinationSessionId),
+      ...(filters.requireHallTicket ? { isBlocked: false } : {}),
+      ...(filters.hallTicketIsPublished !== undefined
+        ? { isPublished: Boolean(filters.hallTicketIsPublished) }
+        : {}),
+    };
     includes.push({
       model: model.studentHallTicketModel,
       as: "hallTickets",
-      required: false,
-      where: { examinationSessionId: Number(examinationSessionId) },
+      required: Boolean(filters.requireHallTicket),
+      where: hallTicketWhere,
       attributes: [
         "id",
         "examinationSessionId",
@@ -930,6 +938,25 @@ export async function getHallTicketById(id, transaction) {
   });
 }
 
+export async function getHallTicketsByIds(ids, transaction = null) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const uniqueIds = [...new Set(ids.map(Number).filter((id) => id > 0))];
+  if (uniqueIds.length === 0) return [];
+
+  const CHUNK_SIZE = 500;
+  const rows = [];
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    const chunkRows = await scoped(model.studentHallTicketModel).findAll({
+      where: { id: { [Op.in]: chunk }, isBlocked: false },
+      include: getHallTicketIncludes(),
+      transaction,
+    });
+    rows.push(...chunkRows);
+  }
+  return rows;
+}
+
 export async function getHallTicketByQr(qr, transaction) {
   return scoped(model.studentHallTicketModel).findOne({
     transaction,
@@ -1341,4 +1368,89 @@ export async function getStudentRoomSeatingDetails(studentId, examScheduleIds, t
     });
   }
   return seatMap;
+}
+
+export async function getMappedExamScheduleIdsByStudents(
+  studentIds,
+  examScheduleIds,
+  transaction = null,
+) {
+  const result = new Map();
+  if (!studentIds?.length || !examScheduleIds?.length) return result;
+
+  const uniqueStudentIds = [...new Set(studentIds.map(Number).filter((id) => id > 0))];
+  const uniqueScheduleIds = [...new Set(examScheduleIds.map(Number).filter((id) => id > 0))];
+  if (!uniqueStudentIds.length || !uniqueScheduleIds.length) return result;
+
+  const rows = await scoped(model.answerSheetQrModel).findAll({
+    where: {
+      studentId: { [Op.in]: uniqueStudentIds },
+      examScheduleId: { [Op.in]: uniqueScheduleIds },
+    },
+    attributes: ["studentId", "examScheduleId"],
+    raw: true,
+    transaction,
+  });
+
+  for (const row of rows) {
+    const sid = Number(row.studentId);
+    const list = result.get(sid);
+    if (list) list.push(row.examScheduleId);
+    else result.set(sid, [row.examScheduleId]);
+  }
+  return result;
+}
+
+export async function getStudentRoomSeatingDetailsByStudents(
+  studentIds,
+  examScheduleIds,
+  transaction = null,
+) {
+  const result = new Map();
+  if (!studentIds?.length || !examScheduleIds?.length) return result;
+
+  const uniqueStudentIds = [...new Set(studentIds.map(Number).filter((id) => id > 0))];
+  const uniqueScheduleIds = [...new Set(examScheduleIds.map(Number).filter((id) => id > 0))];
+  if (!uniqueStudentIds.length || !uniqueScheduleIds.length) return result;
+
+  const seats = await scoped(model.studentExamSeatModel).findAll({
+    where: { studentId: { [Op.in]: uniqueStudentIds } },
+    attributes: ["studentId", "studentExamSeatId", "row", "column", "examScheduleRoomCapacityId"],
+    include: [
+      {
+        model: model.examScheduleRoomCapacityModel,
+        as: "roomCapacity",
+        required: true,
+        attributes: ["examScheduleRoomCapacityId", "examScheduleId"],
+        where: { examScheduleId: { [Op.in]: uniqueScheduleIds } },
+        include: [
+          {
+            model: model.classRoomModel,
+            as: "classRoom",
+            attributes: ["classRoomSectionId", "roomNumber"],
+          },
+        ],
+      },
+    ],
+    transaction,
+  });
+
+  for (const seat of seats) {
+    const roomCap = seat.roomCapacity;
+    if (!roomCap) continue;
+    const sid = Number(seat.studentId);
+    let seatMap = result.get(sid);
+    if (!seatMap) {
+      seatMap = new Map();
+      result.set(sid, seatMap);
+    }
+    seatMap.set(roomCap.examScheduleId, {
+      row: seat.row,
+      column: seat.column,
+      roomName: roomCap.classRoom ? roomCap.classRoom.roomNumber : null,
+      roomNumber: roomCap.classRoom ? roomCap.classRoom.roomNumber : null,
+      block: null,
+    });
+  }
+  return result;
 }

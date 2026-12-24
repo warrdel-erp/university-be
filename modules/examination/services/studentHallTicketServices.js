@@ -5,6 +5,7 @@ import { getAcademicYearId } from "../../../utility/requestContext.js";
 import * as studentHallTicketRepository from "../repository/studentHallTicketRepository.js";
 import * as examinationSessionEligibilityRepo from "../repository/examinationSessionEligibilityRepository.js";
 import * as examinationSessionEligibilityServices from "./examinationSessionEligibilityServices.js";
+import * as hallTicketPdfService from "./hallTicketPdfService.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 import {
@@ -1488,7 +1489,13 @@ function schedulesToSubjectList(scheduleRows, mappedScheduleIds, roomSeatingMap)
   return subjects;
 }
 
-function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSeatingMap) {
+function flattenHallTicketDetail(
+  ticket,
+  scheduleRows,
+  mappedScheduleIds,
+  roomSeatingMap,
+  resolvedTerm = null,
+) {
   const st = ticket.student;
   const es = ticket.examinationSession;
   const assessmentType = es ? es.assessmentType : null;
@@ -1545,7 +1552,12 @@ function flattenHallTicketDetail(ticket, scheduleRows, mappedScheduleIds, roomSe
     rollNumber: rollInfo.rollNumber,
     permanentRollNumber: rollInfo.permanentRollNumber,
     isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
-    term: st && st.studentClassSectionTerm ? st.studentClassSectionTerm.term : null,
+    term:
+      resolvedTerm != null
+        ? resolvedTerm
+        : st && st.studentClassSectionTerm
+          ? st.studentClassSectionTerm.term
+          : null,
     courseId: st ? st.courseId : null,
     courseName: course ? course.courseName : null,
     courseCode: course ? course.courseCode || null : null,
@@ -1727,4 +1739,244 @@ export async function getAllHallTicketsForUser(query = {}, user) {
   if (query.studentId) filters.studentId = query.studentId;
 
   return getAllHallTickets(filters, { page: query.page, limit: query.limit });
+}
+
+// -- Bulk print PDF --
+
+function resolveBulkPrintPublishedFilter(hallTicketStatus) {
+  if (!hallTicketStatus) return undefined;
+  const values = Array.isArray(hallTicketStatus)
+    ? hallTicketStatus
+    : [hallTicketStatus];
+  const normalized = new Set(
+    values.map((v) => String(v).trim().toLowerCase()).filter(Boolean),
+  );
+  const wantsGenerated = normalized.has("generated");
+  const wantsPublished = normalized.has("published");
+  if (wantsPublished && !wantsGenerated) return true;
+  if (wantsGenerated && !wantsPublished) return false;
+  return undefined;
+}
+
+function compareBulkPrintTickets(a, b) {
+  const courseCmp = String(a.courseName || "").localeCompare(
+    String(b.courseName || ""),
+    undefined,
+    { sensitivity: "base" },
+  );
+  if (courseCmp !== 0) return courseCmp;
+
+  const termA = a.term != null ? Number(a.term) : Number.MAX_SAFE_INTEGER;
+  const termB = b.term != null ? Number(b.term) : Number.MAX_SAFE_INTEGER;
+  if (termA !== termB) return termA - termB;
+
+  const rollCmp = String(a.rollNumber || "").localeCompare(
+    String(b.rollNumber || ""),
+    undefined,
+    { numeric: true, sensitivity: "base" },
+  );
+  if (rollCmp !== 0) return rollCmp;
+
+  return Number(a.studentId || 0) - Number(b.studentId || 0);
+}
+
+export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
+  const numericSessionId = Number(examinationSessionId);
+  const examinationSession =
+    await studentHallTicketRepository.findExaminationSessionById(numericSessionId);
+  if (!examinationSession) {
+    const error = new Error("Examination Session not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const hallTicketIsPublished = resolveBulkPrintPublishedFilter(
+    filters.hallTicketStatus,
+  );
+
+  const cohortRows =
+    await studentHallTicketRepository.getStudentsByExaminationSessionId(
+      numericSessionId,
+      {
+        selections: filters.selections,
+        status: filters.status,
+        search: filters.search,
+        courseId: filters.courseId,
+        sessionId: filters.sessionId,
+        term: filters.term,
+        ...(filters.studentIds && filters.studentIds.length > 0
+          ? { studentId: filters.studentIds }
+          : {}),
+        purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
+        requireHallTicket: true,
+        ...(hallTicketIsPublished !== undefined ? { hallTicketIsPublished } : {}),
+      },
+    );
+
+  const seenStudentIds = new Set();
+  const pickedEntries = [];
+  for (const raw of cohortRows || []) {
+    const student = raw.student;
+    if (!student || seenStudentIds.has(Number(student.studentId))) continue;
+    seenStudentIds.add(Number(student.studentId));
+
+    const hallTicket =
+      student.hallTickets && student.hallTickets.length > 0
+        ? student.hallTickets[0]
+        : null;
+    if (!hallTicket || hallTicket.isBlocked) continue;
+
+    if (hallTicketIsPublished === true && !hallTicket.isPublished) continue;
+    if (hallTicketIsPublished === false && hallTicket.isPublished) continue;
+
+    const eligibilityRecords = student.examinationSessionEligibilities;
+    const eligibilityRecord =
+      eligibilityRecords && eligibilityRecords.length > 0
+        ? eligibilityRecords[0]
+        : null;
+    const rollInfo = resolveStudentExamRollNumber(
+      student,
+      eligibilityRecord,
+      hallTicket,
+    );
+    if (!rollInfo.hasRollNumber) continue;
+
+    const dbStatus = eligibilityRecord
+      ? eligibilityRecord.status
+      : ELIGIBILITY_STATUS.REVIEW;
+    if (dbStatus === ELIGIBILITY_STATUS.BLOCKED) continue;
+
+    pickedEntries.push({
+      studentId: Number(student.studentId),
+      hallTicketId: Number(hallTicket.id),
+      resolvedTerm:
+        raw.classSectionTerm?.term ??
+        student.studentClassSectionTerm?.term ??
+        null,
+      resolvedSessionId: raw.mapperSessionId ?? student.sessionId ?? null,
+    });
+  }
+
+  if (pickedEntries.length === 0) {
+    const error = new Error(
+      "No generated hall tickets found matching the given criteria.",
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const entryByTicketId = new Map();
+  const ticketIds = [];
+  for (const entry of pickedEntries) {
+    entryByTicketId.set(entry.hallTicketId, entry);
+    ticketIds.push(entry.hallTicketId);
+  }
+
+  const flattenedTickets = await sequelize.transaction(async (transaction) => {
+    const tickets = await studentHallTicketRepository.getHallTicketsByIds(
+      ticketIds,
+      transaction,
+    );
+    if (!tickets.length) return [];
+
+    const schedulesByCohortKey = new Map();
+    const ticketContexts = [];
+    const allStudentIds = [];
+    const allScheduleIdSet = new Set();
+
+    for (const ticket of tickets) {
+      const entry = entryByTicketId.get(Number(ticket.id)) || null;
+      const student = ticket.student;
+      const studentId = Number(ticket.studentId);
+      allStudentIds.push(studentId);
+
+      const resolvedTerm =
+        entry?.resolvedTerm ??
+        (student?.studentClassSectionTerm
+          ? student.studentClassSectionTerm.term
+          : null);
+      const courseId = student?.courseId ?? null;
+      const sessionId = entry?.resolvedSessionId ?? student?.sessionId ?? null;
+      const batchId = student
+        ? student.studyBatchId ||
+          student.batchId ||
+          (student.studyBatch ? student.studyBatch.batchId : null) ||
+          (student.batch ? student.batch.batchId : null) ||
+          null
+        : null;
+
+      let schedules = [];
+      if (resolvedTerm != null && courseId != null && sessionId != null) {
+        const cohortKey = `${courseId}:${sessionId}:${resolvedTerm}:${batchId ?? ""}`;
+        if (!schedulesByCohortKey.has(cohortKey)) {
+          const fetched =
+            await studentHallTicketRepository.getSchedulesWithSubjectsForExaminationSession(
+              ticket.examinationSessionId,
+              { courseId, sessionId, term: resolvedTerm, batchId },
+              transaction,
+            );
+          schedulesByCohortKey.set(cohortKey, fetched || []);
+        }
+        schedules = schedulesByCohortKey.get(cohortKey);
+        for (const schedule of schedules) {
+          if (schedule.examScheduleId != null) {
+            allScheduleIdSet.add(Number(schedule.examScheduleId));
+          }
+        }
+      }
+
+      ticketContexts.push({ ticket, schedules, resolvedTerm });
+    }
+
+    const allScheduleIds = Array.from(allScheduleIdSet);
+    const [mappedByStudent, seatingByStudent] = await Promise.all([
+      studentHallTicketRepository.getMappedExamScheduleIdsByStudents(
+        allStudentIds,
+        allScheduleIds,
+        transaction,
+      ),
+      studentHallTicketRepository.getStudentRoomSeatingDetailsByStudents(
+        allStudentIds,
+        allScheduleIds,
+        transaction,
+      ),
+    ]);
+
+    const mapped = [];
+    for (const ctx of ticketContexts) {
+      const sid = Number(ctx.ticket.studentId);
+      const mappedIds = mappedByStudent.get(sid) || [];
+      const seatingMap = seatingByStudent.get(sid) || new Map();
+      mapped.push(
+        flattenHallTicketDetail(
+          ctx.ticket,
+          ctx.schedules,
+          mappedIds,
+          seatingMap,
+          ctx.resolvedTerm,
+        ),
+      );
+    }
+
+    mapped.sort(compareBulkPrintTickets);
+    return mapped;
+  });
+
+  if (flattenedTickets.length === 0) {
+    const error = new Error(
+      "No generated hall tickets found matching the given criteria.",
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const { pdfBuffer, count } =
+    await hallTicketPdfService.generateBulkHallTicketsPdf(flattenedTickets);
+
+  return {
+    pdfBuffer,
+    count,
+    examinationSessionId: numericSessionId,
+    sessionName: examinationSession.sessionName || null,
+  };
 }

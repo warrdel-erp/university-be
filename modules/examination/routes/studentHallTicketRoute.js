@@ -34,19 +34,26 @@ const assignTemporaryRollSchema = z.object({
     selections: selectionsSchema,
 });
 
+const parsePositiveIdList = (val) => {
+    if (val === undefined || val === null || val === "") return undefined;
+    const raw = Array.isArray(val) ? val : String(val).split(",");
+    const ids = [];
+    for (const item of raw) {
+        const trimmed = String(item).trim();
+        if (trimmed !== "") ids.push(trimmed);
+    }
+    return ids.length > 0 ? ids : undefined;
+};
+
+const optionalPositiveIdListSchema = z.preprocess(
+    parsePositiveIdList,
+    z.array(z.coerce.number().int().positive()).optional()
+);
+
 const previewTemporaryRollQuerySchema = z.object({
     prefix: z.string({ required_error: "prefix is required" }).trim().min(1, "prefix cannot be empty").max(50, "prefix must be at most 50 characters"),
     startCounter: z.coerce.number().int("startCounter must be an integer").min(1, "startCounter must be at least 1"),
-    studentIds: z.preprocess((val) => {
-        if (val === undefined || val === null || val === "") return undefined;
-        const raw = Array.isArray(val) ? val : String(val).split(",");
-        const ids = [];
-        for (const item of raw) {
-            const trimmed = String(item).trim();
-            if (trimmed !== "") ids.push(trimmed);
-        }
-        return ids.length > 0 ? ids : undefined;
-    }, z.array(z.coerce.number().int().positive()).optional()),
+    studentIds: optionalPositiveIdListSchema,
     selections: selectionsSchema,
 });
 
@@ -135,6 +142,35 @@ const sessionStudentsQuerySchema = z.object({
     limit: z.coerce.number().int("limit must be an integer").min(1, "limit must be at least 1").optional().default(10),
 });
 
+const HALL_TICKET_PRINT_STATUS_BY_UPPER = new Map([
+    ["GENERATED", "Generated"],
+    ["PUBLISHED", "Published"],
+]);
+
+const bulkPrintQuerySchema = z.object({
+    selections: selectionsSchema,
+    status: sessionStudentsQuerySchema.shape.status,
+    search: sessionStudentsQuerySchema.shape.search,
+    courseId: optionalPositiveIdListSchema,
+    sessionId: optionalPositiveIdListSchema,
+    term: optionalPositiveIdListSchema,
+    studentIds: optionalPositiveIdListSchema,
+    hallTicketStatus: z.preprocess(
+        (val) => {
+            if (val === "" || val === null || val === undefined) return undefined;
+            const rawItems = Array.isArray(val)
+                ? val.filter(Boolean)
+                : String(val).split(",").map((v) => v.trim()).filter(Boolean);
+            if (!rawItems.length) return undefined;
+            return rawItems.map((item) => {
+                const upper = String(item).trim().toUpperCase();
+                return HALL_TICKET_PRINT_STATUS_BY_UPPER.get(upper) || item;
+            });
+        },
+        z.array(z.enum(["Generated", "Published"])).optional()
+    ),
+});
+
 // 1. Cancel / block an already-generated hall ticket
 router.patch("/block/:id", userAuth, validate({ params: idParamsSchema }), studentHallTicketController.blockHallTicket);
 
@@ -176,6 +212,9 @@ router.get("/summary/:examinationSessionId", userAuth, validate({ params: examin
 
 // 9. Get session students for examination session
 router.get("/sessionStudents/:examinationSessionId", userAuth, validate({ params: examinationSessionIdParamsSchema, query: sessionStudentsQuerySchema }), studentHallTicketController.getStudentsForExaminationSession);
+
+// 9a. Bulk print generated & published hall tickets as a combined downloadable PDF
+router.get("/bulkPrint/:examinationSessionId", userAuth, validate({ params: examinationSessionIdParamsSchema, query: bulkPrintQuerySchema }), studentHallTicketController.bulkPrintHallTickets);
 
 // 9b. Filter students by review reasons/failures
 router.get("/reviewFilterStudents", userAuth, validate({ query: reviewFilterStudentsSchema }), studentHallTicketController.getStudentsByReviewReasons);

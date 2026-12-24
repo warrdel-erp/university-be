@@ -223,3 +223,32 @@ export async function assignTemporaryRollNumbers(req, res) {
         return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
     }
 }
+
+export async function bulkPrintHallTickets(req, res) {
+    try {
+        const { examinationSessionId } = req.params;
+        const result = await studentHallTicketServices.bulkPrintHallTickets(
+            examinationSessionId,
+            req.query,
+        );
+
+        const rawName = result.sessionName
+            ? String(result.sessionName)
+                  .replace(/[^a-zA-Z0-9._-]+/g, "_")
+                  .replace(/^_+|_+$/g, "")
+            : "";
+        const fileLabel = rawName || `session_${examinationSessionId}`;
+        const fileName = `hall_tickets_${fileLabel}_${result.count}.pdf`;
+
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+            "Content-Disposition",
+            `attachment; filename="${fileName}"`,
+        );
+        res.setHeader("Content-Length", result.pdfBuffer.length);
+        res.setHeader("X-Hall-Ticket-Count", String(result.count));
+        return res.status(200).send(result.pdfBuffer);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
