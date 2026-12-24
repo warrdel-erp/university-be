@@ -165,6 +165,12 @@ const studentModel = sequelize.define(
             allowNull: true,
             field: 'admission_number',
         },
+        rollNumber: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+            unique: true,
+            field: 'roll_number',
+        },
         firstName: {
             type: DataTypes.STRING(100),
             allowNull: false,

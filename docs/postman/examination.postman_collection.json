@@ -1481,6 +1481,92 @@
           "response": []
         },
         {
+          "name": "6.6b Preview Temporary Roll Numbers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "description": "Preview sequential temporary roll numbers (`prefix` + `startCounter`, auto-skipping collisions) for students in an examination session missing both permanent `students.roll_number` and session `temporary_roll_number` before hall ticket generation.",
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/temporaryRollPreview/{{examinationSessionId}}?prefix=TMP-&startCounter=1",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "temporaryRollPreview",
+                "{{examinationSessionId}}"
+              ],
+              "query": [
+                {
+                  "key": "prefix",
+                  "value": "TMP-",
+                  "description": "Required roll number prefix (max 50 chars)"
+                },
+                {
+                  "key": "startCounter",
+                  "value": "1",
+                  "description": "Required starting integer counter (>= 1)"
+                },
+                {
+                  "key": "studentIds",
+                  "value": "{{studentId}}",
+                  "disabled": true,
+                  "description": "Optional comma-separated studentIds subset"
+                },
+                {
+                  "key": "selections",
+                  "value": "[{\"batchId\":{{batchId}},\"terms\":[1]}]",
+                  "disabled": true,
+                  "description": "Optional JSON array of {batchId, terms: [number]}"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "6.6c Assign Temporary Roll Numbers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "description": "Assign sequential temporary roll numbers (`prefix` + `startCounter`, auto-skipping already-used numbers) in `examination_session_eligibility` for session students missing a permanent roll number before hall ticket generation. Automatically unblocks eligible students and logs audit history in `event` / `event_log`.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"examinationSessionId\": {{examinationSessionId}},\n  \"prefix\": \"TMP-\",\n  \"startCounter\": 1,\n  \"studentIds\": [{{studentId}}]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/assignTemporaryRollNumbers",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "assignTemporaryRollNumbers"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
           "name": "6.7 Mark Student As Eligible (COE Override)",
           "request": {
             "method": "POST",
@@ -1517,7 +1603,7 @@
           "response": []
         },
         {
-          "name": "6.8 Generate / Regenerate Hall Tickets",
+          "name": "6.8 Generate Hall Tickets",
           "request": {
             "method": "POST",
             "header": [
@@ -1548,7 +1634,71 @@
                 "studentHallTicket",
                 "generate"
               ]
-            }
+            },
+            "description": "Generate hall tickets (`versionCount = 1`). If a row already exists, deletes the old row and inserts a new row with incremented `version_count`."
+          },
+          "response": []
+        },
+        {
+          "name": "6.8b Regenerate Hall Tickets",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"examinationSessionId\": {{examinationSessionId}},\n  \"studentIds\": [{{studentId}}]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/regenerate",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "regenerate"
+              ]
+            },
+            "description": "Regenerate existing hall tickets by deleting the old `student_hall_ticket` row and inserting a new row with incremented `version_count` (`2`, `3`, ...), preserving publish/override state and recording `Hall Ticket Regenerate` in `event` / `event_log`."
+          },
+          "response": []
+        },
+        {
+          "name": "6.8c Get Hall Ticket Regeneration History",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseurl}}/studentHallTicket/history/{{examinationSessionId}}/{{studentId}}",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "studentHallTicket",
+                "history",
+                "{{examinationSessionId}}",
+                "{{studentId}}"
+              ]
+            },
+            "description": "Fetch full generation, regeneration (`versionCount`), roll number, actor, and timestamp timeline for a student in an examination session from `event` + `event_log`."
           },
           "response": []
         },

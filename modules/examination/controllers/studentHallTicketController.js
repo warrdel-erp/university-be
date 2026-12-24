@@ -52,6 +52,31 @@ export async function generateHallTickets(req, res) {
     }
 }
 
+export async function regenerateHallTickets(req, res) {
+    try {
+        const result = await studentHallTicketServices.regenerateHallTickets({
+            examinationSessionId: Number(req.body.examinationSessionId),
+            studentIds: req.body.studentIds,
+            user: req.user,
+        });
+        return SuccessResponse(res, 200, "Hall tickets regenerated successfully", result);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
+export async function getHallTicketHistory(req, res) {
+    try {
+        const result = await studentHallTicketServices.getHallTicketHistory(
+            req.params.examinationSessionId,
+            req.params.studentId,
+        );
+        return SuccessResponse(res, 200, "Hall ticket history fetched successfully", result);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
 export async function getAllHallTickets(req, res) {
     try {
         const result = await studentHallTicketServices.getAllHallTicketsForUser(req.query, req.user);
@@ -163,6 +188,37 @@ export async function getStudentsByReviewReasons(req, res) {
             limit: result.limit,
             totalPages: result.totalPages,
         });
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
+export async function previewTemporaryRollNumbers(req, res) {
+    try {
+        const result = await studentHallTicketServices.previewTemporaryRollNumbers({
+            examinationSessionId: Number(req.params.examinationSessionId),
+            prefix: req.query.prefix,
+            startCounter: Number(req.query.startCounter),
+            studentIds: req.query.studentIds,
+            selections: req.query.selections,
+        });
+        return SuccessResponse(res, 200, "Temporary roll number preview fetched successfully", result);
+    } catch (error) {
+        return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
+    }
+}
+
+export async function assignTemporaryRollNumbers(req, res) {
+    try {
+        const result = await studentHallTicketServices.assignTemporaryRollNumbers({
+            examinationSessionId: Number(req.body.examinationSessionId),
+            prefix: req.body.prefix,
+            startCounter: Number(req.body.startCounter),
+            studentIds: req.body.studentIds,
+            selections: req.body.selections,
+            user: req.user,
+        });
+        return SuccessResponse(res, 200, "Temporary roll numbers assigned successfully", result);
     } catch (error) {
         return ErrorResponse(res, error.statusCode || 500, error.message || "Internal Server Error");
     }

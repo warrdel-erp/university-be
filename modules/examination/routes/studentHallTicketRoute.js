@@ -26,6 +26,30 @@ const markAsEligibleSchema = z.object({
     studentIds: z.array(z.number()).min(1, "At least one studentId is required")
 });
 
+const assignTemporaryRollSchema = z.object({
+    examinationSessionId: z.coerce.number().int().positive("examinationSessionId must be positive"),
+    prefix: z.string({ required_error: "prefix is required" }).trim().min(1, "prefix cannot be empty").max(50, "prefix must be at most 50 characters"),
+    startCounter: z.coerce.number().int("startCounter must be an integer").min(1, "startCounter must be at least 1"),
+    studentIds: z.array(z.coerce.number().int().positive()).optional(),
+    selections: selectionsSchema,
+});
+
+const previewTemporaryRollQuerySchema = z.object({
+    prefix: z.string({ required_error: "prefix is required" }).trim().min(1, "prefix cannot be empty").max(50, "prefix must be at most 50 characters"),
+    startCounter: z.coerce.number().int("startCounter must be an integer").min(1, "startCounter must be at least 1"),
+    studentIds: z.preprocess((val) => {
+        if (val === undefined || val === null || val === "") return undefined;
+        const raw = Array.isArray(val) ? val : String(val).split(",");
+        const ids = [];
+        for (const item of raw) {
+            const trimmed = String(item).trim();
+            if (trimmed !== "") ids.push(trimmed);
+        }
+        return ids.length > 0 ? ids : undefined;
+    }, z.array(z.coerce.number().int().positive()).optional()),
+    selections: selectionsSchema,
+});
+
 const qrQuerySchema = z.object({
     qr: z.string().min(1, "qr is required")
 });
@@ -82,14 +106,24 @@ const reviewDetailsQuerySchema = z.object({
     examinationSessionId: z.string().regex(/^\d+$/, "examinationSessionId must be a number").transform((v) => Number(v)),
 });
 
+const STATUS_LABEL_BY_UPPER = new Map(
+    ELIGIBILITY_STATUS_LABELS.map((label) => [label.toUpperCase(), label]),
+);
+
 const sessionStudentsQuerySchema = z.object({
     selections: selectionsSchema,
-    // Accepts single or comma-separated: "Ready,Review" or repeated ?status=Ready&status=Review
+    // Accepts single or comma-separated: "Ready,Review" or "READY,REVIEW" or repeated ?status=Ready&status=Review
     status: z.preprocess(
         (val) => {
             if (val === "" || val === null || val === undefined) return undefined;
-            if (Array.isArray(val)) return val.filter(Boolean);
-            return String(val).split(",").map(v => v.trim()).filter(Boolean);
+            const rawItems = Array.isArray(val)
+                ? val.filter(Boolean)
+                : String(val).split(",").map((v) => v.trim()).filter(Boolean);
+            if (!rawItems.length) return undefined;
+            return rawItems.map((item) => {
+                const upper = String(item).trim().toUpperCase();
+                return STATUS_LABEL_BY_UPPER.get(upper) || item;
+            });
         },
         z.array(z.enum(ELIGIBILITY_STATUS_LABELS)).optional()
     ),
@@ -110,11 +144,23 @@ router.get("/byQr", userAuth, validate({ query: qrQuerySchema }), studentHallTic
 // 3. Publish hall tickets (all or specific student IDs) for the examination session
 router.post("/publish", userAuth, validate({ body: publishHallTicketsSchema }), studentHallTicketController.publishHallTickets);
 
-// 5. Generate / regenerate hall tickets (all eligible or specific student IDs)
+// 5. Generate hall tickets (all eligible or specific student IDs)
 router.post("/generate", userAuth, validate({ body: generateSchema }), studentHallTicketController.generateHallTickets);
+
+// 5b. Regenerate existing hall tickets (deletes old row and inserts new row with incremented versionCount)
+router.post("/regenerate", userAuth, validate({ body: generateSchema }), studentHallTicketController.regenerateHallTickets);
+
+// 5c. Get hall ticket generation / regeneration history by session and student
+router.get("/history/:examinationSessionId/:studentId", userAuth, validate({ params: studentEligibilityParamsSchema }), studentHallTicketController.getHallTicketHistory);
 
 // 6. Mark student as eligible (COE/Admin override)
 router.post("/markAsEligible", userAuth, validate({ body: markAsEligibleSchema }), studentHallTicketController.markAsEligible);
+
+// 6b. Preview temporary roll numbers for students missing roll numbers before generation
+router.get("/temporaryRollPreview/:examinationSessionId", userAuth, validate({ params: examinationSessionIdParamsSchema, query: previewTemporaryRollQuerySchema }), studentHallTicketController.previewTemporaryRollNumbers);
+
+// 6c. Assign temporary roll numbers for students missing roll numbers before generation
+router.post("/assignTemporaryRollNumbers", userAuth, validate({ body: assignTemporaryRollSchema }), studentHallTicketController.assignTemporaryRollNumbers);
 
 // 7. Get one student's detailed eligibility before generating ticket
 router.get("/eligibility/:examinationSessionId/:studentId", userAuth, validate({ params: studentEligibilityParamsSchema }), studentHallTicketController.getStudentEligibilityDetails);

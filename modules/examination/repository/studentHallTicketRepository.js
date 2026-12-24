@@ -1,7 +1,8 @@
 import crypto from "crypto";
-import { Op, fn, col } from "sequelize";
+import { Sequelize, Op, fn, col } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
+import { getTenantStore } from "../../../utility/requestContext.js";
 import { studentClassSectionTermWithSectionInclude } from "../../../utility/classSectionIncludes.js";
 import { expandClassSectionTermIdsByTerms } from "../../../modules/student/repository/studentCountRepository.js";
 import * as examinationSessionRepository from "./examinationSessionRepository.js";
@@ -60,8 +61,8 @@ function getHallTicketIncludes() {
         "middleName",
         "lastName",
         "scholarNumber",
-        "enrollNumber",
         "admissionNumber",
+        "rollNumber",
         "courseId",
         "sessionId",
         "batchId",
@@ -117,8 +118,8 @@ const LIST_STUDENT_ATTRIBUTES = [
   "middleName",
   "lastName",
   "scholarNumber",
-  "enrollNumber",
   "admissionNumber",
+  "rollNumber",
   "courseId",
   "sessionId",
   "batchId",
@@ -159,7 +160,9 @@ function buildStudentFilters(filters, termIds) {
   if (filters.search?.trim()) {
     const search = `%${filters.search.trim()}%`;
     studentWhere[Op.or] = [
-      { enrollNumber: { [Op.like]: search } },
+      { scholarNumber: { [Op.like]: search } },
+      { rollNumber: { [Op.like]: search } },
+      { "$examinationSessionEligibilities.temporary_roll_number$": { [Op.like]: search } },
       { firstName: { [Op.like]: search } },
       { middleName: { [Op.like]: search } },
       { lastName: { [Op.like]: search } },
@@ -181,7 +184,6 @@ function buildSessionTermFilter(termIds, historyStudentIds) {
 function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWhere, filters) {
   const purpose = filters.purpose || HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST;
   const requireEligibility =
-    !!filters.status ||
     filters.reviewReasonFilters !== undefined ||
     purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER;
 
@@ -236,7 +238,13 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
       as: "examinationSessionEligibilities",
       required: requireEligibility,
       where: eligibilityWhere,
-      attributes: ["examinationSessionId", "status", "reviewReason", "academicYearId"],
+      attributes: [
+        "examinationSessionId",
+        "status",
+        "reviewReason",
+        "academicYearId",
+        "temporaryRollNumber",
+      ],
     },
   ];
 
@@ -247,7 +255,16 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
       as: "hallTickets",
       required: false,
       where: { examinationSessionId: Number(examinationSessionId) },
-      attributes: ["id", "examinationSessionId", "isPublished", "isBlocked", "createdAt"],
+      attributes: [
+        "id",
+        "examinationSessionId",
+        "rollNumber",
+        "isTemporaryRollNumber",
+        "versionCount",
+        "isPublished",
+        "isBlocked",
+        "createdAt",
+      ],
     });
   }
 
@@ -638,11 +655,66 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
   // Build eligibility filter.
   const eligibilityWhere = { examinationSessionId: Number(examinationSessionId) };
   const normalizedStatuses = normalizeEligibilityStatuses(filters.status);
-  if (normalizedStatuses) {
-    eligibilityWhere.status = { [Op.in]: normalizedStatuses };
-  }
-  if (purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER && !normalizedStatuses) {
-    eligibilityWhere.status = ELIGIBILITY_STATUS.REVIEW;
+  if (purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER) {
+    eligibilityWhere.status = normalizedStatuses
+      ? { [Op.in]: normalizedStatuses }
+      : ELIGIBILITY_STATUS.REVIEW;
+  } else if (normalizedStatuses) {
+    const hasRollCondition = {
+      [Op.or]: [
+        { rollNumber: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] } },
+        {
+          "$examinationSessionEligibilities.temporary_roll_number$": {
+            [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }],
+          },
+        },
+      ],
+    };
+    const missingRollCondition = {
+      [Op.and]: [
+        { [Op.or]: [{ rollNumber: null }, { rollNumber: "" }] },
+        {
+          [Op.or]: [
+            { "$examinationSessionEligibilities.temporary_roll_number$": null },
+            { "$examinationSessionEligibilities.temporary_roll_number$": "" },
+          ],
+        },
+      ],
+    };
+
+    const statusOrClauses = [];
+    for (const statusValue of normalizedStatuses) {
+      if (statusValue === ELIGIBILITY_STATUS.BLOCKED) {
+        statusOrClauses.push({
+          [Op.or]: [
+            missingRollCondition,
+            { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.BLOCKED },
+          ],
+        });
+      } else if (statusValue === ELIGIBILITY_STATUS.REVIEW) {
+        statusOrClauses.push({
+          [Op.and]: [
+            hasRollCondition,
+            {
+              [Op.or]: [
+                { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.REVIEW },
+                { "$examinationSessionEligibilities.status$": null },
+              ],
+            },
+          ],
+        });
+      } else {
+        statusOrClauses.push({
+          [Op.and]: [
+            hasRollCondition,
+            { "$examinationSessionEligibilities.status$": statusValue },
+          ],
+        });
+      }
+    }
+    if (statusOrClauses.length > 0) {
+      combinedWhere[Op.and].push({ [Op.or]: statusOrClauses });
+    }
   }
 
   const reviewReasonInput =
@@ -720,7 +792,15 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
 export async function findHallTicketByStudentAndSession(studentId, examinationSessionId, transaction = null) {
   return scoped(model.studentHallTicketModel).findOne({
     where: { studentId, examinationSessionId },
-    attributes: ["id", "isPublished", "isBlocked", "createdAt"],
+    attributes: [
+      "id",
+      "rollNumber",
+      "isTemporaryRollNumber",
+      "versionCount",
+      "isPublished",
+      "isBlocked",
+      "createdAt",
+    ],
     transaction,
   });
 }
@@ -780,6 +860,128 @@ export async function countHallTicketsBySessionIds(examinationSessionIds, transa
   return result;
 }
 
+export async function getExistingHallTicketStudentIds(
+  examinationSessionId,
+  studentIds = null,
+  transaction = null,
+) {
+  const whereClause = { examinationSessionId: Number(examinationSessionId) };
+  if (Array.isArray(studentIds) && studentIds.length > 0) {
+    whereClause.studentId = { [Op.in]: studentIds.map(Number) };
+  }
+
+  const rows = await scoped(model.studentHallTicketModel).findAll({
+    where: whereClause,
+    attributes: ["studentId", "id", "versionCount"],
+    raw: true,
+    transaction,
+  });
+
+  const existingIds = new Set();
+  for (const row of rows) {
+    existingIds.add(Number(row.studentId));
+  }
+  return existingIds;
+}
+
+export async function getHallTicketHistoryBySessionAndStudent(
+  examinationSessionId,
+  studentId,
+  transaction = null,
+) {
+  const store = getTenantStore();
+  const scopeWhere = {};
+  if (store.universityId != null) {
+    scopeWhere.universityId = Number(store.universityId);
+  }
+  if (store.instituteId != null) {
+    scopeWhere.instituteId = Number(store.instituteId);
+  }
+
+  const sidStr = String(Number(studentId));
+  const sessionIdStr = String(Number(examinationSessionId));
+
+  const includeEventUser = [
+    {
+      model: model.eventModel,
+      as: "event",
+      required: false,
+      attributes: ["eventId", "eventType", "status", "userId", "createdAt"],
+      include: [
+        {
+          model: model.userModel,
+          as: "user",
+          required: false,
+          attributes: ["userId", "userName", "email"],
+        },
+      ],
+    },
+  ];
+
+  const lifecycleLogs = await model.eventLogModel.findAll({
+    where: {
+      ...scopeWhere,
+      entity: "student_hall_ticket",
+      action: { [Op.in]: ["CREATE", "DELETE"] },
+      [Op.or]: [
+        {
+          [Op.and]: [
+            Sequelize.where(
+              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.new_data"), "$.studentId")),
+              sidStr,
+            ),
+            Sequelize.where(
+              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.new_data"), "$.examinationSessionId")),
+              sessionIdStr,
+            ),
+          ],
+        },
+        {
+          [Op.and]: [
+            Sequelize.where(
+              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.old_data"), "$.studentId")),
+              sidStr,
+            ),
+            Sequelize.where(
+              fn("JSON_UNQUOTE", fn("JSON_EXTRACT", col("event_log.old_data"), "$.examinationSessionId")),
+              sessionIdStr,
+            ),
+          ],
+        },
+      ],
+    },
+    include: includeEventUser,
+    order: [["eventLogId", "DESC"]],
+    transaction,
+  });
+
+  const entityIdSet = new Set();
+  for (const log of lifecycleLogs) {
+    if (log.entityId != null && log.entityId !== "") {
+      entityIdSet.add(String(log.entityId));
+    }
+  }
+
+  let updateLogs = [];
+  if (entityIdSet.size > 0) {
+    updateLogs = await model.eventLogModel.findAll({
+      where: {
+        ...scopeWhere,
+        entity: "student_hall_ticket",
+        entityId: { [Op.in]: Array.from(entityIdSet) },
+        action: "UPDATE",
+      },
+      include: includeEventUser,
+      order: [["eventLogId", "DESC"]],
+      transaction,
+    });
+  }
+
+  const merged = [...lifecycleLogs, ...updateLogs];
+  merged.sort((a, b) => Number(b.eventLogId) - Number(a.eventLogId));
+  return merged;
+}
+
 // -- Hall ticket writes --
 
 export async function bulkCreateHallTickets(payloads, transaction) {
@@ -787,64 +989,94 @@ export async function bulkCreateHallTickets(payloads, transaction) {
 }
 
 export async function generateOrRegenerateStudentHallTicket(
-  { examinationSessionId, academicYearId, studentId, markAsEligible = false, markedBy = null, previousEligibilityStatus = null },
+  {
+    examinationSessionId,
+    academicYearId,
+    studentId,
+    rollNumber = null,
+    isTemporaryRollNumber = false,
+    markAsEligible = false,
+    markedBy = null,
+    previousEligibilityStatus = null,
+  },
   transaction = null,
 ) {
-  let ticket = await scoped(model.studentHallTicketModel).findOne({
+  const existingTicket = await scoped(model.studentHallTicketModel).findOne({
     where: { examinationSessionId, studentId },
     transaction,
   });
 
-  const updateFields = { isBlocked: false, blockedAt: null, updatedAt: new Date() };
-  if (markAsEligible) {
-    updateFields.markAsEligible = true;
-    updateFields.markedBy = markedBy;
-    updateFields.markedAt = new Date();
-    updateFields.previousEligibilityStatus = previousEligibilityStatus;
+  const nextVersionCount = existingTicket
+    ? Number(existingTicket.versionCount || 1) + 1
+    : 1;
+  const resolvedAcademicYearId =
+    academicYearId ?? (existingTicket ? existingTicket.academicYearId : null) ?? null;
+  const preservedIsPublished = existingTicket
+    ? Boolean(existingTicket.isPublished)
+    : false;
+  const preservedPublishedAt = existingTicket
+    ? existingTicket.publishedAt || null
+    : null;
+  const resolvedMarkAsEligible = markAsEligible
+    ? true
+    : existingTicket
+      ? Boolean(existingTicket.markAsEligible)
+      : false;
+  const resolvedMarkedBy = markAsEligible
+    ? markedBy
+    : existingTicket
+      ? existingTicket.markedBy || null
+      : null;
+  const resolvedMarkedAt = markAsEligible
+    ? new Date()
+    : existingTicket
+      ? existingTicket.markedAt || null
+      : null;
+  const resolvedPreviousEligibilityStatus = markAsEligible
+    ? previousEligibilityStatus
+    : existingTicket
+      ? existingTicket.previousEligibilityStatus || null
+      : null;
+
+  if (existingTicket) {
+    await existingTicket.destroy({ transaction });
   }
 
-  if (ticket) {
-    await ticket.update(updateFields, { transaction });
-  } else {
-    ticket = await scoped(model.studentHallTicketModel).create(
-      {
-        examinationSessionId,
-        academicYearId,
-        studentId,
-        qr: crypto.randomUUID(),
-        isBlocked: false,
-        isPublished: false,
-        ...(markAsEligible && { markAsEligible: true, markedBy, markedAt: new Date(), previousEligibilityStatus }),
-      },
-      { transaction },
-    );
-  }
-
-  return ticket;
+  return await scoped(model.studentHallTicketModel).create(
+    {
+      examinationSessionId,
+      academicYearId: resolvedAcademicYearId,
+      studentId,
+      rollNumber,
+      isTemporaryRollNumber: Boolean(isTemporaryRollNumber),
+      versionCount: nextVersionCount,
+      qr: crypto.randomUUID(),
+      isBlocked: false,
+      blockedAt: null,
+      isPublished: preservedIsPublished,
+      publishedAt: preservedPublishedAt,
+      markAsEligible: resolvedMarkAsEligible,
+      markedBy: resolvedMarkedBy,
+      markedAt: resolvedMarkedAt,
+      previousEligibilityStatus: resolvedPreviousEligibilityStatus,
+    },
+    { transaction },
+  );
 }
 
-export async function publishHallTickets(examinationSessionId, studentIds = null, transaction = null) {
+export async function publishHallTickets(
+  examinationSessionId,
+  studentIds = null,
+  validStudentIds = null,
+  transaction = null,
+) {
   const whereClause = { examinationSessionId, isBlocked: false };
-
-  const validStudents = await scoped(model.studentModel).findAll({
-    where: {
-      ...(studentIds && studentIds.length > 0 ? { studentId: { [Op.in]: studentIds } } : {}),
-      enrollNumber: {
-        [Op.and]: [
-          { [Op.ne]: null },
-          { [Op.ne]: "" },
-        ],
-      },
-    },
-    attributes: ["studentId"],
-    transaction,
-    raw: true,
-  });
-
-  const validStudentIds = validStudents.map((s) => s.studentId);
-  if (!validStudentIds.length) return 0;
-
-  whereClause.studentId = { [Op.in]: validStudentIds };
+  const targetIds = Array.isArray(validStudentIds) ? validStudentIds : studentIds;
+  if (targetIds && targetIds.length > 0) {
+    whereClause.studentId = { [Op.in]: targetIds };
+  } else if (Array.isArray(validStudentIds) && validStudentIds.length === 0) {
+    return 0;
+  }
 
   const [updatedCount] = await scoped(model.studentHallTicketModel).update(
     { isPublished: true, publishedAt: new Date() },

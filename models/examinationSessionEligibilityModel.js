@@ -67,6 +67,11 @@ const examinationSessionEligibilityModel = sequelize.define(
       defaultValue: "REVIEW",
       field: "status",
     },
+    temporaryRollNumber: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+      field: "temporary_roll_number",
+    },
     reviewReason: {
       type: DataTypes.TEXT,
       allowNull: true,
@@ -145,6 +150,11 @@ const examinationSessionEligibilityModel = sequelize.define(
         unique: true,
         fields: ["student_id", "examination_session_id"],
         name: "idx_unique_exam_session_student_eligibility",
+      },
+      {
+        unique: true,
+        fields: ["examination_session_id", "temporary_roll_number"],
+        name: "uq_elig_session_temp_roll",
       },
     ],
   },
