@@ -261,6 +261,20 @@ export async function bulkCreateFeePolicyStudents(rows, options = {}) {
   });
 }
 
+export async function findExistingPolicyEffectsByStudentIds(studentIds = [], options = {}) {
+  const ids = [...new Set(studentIds.map(Number).filter(Boolean))];
+  if (!ids.length) return new Set();
+
+  const rows = await model.feePolicyStudentsModel.findAll({
+    attributes: ["studentId", "effect"],
+    where: { studentId: { [Op.in]: ids } },
+    raw: true,
+    transaction: options.transaction,
+  });
+
+  return new Set(rows.map((r) => `${Number(r.studentId)}_${r.effect}`));
+}
+
 export async function findFeePolicyStudents({ feePolicyId, studentId, effect, instituteId, universityId } = {}, options = {}) {
   const where = {};
   if (feePolicyId) where.feePolicyId = Number(feePolicyId);
