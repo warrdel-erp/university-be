@@ -71,7 +71,7 @@ function buildStudentListWhere(search, courseId, sessionId, batchId) {
 
     const batchFilter = whereEqualOrIn(batchId);
     if (batchFilter !== undefined) {
-        where.batchId = batchFilter;
+        where.studyBatchId = batchFilter;
     } else {
         const sessionFilter = whereEqualOrIn(sessionId);
         if (sessionFilter !== undefined) {
@@ -358,6 +358,11 @@ export async function getAllStudents({
             {
                 model: model.batchModel,
                 as: "batch",
+                attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+            },
+            {
+                model: model.batchModel,
+                as: "studyBatch",
                 attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
             },
             {
@@ -734,6 +739,8 @@ const promotionStudentAttributes = [
     'specializationId',
     'classSectionTermId',
     'sessionId',
+    'batchId',
+    'studyBatchId',
     'admisssionDate',
 ];
 
@@ -926,6 +933,7 @@ export async function findStudentByIdForInstitute(studentId, options = {}) {
             "studentId",
             "instituteId",
             "batchId",
+            "studyBatchId",
             "firstName",
             "lastName",
             "scholarNumber",
@@ -1514,7 +1522,7 @@ export async function getSectionStudentMapping(classSectionTermId, academicYearI
         }
         const batchFilter = whereEqualOrIn(batchId);
         if (batchFilter !== undefined) {
-            whereConditions.batchId = batchFilter;
+            whereConditions.studyBatchId = batchFilter;
         }
 
         const searchWhere = {};
@@ -1730,7 +1738,7 @@ export async function getStudentForPromate(studentId) {
                     ],
                 },
                 studentClassSectionTermWithSectionInclude({
-                    sectionAttributes: ['classSectionsId', 'academicYearId', 'sessionId'],
+                    sectionAttributes: ['classSectionsId', 'batchId', 'academicYearId', 'sessionId'],
                     includeSectionTerms: false,
                 }),
             ],
@@ -1913,7 +1921,7 @@ function buildFeePlanStudentListQuery(filters = {}) {
         where.courseId = Number(courseId);
     }
     if (batchId != null) {
-        where.batchId = Number(batchId);
+        where.studyBatchId = Number(batchId);
     }
 
     // Inner join the placement only when filtering by year/term.
@@ -2028,6 +2036,7 @@ export async function getStudentsByFeePlanList(filters = {}) {
                 'scholarNumber',
                 'admissionNumber',
                 'batchId',
+                'studyBatchId',
                 'courseId',
             ],
             order: [['scholarNumber', 'ASC'], ['studentId', 'ASC']],
@@ -2041,8 +2050,9 @@ export async function getStudentsByFeePlanList(filters = {}) {
         const batchIds = [];
         for (const row of rows) {
             studentIds.push(row.studentId);
-            if (row.batchId != null && !batchIds.includes(row.batchId)) {
-                batchIds.push(row.batchId);
+            const activeBatchId = row.studyBatchId ?? row.batchId;
+            if (activeBatchId != null && !batchIds.includes(activeBatchId)) {
+                batchIds.push(activeBatchId);
             }
         }
 
@@ -2055,8 +2065,9 @@ export async function getStudentsByFeePlanList(filters = {}) {
         const students = [];
         for (const row of rows) {
             const student = row.get({ plain: true });
+            const activeBatchId = student.studyBatchId ?? student.batchId;
             const summary = invoiceSummaryByStudent[student.studentId] ?? { total: 0, paid: 0, paidAmount: 0 };
-            student.totalFee = totalFeeByBatch[student.batchId] ?? 0;
+            student.totalFee = totalFeeByBatch[activeBatchId] ?? 0;
             student.invoices = { total: summary.total, paid: summary.paid };
             student.paidAmount = summary.paidAmount;
             students.push(student);
@@ -2081,7 +2092,7 @@ export async function getEmptyFeeDetails(filters = {}) {
 
         const batchFilter = whereEqualOrIn(batchId);
         const where = {
-            batchId: batchFilter !== undefined ? batchFilter : { [Op.is]: null },
+            studyBatchId: batchFilter !== undefined ? batchFilter : { [Op.is]: null },
             ...(courseId != null && { courseId }),
             ...(sessionId != null && { sessionId }),
         };
@@ -2580,14 +2591,14 @@ export async function getStudentsWithAnswerSheetStatus(sessionId, courseId, term
 export async function countStudentCountsByBatches(allBatchIds) {
     if (!allBatchIds || allBatchIds.length === 0) return new Map();
     const counts = await scoped(model.studentModel).findAll({
-        where: { batchId: { [Op.in]: allBatchIds } },
-        attributes: ['batchId', [Sequelize.fn('COUNT', Sequelize.col('student_id')), 'total']],
-        group: ['batchId'],
+        where: { studyBatchId: { [Op.in]: allBatchIds } },
+        attributes: ['studyBatchId', [Sequelize.fn('COUNT', Sequelize.col('student_id')), 'total']],
+        group: ['studyBatchId'],
         raw: true,
     });
     const map = new Map();
     for (const c of counts) {
-        map.set(Number(c.batchId), Number(c.total || 0));
+        map.set(Number(c.studyBatchId), Number(c.total || 0));
     }
     return map;
 }
@@ -2595,7 +2606,7 @@ export async function countStudentCountsByBatches(allBatchIds) {
 export async function countStudentsInActiveYearClassSections(batchId, classSectionIdsInCurrentYear) {
     if (!classSectionIdsInCurrentYear || classSectionIdsInCurrentYear.length === 0) return 0;
     return await scoped(model.studentModel).count({
-        where: { batchId },
+        where: { studyBatchId: batchId },
         include: [
             {
                 model: model.classSectionTermModel,
@@ -2625,7 +2636,7 @@ export async function getStudentsForQrPdf(filters = {}) {
         where.courseId = Number(filters.courseId);
     }
     if (filters.batchId) {
-        where.batchId = Number(filters.batchId);
+        where.studyBatchId = Number(filters.batchId);
     }
     if (filters.classSectionTermId) {
         where.classSectionTermId = Number(filters.classSectionTermId);
@@ -2645,6 +2656,7 @@ export async function getStudentsForQrPdf(filters = {}) {
             'lastName',
             'courseId',
             'batchId',
+            'studyBatchId',
             'classSectionTermId',
         ],
         include: [
@@ -2656,6 +2668,11 @@ export async function getStudentsForQrPdf(filters = {}) {
             {
                 model: model.batchModel,
                 as: 'batch',
+                attributes: ['batchId', 'batch'],
+            },
+            {
+                model: model.batchModel,
+                as: 'studyBatch',
                 attributes: ['batchId', 'batch'],
             },
             studentClassSectionTermWithSectionInclude({
@@ -2687,6 +2704,11 @@ export async function getStudentByUuid(uuid) {
             {
                 model: model.batchModel,
                 as: 'batch',
+                attributes: ['batchId', 'batch'],
+            },
+            {
+                model: model.batchModel,
+                as: 'studyBatch',
                 attributes: ['batchId', 'batch'],
             },
             {

@@ -167,21 +167,23 @@ function buildBreakdownRows(invoices, referenceDate, groupBy = "programme") {
 
   for (const inv of invoices) {
     const student = inv.studentFeeInvoiceStudent || {};
+    const activeBatchId = student.studyBatchId ?? student.batchId;
+    const activeBatchObj = student.studyBatch || student.batch;
     const key =
       groupBy === "batch"
-        ? `batch_${student.batchId ?? "unassigned"}`
+        ? `batch_${activeBatchId ?? "unassigned"}`
         : `course_${student.courseId ?? "unassigned"}`;
 
     const name =
       groupBy === "batch"
-        ? student.batch?.batch != null
-          ? String(student.batch.batch)
+        ? activeBatchObj?.batch != null
+          ? String(activeBatchObj.batch)
           : student.studentSession?.sessionName || "Unassigned Batch"
         : student.course?.courseName || "Unassigned Programme";
 
     if (!groups.has(key)) {
       groups.set(key, {
-        id: groupBy === "batch" ? student.batchId ?? null : student.courseId ?? null,
+        id: groupBy === "batch" ? activeBatchId ?? null : student.courseId ?? null,
         name,
         code: groupBy === "programme" ? student.course?.courseCode || null : null,
         billed: 0,

@@ -316,7 +316,7 @@ export async function findStudentsByBatchId(batchId, { page = 1, limit = 10, sea
   const offset = (pageNum - 1) * limitNum;
 
   const where = {
-    batchId: Number(batchId),
+    studyBatchId: Number(batchId),
   };
 
   if (search != null && String(search).trim() !== '') {
@@ -342,6 +342,7 @@ export async function findStudentsByBatchId(batchId, { page = 1, limit = 10, sea
       'enrollNumber',
       'scholarNumber',
       'batchId',
+      'studyBatchId',
       'classSectionTermId',
     ],
     include: [

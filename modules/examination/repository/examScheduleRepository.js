@@ -516,7 +516,7 @@ export async function findStudentsByBatchAndTerm(batchId, term, options = {}) {
 
     return await model.studentModel.findAll({
         where: {
-            batchId: bId,
+            studyBatchId: bId,
             classSectionTermId: { [Op.in]: classSectionTermIds },
             ...buildScope(model.studentModel),
         },
@@ -528,6 +528,7 @@ export async function findStudentsByBatchAndTerm(batchId, term, options = {}) {
             "middleName",
             "lastName",
             "batchId",
+            "studyBatchId",
             "classSectionTermId",
         ],
         order: [
@@ -576,7 +577,7 @@ export async function findStudentsByBatchAndTermPaginated(batchId, term, {
     }
 
     const where = {
-        batchId: bId,
+        studyBatchId: bId,
         classSectionTermId: { [Op.in]: classSectionTermIds },
         ...buildScope(model.studentModel),
     };
@@ -607,6 +608,7 @@ export async function findStudentsByBatchAndTermPaginated(batchId, term, {
             "lastName",
             "fatherName",
             "batchId",
+            "studyBatchId",
             "classSectionTermId",
             "courseId",
         ],

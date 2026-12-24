@@ -246,7 +246,7 @@ export async function findBillingScheduleBatchesOverview(filters = {}) {
       "status",
       [
         sequelize.literal(
-          "(SELECT COUNT(DISTINCT s.student_id) FROM students s WHERE s.batch_id = `batch`.`batch_id` AND s.deleted_at IS NULL AND (s.student_status IS NULL OR s.student_status = 'active'))"
+          "(SELECT COUNT(DISTINCT s.student_id) FROM students s WHERE COALESCE(s.study_batch_id, s.batch_id) = `batch`.`batch_id` AND s.deleted_at IS NULL AND (s.student_status IS NULL OR s.student_status = 'active'))"
         ),
         "studentCount",
       ],
