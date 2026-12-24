@@ -396,6 +396,7 @@ export async function findStudentFeeDetailsWithIncludes(studentId, options = {})
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
     ],
     include: [
@@ -527,6 +528,7 @@ export async function findFeePoliciesByStudentId(studentId, { year } = {}, optio
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
       "classSectionTermId",
     ],
@@ -593,8 +595,9 @@ export async function findFeePoliciesByStudentId(studentId, { year } = {}, optio
     }
   }
 
+  const activeStudyBatchId = student.studyBatchId ?? student.batchId;
   const batchConditions = [];
-  if (student.batchId) batchConditions.push({ batchId: Number(student.batchId) });
+  if (activeStudyBatchId) batchConditions.push({ batchId: Number(activeStudyBatchId) });
   if (student.courseId) batchConditions.push({ courseId: Number(student.courseId), batchId: null });
 
   const policyBatchesWhere = {};
@@ -718,8 +721,9 @@ export async function findPublishedRefundPoliciesForStudent(student, options = {
     return { studentPolicies: [], batchPolicies: [] };
   }
 
+  const activeStudyBatchId = student.studyBatchId ?? student.batchId;
   const batchConditions = [];
-  if (student.batchId) batchConditions.push({ batchId: Number(student.batchId) });
+  if (activeStudyBatchId) batchConditions.push({ batchId: Number(activeStudyBatchId) });
   if (student.courseId) batchConditions.push({ courseId: Number(student.courseId), batchId: null });
 
   const policyWhere = {

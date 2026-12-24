@@ -191,8 +191,9 @@ export function calculateTreatmentsForStudent(
   if (!treatments.length) {
     const resolvedCourseId =
       targetCourseId != null ? Number(targetCourseId) : (student?.courseId != null ? Number(student.courseId) : null);
+    const fallbackBatchId = student?.studyBatchId ?? student?.batchId ?? null;
     const resolvedBatchId =
-      targetBatchId != null ? Number(targetBatchId) : (student?.batchId != null ? Number(student.batchId) : null);
+      targetBatchId != null ? Number(targetBatchId) : (fallbackBatchId != null ? Number(fallbackBatchId) : null);
     const studentPolicies = studentPoliciesMap?.get(Number(student.studentId)) || [];
     const policyMap = new Map();
 
@@ -369,7 +370,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       throw httpError(`Student with ID ${studentId} not found`, 404);
     }
     singleStudentPrefetch = toPlain(studentRow);
-    targetBatchId = singleStudentPrefetch.batchId;
+    targetBatchId = singleStudentPrefetch.studyBatchId ?? singleStudentPrefetch.batchId;
   }
 
   if (!targetBatchId) {
@@ -567,7 +568,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
         studentPoliciesMap,
         existingInvoice,
         targetCourseId: student.courseId ?? batchCourseId,
-        targetBatchId: student.batchId ?? targetBatchId,
+        targetBatchId: student.studyBatchId ?? targetBatchId ?? student.batchId,
         targetYear,
         targetTerm,
       }
@@ -634,7 +635,9 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       scholarNumber,
       enrollNumber: student.enrollNumber || null,
       admissionNumber: student.admissionNumber || null,
-      batchId: student.batchId,
+      batchId: student.studyBatchId ?? student.batchId,
+      studyBatchId: student.studyBatchId ?? student.batchId,
+      admissionBatchId: student.batchId,
       courseId: student.courseId,
       courseName,
       batch: admissionBatch,
@@ -861,7 +864,7 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   const targetTerm = resolveTargetTerm({ queryParams, feePlanItem, schedule });
 
   // 3. Resolve Batch details
-  const targetBatchId = student.batchId || feePlanItem?.batchId || null;
+  const targetBatchId = student.studyBatchId ?? student.batchId ?? feePlanItem?.batchId ?? null;
   let batch = feePlanItem?.batch || null;
   if (!batch && targetBatchId) {
     const batchRow = await repo.findBatchById(targetBatchId);

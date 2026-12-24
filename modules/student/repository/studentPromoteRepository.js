@@ -89,6 +89,12 @@ export async function fetchBatchSectionTerms(courseIds = [], batchIds = []) {
             required: false,
             attributes: ["sessionId", "academicYearId"],
           },
+          {
+            model: model.batchModel,
+            as: "batch",
+            required: false,
+            attributes: ["batchId", "batch"],
+          },
         ],
       },
     ],
@@ -120,6 +126,12 @@ export async function fetchCourseSectionTerms(courseIds = []) {
             required: false,
             attributes: ["sessionId", "academicYearId"],
           },
+          {
+            model: model.batchModel,
+            as: "batch",
+            required: false,
+            attributes: ["batchId", "batch"],
+          },
         ],
       },
     ],
@@ -139,6 +151,7 @@ const STUDENT_ATTRS = [
   "email",
   "courseId",
   "batchId",
+  "studyBatchId",
   "sessionId",
   "specializationId",
   "classSectionTermId",
@@ -174,7 +187,7 @@ export async function fetchStudentsForBatches(courseIds = [], batchIds = []) {
   const rows = await scoped(model.studentModel).findAll({
     where: {
       courseId: { [Op.in]: courseIds },
-      batchId: { [Op.in]: batchIds },
+      studyBatchId: { [Op.in]: batchIds },
     },
     attributes: STUDENT_ATTRS,
     include: [STUDENT_SECTION_INCLUDE],
@@ -214,10 +227,32 @@ export async function fetchStudentProgressionSignals(
     return { histories: [], results: [], overdueInvoices: [], decisions: [] };
   }
 
-  const [histories, results, overdueInvoices, decisions] = await Promise.all([
+  const [histories, results, overdueInvoices] = await Promise.all([
     scoped(model.studentClassSectionsHistoryModel).findAll({
       where: { studentId: { [Op.in]: studentIds } },
-      attributes: ["id", "studentId", "classSectionsId", "classSectionTermId", "status", "createdAt"],
+      attributes: [
+        "id",
+        "studentId",
+        "batchId",
+        "studyBatchId",
+        "classSectionsId",
+        "classSectionTermId",
+        "currentTerm",
+        "targetTerm",
+        "targetClassSectionTermId",
+        "status",
+        "decisionStatus",
+        "decisionAction",
+        "isOverridden",
+        "decisionReason",
+        "reassessmentEvent",
+        "remarks",
+        "effectiveDate",
+        "confirmedAt",
+        "confirmedBy",
+        "createdAt",
+        "updatedAt",
+      ],
       include: [
         {
           model: model.classSectionTermModel,
@@ -248,6 +283,7 @@ export async function fetchStudentProgressionSignals(
           attributes: [
             "studentResultId",
             "studentId",
+            "examinationSessionId",
             "term",
             "resultStatus",
             "publishedAt",
@@ -256,6 +292,7 @@ export async function fetchStudentProgressionSignals(
             "cgpa",
             "totalCredits",
             "earnedCredits",
+            "createdAt",
           ],
           order: [["studentResultId", "DESC"]],
           raw: true,
@@ -272,33 +309,34 @@ export async function fetchStudentProgressionSignals(
           raw: true,
         })
       : Promise.resolve([]),
-    scoped(model.studentPromotionDecisionModel).findAll({
-      where: { studentId: { [Op.in]: studentIds } },
-      attributes: [
-        "studentPromotionDecisionId",
-        "batchId",
-        "studentId",
-        "currentTerm",
-        "targetTerm",
-        "targetClassSectionTermId",
-        "decisionStatus",
-        "decisionAction",
-        "isOverridden",
-        "decisionReason",
-        "reassessmentEvent",
-        "remarks",
-        "effectiveDate",
-        "confirmedAt",
-        "confirmedBy",
-        "updatedAt",
-      ],
-      order: [["studentPromotionDecisionId", "DESC"]],
-      raw: true,
-    }),
   ]);
 
+  const plainHistories = histories.map((h) => (h.get ? h.get({ plain: true }) : h));
+  const decisions = plainHistories
+    .filter((h) => h.decisionStatus != null && h.decisionAction != null)
+    .map((h) => ({
+      studentPromotionDecisionId: h.id,
+      id: h.id,
+      batchId: h.batchId,
+      studyBatchId: h.studyBatchId ?? h.batchId ?? null,
+      studentId: h.studentId,
+      currentTerm: h.currentTerm ?? h.classSectionTerm?.term ?? null,
+      targetTerm: h.targetTerm,
+      targetClassSectionTermId: h.targetClassSectionTermId,
+      decisionStatus: h.decisionStatus,
+      decisionAction: h.decisionAction,
+      isOverridden: h.isOverridden,
+      decisionReason: h.decisionReason,
+      reassessmentEvent: h.reassessmentEvent,
+      remarks: h.remarks,
+      effectiveDate: h.effectiveDate,
+      confirmedAt: h.confirmedAt,
+      confirmedBy: h.confirmedBy,
+      updatedAt: h.updatedAt,
+    }));
+
   return {
-    histories: histories.map((h) => (h.get ? h.get({ plain: true }) : h)),
+    histories: plainHistories,
     results,
     overdueInvoices,
     decisions,
@@ -354,11 +392,13 @@ export async function fetchBatchDetailedEvidence(batchId, studentIds = []) {
         "studentId",
         "curriculumSubjectTermMappingId",
         "assessmentPlanComponentId",
+        "examinationSessionId",
         "maximumMarks",
         "obtainedMarks",
         "status",
         "creditEarned",
         "attempt",
+        "createdAt",
       ],
       include: [
         {
@@ -380,7 +420,7 @@ export async function fetchBatchDetailedEvidence(batchId, studentIds = []) {
     }),
     scoped(model.attendanceModel).findAll({
       where: { studentId: { [Op.in]: studentIds } },
-      attributes: ["studentId", "classSectionTermId", "attendanceStatus"],
+      attributes: ["studentId", "classSectionTermId", "attendanceStatus", "createdAt"],
       raw: true,
     }),
   ]);
@@ -396,17 +436,50 @@ export async function fetchBatchDetailedEvidence(batchId, studentIds = []) {
 export async function upsertPromotionDecisions(entries = [], { transaction } = {}) {
   if (!entries.length) return [];
 
+  const studentIds = [...new Set(entries.map((e) => Number(e.studentId)).filter(Boolean))];
+  const scopedStudents = await scoped(model.studentModel).findAll({
+    where: { studentId: { [Op.in]: studentIds } },
+    attributes: [
+      "studentId",
+      "universityId",
+      "instituteId",
+      "campusId",
+      "batchId",
+      "studyBatchId",
+      "classSectionTermId",
+    ],
+    include: [
+      {
+        model: model.classSectionTermModel,
+        as: "studentClassSectionTerm",
+        required: false,
+        attributes: ["classSectionTermId", "classSectionsId", "term"],
+      },
+    ],
+    transaction,
+  });
+  const studentById = new Map(
+    scopedStudents.map((s) => {
+      const plain = s.get ? s.get({ plain: true }) : s;
+      return [Number(plain.studentId), plain];
+    }),
+  );
+
   const saved = [];
 
   for (const entry of entries) {
-    const where = {
-      batchId: Number(entry.batchId),
-      studentId: Number(entry.studentId),
-      currentTerm: Number(entry.currentTerm),
-    };
+    const sid = Number(entry.studentId);
+    const curTerm = Number(entry.currentTerm);
+    const student = studentById.get(sid);
+    if (!student) {
+      throw new Error(`Student ${sid} not found in scope`);
+    }
 
+    const resolvedStudyBatchId = Number(entry.studyBatchId ?? entry.batchId);
     const payload = {
-      ...where,
+      batchId: student.batchId != null ? Number(student.batchId) : Number(entry.batchId),
+      studyBatchId: resolvedStudyBatchId,
+      currentTerm: curTerm,
       targetTerm: entry.targetTerm != null ? Number(entry.targetTerm) : null,
       targetClassSectionTermId:
         entry.targetClassSectionTermId != null ? Number(entry.targetClassSectionTermId) : null,
@@ -422,23 +495,81 @@ export async function upsertPromotionDecisions(entries = [], { transaction } = {
       updatedBy: entry.userId ?? null,
     };
 
-    const existing = await scoped(model.studentPromotionDecisionModel).findOne({
-      where,
+    let targetRow = await model.studentClassSectionsHistoryModel.findOne({
+      where: {
+        studentId: sid,
+        currentTerm: curTerm,
+        studyBatchId: resolvedStudyBatchId,
+      },
+      order: [["id", "DESC"]],
       transaction,
     });
 
-    if (existing) {
-      await existing.update(payload, { transaction });
-      saved.push(existing.get ? existing.get({ plain: true }) : existing);
-    } else {
-      const created = await scoped(model.studentPromotionDecisionModel).create(
+    if (!targetRow) {
+      targetRow = await model.studentClassSectionsHistoryModel.findOne({
+        where: {
+          studentId: sid,
+          currentTerm: curTerm,
+          studyBatchId: null,
+        },
+        order: [["id", "DESC"]],
+        transaction,
+      });
+    }
+
+    if (!targetRow) {
+      targetRow = await model.studentClassSectionsHistoryModel.findOne({
+        where: {
+          studentId: sid,
+          [Op.or]: [{ studyBatchId: resolvedStudyBatchId }, { studyBatchId: null }],
+        },
+        include: [
+          {
+            model: model.classSectionTermModel,
+            as: "classSectionTerm",
+            required: true,
+            attributes: [],
+            where: { term: curTerm },
+          },
+        ],
+        order: [["id", "DESC"]],
+        transaction,
+      });
+    }
+
+    if (targetRow) {
+      await targetRow.update(payload, { transaction });
+      const plain = targetRow.get ? targetRow.get({ plain: true }) : targetRow;
+      saved.push({ ...plain, studentPromotionDecisionId: plain.id });
+    } else if (
+      student.studentClassSectionTerm?.classSectionsId &&
+      Number(student.studentClassSectionTerm.term) === curTerm
+    ) {
+      const existingCurrent = await model.studentClassSectionsHistoryModel.findOne({
+        where: { studentId: sid, status: "current" },
+        transaction,
+      });
+      if (existingCurrent) {
+        await existingCurrent.update({ status: "passed", updatedBy: entry.userId ?? null }, { transaction });
+      }
+      const created = await model.studentClassSectionsHistoryModel.create(
         {
-          ...payload,
+          universityId: student.universityId,
+          instituteId: student.instituteId,
+          campusId: student.campusId,
+          studentId: sid,
+          classSectionsId: Number(student.studentClassSectionTerm.classSectionsId),
+          classSectionTermId: Number(student.classSectionTermId),
+          status: "current",
           createdBy: entry.userId ?? null,
+          ...payload,
         },
         { transaction },
       );
-      saved.push(created.get ? created.get({ plain: true }) : created);
+      const plain = created.get ? created.get({ plain: true }) : created;
+      saved.push({ ...plain, studentPromotionDecisionId: plain.id });
+    } else {
+      throw new Error(`No section history row found for student ${sid} in term ${curTerm}`);
     }
   }
 
@@ -446,46 +577,44 @@ export async function upsertPromotionDecisions(entries = [], { transaction } = {
 }
 
 export async function resetProposedDecisions({ batchId, studentIds = [] }, { transaction } = {}) {
-  if (!studentIds.length) return 0;
+  const ids = [...new Set(studentIds.map(Number).filter(Boolean))];
+  if (!ids.length) return 0;
 
-  return scoped(model.studentPromotionDecisionModel).destroy({
-    where: {
-      batchId: Number(batchId),
-      studentId: { [Op.in]: studentIds.map(Number) },
-      decisionStatus: "PROPOSED",
-    },
+  const scopedStudents = await scoped(model.studentModel).findAll({
+    where: { studentId: { [Op.in]: ids } },
+    attributes: ["studentId"],
+    raw: true,
     transaction,
   });
-}
+  const scopedIds = scopedStudents.map((s) => Number(s.studentId));
+  if (!scopedIds.length) return 0;
 
-export async function recordRetainedHistory(
-  { studentId, classSectionsId, classSectionTermId, createdBy },
-  { transaction } = {},
-) {
-  if (!classSectionsId) return null;
-
-  const existingFailed = await scoped(model.studentClassSectionsHistoryModel).findOne({
-    where: {
-      studentId: Number(studentId),
-      classSectionsId: Number(classSectionsId),
-      ...(classSectionTermId != null ? { classSectionTermId: Number(classSectionTermId) } : {}),
-      status: "failed",
-    },
-    transaction,
-  });
-
-  if (existingFailed) return existingFailed;
-
-  return model.studentClassSectionsHistoryModel.create(
+  const [affected] = await model.studentClassSectionsHistoryModel.update(
     {
-      studentId: Number(studentId),
-      classSectionsId: Number(classSectionsId),
-      classSectionTermId: classSectionTermId != null ? Number(classSectionTermId) : null,
-      status: "failed",
-      createdBy: createdBy ?? null,
+      targetTerm: null,
+      targetClassSectionTermId: null,
+      decisionStatus: null,
+      decisionAction: null,
+      isOverridden: false,
+      decisionReason: null,
+      reassessmentEvent: null,
+      remarks: null,
+      effectiveDate: null,
+      confirmedAt: null,
+      confirmedBy: null,
     },
-    { transaction },
+    {
+      where: {
+        studentId: { [Op.in]: scopedIds },
+        decisionStatus: "PROPOSED",
+        ...(batchId != null ? { studyBatchId: Number(batchId) } : {}),
+      },
+      individualHooks: true,
+      transaction,
+    },
   );
+
+  return affected;
 }
 
 export async function fetchAcademicYears() {
@@ -497,19 +626,31 @@ export async function fetchAcademicYears() {
 }
 
 export async function graduateStudents(studentIds = [], { transaction } = {}) {
+  const ids = [...new Set(studentIds.map(Number).filter(Boolean))];
+  if (!ids.length) return 0;
+
+  const scopedStudents = await scoped(model.studentModel).findAll({
+    where: { studentId: { [Op.in]: ids } },
+    attributes: ["studentId"],
+    raw: true,
+    transaction,
+  });
+  const scopedIds = scopedStudents.map((s) => Number(s.studentId));
+  if (!scopedIds.length) return 0;
+
   const [affected] = await scoped(model.studentModel).update(
     { studentStatus: "graduated" },
     {
-      where: { studentId: { [Op.in]: studentIds } },
+      where: { studentId: { [Op.in]: scopedIds } },
       transaction,
       individualHooks: true,
     },
   );
 
-  await scoped(model.studentClassSectionsHistoryModel).update(
+  await model.studentClassSectionsHistoryModel.update(
     { status: "passed" },
     {
-      where: { studentId: { [Op.in]: studentIds }, status: "current" },
+      where: { studentId: { [Op.in]: scopedIds }, status: "current" },
       transaction,
       individualHooks: true,
     },

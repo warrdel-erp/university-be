@@ -136,7 +136,7 @@ export async function getExamScheduleById(examScheduleId, options = {}) {
                                 {
                                     model: model.studentModel,
                                     as: "student",
-                                    attributes: ["studentId", "firstName", "middleName", "lastName", "scholarNumber", "enrollNumber", "admissionNumber"],
+                                    attributes: ["studentId", "firstName", "middleName", "lastName", "scholarNumber", "enrollNumber", "rollNumber", "admissionNumber"],
                                 },
                             ],
                         },
@@ -516,7 +516,7 @@ export async function findStudentsByBatchAndTerm(batchId, term, options = {}) {
 
     return await model.studentModel.findAll({
         where: {
-            batchId: bId,
+            studyBatchId: bId,
             classSectionTermId: { [Op.in]: classSectionTermIds },
             ...buildScope(model.studentModel),
         },
@@ -528,6 +528,7 @@ export async function findStudentsByBatchAndTerm(batchId, term, options = {}) {
             "middleName",
             "lastName",
             "batchId",
+            "studyBatchId",
             "classSectionTermId",
         ],
         order: [
@@ -576,7 +577,7 @@ export async function findStudentsByBatchAndTermPaginated(batchId, term, {
     }
 
     const where = {
-        batchId: bId,
+        studyBatchId: bId,
         classSectionTermId: { [Op.in]: classSectionTermIds },
         ...buildScope(model.studentModel),
     };
@@ -607,6 +608,7 @@ export async function findStudentsByBatchAndTermPaginated(batchId, term, {
             "lastName",
             "fatherName",
             "batchId",
+            "studyBatchId",
             "classSectionTermId",
             "courseId",
         ],
@@ -648,6 +650,7 @@ export async function getExamScheduleForRoomAssignment(examScheduleId, options =
             "curriculumSubjectTermMappingId",
             "subjectId",
             "term",
+            "examinationSessionId",
             "published",
         ],
         include: [
@@ -714,6 +717,7 @@ export async function getAlreadyAssignedRoomCapacity(examScheduleId, options = {
 
 export async function getOccupiedRoomSlotCapacity(classRoomSectionId, examDate, examinationSessionSlotId, options = {}) {
     const tx = options?.transaction || (options && options.commit ? options : undefined);
+    const excludeExamScheduleId = options?.excludeExamScheduleId;
     const where = {
         classRoomSectionId,
     };
@@ -722,6 +726,9 @@ export async function getOccupiedRoomSlotCapacity(classRoomSectionId, examDate, 
     };
     if (examinationSessionSlotId != null) {
         scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
+    }
+    if (excludeExamScheduleId != null) {
+        scheduleWhere.examScheduleId = { [Op.ne]: Number(excludeExamScheduleId) };
     }
     const result = await model.examScheduleRoomCapacityModel.sum("capacity", {
         where,
@@ -745,6 +752,32 @@ export async function bulkCreateRoomAssignments(assignments, options = {}) {
         transaction: tx,
         individualHooks: true,
     });
+}
+
+export async function getExistingSeatPositionsBySchedule(examScheduleId, transaction = null) {
+    const seats = await model.studentExamSeatModel.findAll({
+        attributes: ["studentId", "row", "column"],
+        include: [
+            {
+                model: model.examScheduleRoomCapacityModel,
+                as: "roomCapacity",
+                attributes: ["classRoomSectionId"],
+                where: { examScheduleId: Number(examScheduleId) },
+                required: true,
+            },
+        ],
+        transaction,
+    });
+
+    const seatMap = new Map();
+    for (const seat of seats) {
+        seatMap.set(Number(seat.studentId), {
+            classRoomSectionId: Number(seat.roomCapacity?.classRoomSectionId),
+            row: Number(seat.row),
+            column: Number(seat.column),
+        });
+    }
+    return seatMap;
 }
 
 export async function getRoomsByExamScheduleId(examScheduleId, options = {}) {

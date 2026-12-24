@@ -101,14 +101,18 @@ function sheetMapForStudent(sheets, studentId) {
 function toStudentSummary(row) {
   const plain = row.get({ plain: true });
   const rawBatchId =
-    plain.batchId != null
-      ? plain.batchId
-      : plain.studentClassSectionTerm?.classSection?.batchId != null
-        ? plain.studentClassSectionTerm.classSection.batchId
-        : null;
+    plain.studyBatchId != null
+      ? plain.studyBatchId
+      : plain.batchId != null
+        ? plain.batchId
+        : plain.studentClassSectionTerm?.classSection?.batchId != null
+          ? plain.studentClassSectionTerm.classSection.batchId
+          : null;
   return {
     studentId: plain.studentId,
     batchId: rawBatchId != null ? Number(rawBatchId) : null,
+    admissionBatchId: plain.batchId != null ? Number(plain.batchId) : null,
+    studyBatchId: rawBatchId != null ? Number(rawBatchId) : null,
     studentName: plain.studentName || null,
     scholarNo: plain.scholarNumber,
     enrollNumber: plain.enrollNumber,
@@ -145,7 +149,7 @@ async function resolveGradingScheme({
   }
 
   // 2. Tareeqa 1: Resolve via Academic Regulation mapped to Batch
-  let targetBatchId = batchId || student?.batchId;
+  let targetBatchId = batchId || student?.studyBatchId || student?.batchId;
   if (!targetBatchId && student?.sessionId) {
     const batch = await scoped(model.batchModel).findOne({
       where: { sessionId: Number(student.sessionId) },
@@ -993,9 +997,12 @@ export async function createExaminationSessionResult(body) {
     // -------------------------------------------------------------
     const sampleStudent = evaluatedStudents[0]?.student;
     const studentWithBatch = evaluatedStudents.find(
-      (e) => e.student?.batchId != null,
+      (e) => (e.student?.studyBatchId ?? e.student?.batchId) != null,
     );
-    const resolvedStudentBatchId = studentWithBatch?.student?.batchId || null;
+    const resolvedStudentBatchId =
+      studentWithBatch?.student?.studyBatchId ??
+      studentWithBatch?.student?.batchId ??
+      null;
 
     let scheduleBatchId = null;
     for (const item of evaluatedStudents) {
@@ -1441,9 +1448,12 @@ export async function getCalculationBreakdown(body) {
   // Resolve grading scheme (Tareeqa 1: Academic Regulation)
   const sampleStudent = evaluatedStudents[0]?.student;
   const studentWithBatch = evaluatedStudents.find(
-    (e) => e.student?.batchId != null,
+    (e) => (e.student?.studyBatchId ?? e.student?.batchId) != null,
   );
-  const resolvedStudentBatchId = studentWithBatch?.student?.batchId || null;
+  const resolvedStudentBatchId =
+    studentWithBatch?.student?.studyBatchId ??
+    studentWithBatch?.student?.batchId ??
+    null;
 
   let scheduleBatchId = null;
   for (const item of evaluatedStudents) {
@@ -1883,6 +1893,7 @@ export async function getSubjectCalculationBreakdown(body) {
       attributes: [
         "studentId",
         "batchId",
+        "studyBatchId",
         "scholarNumber",
         "enrollNumber",
         "admissionNumber",
@@ -1923,7 +1934,9 @@ export async function getSubjectCalculationBreakdown(body) {
         studentName: st?.studentName || `Student ${sId}`,
         scholarNo: st?.scholarNumber || null,
         enrollNumber: st?.enrollNumber || null,
-        batchId: st?.batchId || schedule.batchId || null,
+        batchId: st?.studyBatchId || st?.batchId || schedule.batchId || null,
+        studyBatchId: st?.studyBatchId || st?.batchId || schedule.batchId || null,
+        admissionBatchId: st?.batchId || null,
       },
       obtainedMarks,
       maximumMarks,
@@ -2533,6 +2546,7 @@ export async function getSubjectStudentsWithSubmittedAnswerSheets(body) {
       attributes: [
         "studentId",
         "batchId",
+        "studyBatchId",
         "scholarNumber",
         "enrollNumber",
         "admissionNumber",
@@ -2616,7 +2630,9 @@ export async function getSubjectStudentsWithSubmittedAnswerSheets(body) {
       studentName: st?.studentName || `Student ${sId}`,
       scholarNo: st?.scholarNumber || null,
       enrollNumber: st?.enrollNumber || null,
-      batchId: st?.batchId || schedule.batchId || null,
+      batchId: st?.studyBatchId || st?.batchId || schedule.batchId || null,
+      studyBatchId: st?.studyBatchId || st?.batchId || schedule.batchId || null,
+      admissionBatchId: st?.batchId || null,
       answerSheetQrId: Number(sheet.id),
       markingStatus: sheet.markingStatus,
       obtainedMarks,

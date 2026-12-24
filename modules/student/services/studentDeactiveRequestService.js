@@ -350,7 +350,10 @@ export async function submitStudentDeactiveRequest({ body, files, authUser }) {
 
       const requestDate = body.requestDate || todayDateString();
       const { librarySnapshot, financeSnapshot } =
-        await fetchStudentDepartmentSnapshots(student.studentId, student.batchId, {
+        await fetchStudentDepartmentSnapshots(
+          student.studentId,
+          student.studyBatchId ?? student.batchId,
+          {
           includeLibrary: true,
           includeFinance: true,
           referenceDate: requestDate,
@@ -804,7 +807,7 @@ export async function updateStudentDeactiveApprovalStatus({
           const student = await repo.findStudentForDeactiveRequest(requestRow.studentId, {
             transaction,
           });
-          studentBatchId = student?.batchId ?? null;
+          studentBatchId = student?.studyBatchId ?? student?.batchId ?? null;
         }
 
         const snapshots = await fetchStudentDepartmentSnapshots(
@@ -930,7 +933,7 @@ export async function updateStudentDeactiveApprovalStatus({
       if (needLibraryLive || needFinanceLive) {
         const refreshedSnapshots = await fetchStudentDepartmentSnapshots(
           requestRow.studentId,
-          plainUpdated?.student?.batchId ?? null,
+          plainUpdated?.student?.studyBatchId ?? plainUpdated?.student?.batchId ?? null,
           {
             includeLibrary: needLibraryLive,
             includeFinance: needFinanceLive,
@@ -1318,7 +1321,11 @@ async function buildReviewResponse(plainRequest, viewerProfile, options = {}) {
   const includeLibrary = viewerProfile.visibleDepartments.includes("LIBRARY");
   const includeFinance = viewerProfile.visibleDepartments.includes("FINANCE");
   const studentBatchId =
-    plainRequest.student?.batchId ?? plainRequest.student?.batch?.batchId ?? null;
+    plainRequest.student?.studyBatchId ??
+    plainRequest.student?.batchId ??
+    plainRequest.student?.studyBatch?.batchId ??
+    plainRequest.student?.batch?.batchId ??
+    null;
 
   const [penaltyRows, settlementRow, liveSnapshots] = await Promise.all([
     repo.findPenaltiesByRequestId(plainRequest.id, options),
@@ -1510,7 +1517,7 @@ export async function finalizeStudentDeactiveRequest({
 
       const { librarySnapshot, financeSnapshot } = await fetchStudentDepartmentSnapshots(
         requestRow.studentId,
-        student.batchId ?? null,
+        student.studyBatchId ?? student.batchId ?? null,
         {
           includeLibrary: true,
           includeFinance: true,

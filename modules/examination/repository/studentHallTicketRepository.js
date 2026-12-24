@@ -1,7 +1,8 @@
 import crypto from "crypto";
-import { Op, fn, col } from "sequelize";
+import { Sequelize, Op, fn, col } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
+import { getTenantStore } from "../../../utility/requestContext.js";
 import { studentClassSectionTermWithSectionInclude } from "../../../utility/classSectionIncludes.js";
 import { expandClassSectionTermIdsByTerms } from "../../../modules/student/repository/studentCountRepository.js";
 import * as examinationSessionRepository from "./examinationSessionRepository.js";
@@ -13,6 +14,7 @@ import {
 import {
   normalizeEligibilityStatuses,
   buildReviewReasonEligibilityClause,
+  resolveStudentExamRollNumber,
 } from "../../../utility/hallTicketEligibility.js";
 import { resolveSelectionCombinations } from "../../../utility/examScheduleSelection.js";
 
@@ -39,7 +41,15 @@ function getHallTicketIncludes() {
     {
       model: model.instituteModel,
       as: "institute",
-      attributes: ["instituteId", "instituteName"],
+      attributes: ["instituteId", "instituteName", "instituteCode", "campusId"],
+      include: [
+        {
+          model: model.campusModel,
+          as: "campusData",
+          required: false,
+          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+        },
+      ],
     },
     {
       model: model.universityModel,
@@ -59,19 +69,80 @@ function getHallTicketIncludes() {
         "firstName",
         "middleName",
         "lastName",
+        "fatherName",
+        "motherName",
+        "abcId",
+        "studentPhoto",
+        "signature",
         "scholarNumber",
-        "enrollNumber",
         "admissionNumber",
+        "rollNumber",
         "courseId",
+        "specializationId",
+        "affiliatedUniversityId",
+        "campusId",
+        "departmentId",
         "sessionId",
         "batchId",
+        "studyBatchId",
       ],
       where: buildScope(model.studentModel),
       required: false,
       include: [
         {
+          model: model.courseModel,
+          as: "course",
+          required: false,
+          attributes: [
+            "courseId",
+            "courseName",
+            "courseCode",
+            "termType",
+            "affiliatedUniversityId",
+            "departmentId",
+          ],
+          include: [
+            {
+              model: model.affiliatedIniversityModel,
+              as: "affiliated",
+              required: false,
+              attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+            },
+            {
+              model: model.departmentModel,
+              as: "courseProgram",
+              required: false,
+              attributes: ["departmentId", "departmentName", "departmentCode"],
+            },
+          ],
+        },
+        {
+          model: model.specializationModel,
+          as: "specialization",
+          required: false,
+          attributes: ["specializationId", "specializationName", "specializationCode"],
+        },
+        {
+          model: model.affiliatedIniversityModel,
+          as: "affiliatedUniversity",
+          required: false,
+          attributes: ["affiliatedUniversityId", "affiliatedUniversityName", "affiliatedUniversityCode"],
+        },
+        {
+          model: model.campusModel,
+          as: "campus",
+          required: false,
+          attributes: ["campusId", "campusName", "campusCode", "addressLine", "administratorEmail"],
+        },
+        {
           model: model.batchModel,
           as: "batch",
+          required: false,
+          attributes: ["batchId", "batch", "sessionId"],
+        },
+        {
+          model: model.batchModel,
+          as: "studyBatch",
           required: false,
           attributes: ["batchId", "batch", "sessionId"],
         },
@@ -110,11 +181,12 @@ const LIST_STUDENT_ATTRIBUTES = [
   "middleName",
   "lastName",
   "scholarNumber",
-  "enrollNumber",
   "admissionNumber",
+  "rollNumber",
   "courseId",
   "sessionId",
   "batchId",
+  "studyBatchId",
   "classSectionTermId",
 ];
 
@@ -151,7 +223,9 @@ function buildStudentFilters(filters, termIds) {
   if (filters.search?.trim()) {
     const search = `%${filters.search.trim()}%`;
     studentWhere[Op.or] = [
-      { enrollNumber: { [Op.like]: search } },
+      { scholarNumber: { [Op.like]: search } },
+      { rollNumber: { [Op.like]: search } },
+      { "$examinationSessionEligibilities.temporary_roll_number$": { [Op.like]: search } },
       { firstName: { [Op.like]: search } },
       { middleName: { [Op.like]: search } },
       { lastName: { [Op.like]: search } },
@@ -173,7 +247,6 @@ function buildSessionTermFilter(termIds, historyStudentIds) {
 function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWhere, filters) {
   const purpose = filters.purpose || HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST;
   const requireEligibility =
-    !!filters.status ||
     filters.reviewReasonFilters !== undefined ||
     purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER;
 
@@ -187,6 +260,12 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
     {
       model: model.batchModel,
       as: "batch",
+      required: false,
+      attributes: ["batchId", "batch", "sessionId"],
+    },
+    {
+      model: model.batchModel,
+      as: "studyBatch",
       required: false,
       attributes: ["batchId", "batch", "sessionId"],
     },
@@ -222,18 +301,41 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
       as: "examinationSessionEligibilities",
       required: requireEligibility,
       where: eligibilityWhere,
-      attributes: ["examinationSessionId", "status", "reviewReason", "academicYearId"],
+      attributes: [
+        "examinationSessionId",
+        "status",
+        "reviewReason",
+        "academicYearId",
+        "temporaryRollNumber",
+      ],
     },
   ];
 
   if (purpose !== HALL_TICKET_STUDENT_QUERY_PURPOSE.SUMMARY &&
       purpose !== HALL_TICKET_STUDENT_QUERY_PURPOSE.ELIGIBILITY_SYNC) {
+    const hallTicketWhere = {
+      ...(filters.requireHallTicket ? buildScope(model.studentHallTicketModel) : {}),
+      examinationSessionId: Number(examinationSessionId),
+      ...(filters.requireHallTicket ? { isBlocked: false } : {}),
+      ...(filters.hallTicketIsPublished !== undefined
+        ? { isPublished: Boolean(filters.hallTicketIsPublished) }
+        : {}),
+    };
     includes.push({
       model: model.studentHallTicketModel,
       as: "hallTickets",
-      required: false,
-      where: { examinationSessionId: Number(examinationSessionId) },
-      attributes: ["id", "examinationSessionId", "isPublished", "isBlocked", "createdAt"],
+      required: Boolean(filters.requireHallTicket),
+      where: hallTicketWhere,
+      attributes: [
+        "id",
+        "examinationSessionId",
+        "rollNumber",
+        "isTemporaryRollNumber",
+        "versionCount",
+        "isPublished",
+        "isBlocked",
+        "createdAt",
+      ],
     });
   }
 
@@ -363,38 +465,52 @@ export async function getSchedulesByExaminationSessionId(examinationSessionId, t
 export async function getSchedulesWithSubjectsForExaminationSession(examinationSessionId, filters = {}, transaction = null) {
   const { courseId, sessionId, term, batchId } = filters;
 
-  return scoped(model.examScheduleModel).findAll({
+  const scheduleAttributes = [
+    "examScheduleId",
+    "subjectId",
+    "batchId",
+    "curriculumSubjectTermMappingId",
+    "term",
+    "examDate",
+    "examTime",
+    "duration",
+    "type",
+    "examinationSessionSlotId",
+  ];
+
+  const subjectInclude = {
+    model: model.subjectModel,
+    as: "subjectSchedule",
+    required: courseId != null,
+    attributes: [
+      "subjectId",
+      "subjectName",
+      "subjectCode",
+      "shortName",
+      "subjectType",
+      "subjectCategory",
+      "courseId",
+    ],
+    where: { ...buildScope(model.subjectModel), ...(courseId != null && { courseId }) },
+  };
+
+  const slotInclude = {
+    model: model.examinationSessionSlotModel,
+    as: "examinationSessionSlot",
+    required: false,
+    attributes: ["examinationSessionSlotId", "slotNumber", "startTime", "endTime", "durationMinutes"],
+  };
+
+  const strictMatches = await scoped(model.examScheduleModel).findAll({
     transaction,
     where: {
       examinationSessionId,
       ...(term != null && { term }),
       ...(batchId != null && { batchId }),
     },
-    attributes: [
-      "examScheduleId",
-      "subjectId",
-      "batchId",
-      "curriculumSubjectTermMappingId",
-      "term",
-      "examDate",
-      "examTime",
-      "duration",
-      "type",
-      "examinationSessionSlotId",
-    ],
+    attributes: scheduleAttributes,
     include: [
-      {
-        model: model.subjectModel,
-        as: "subjectSchedule",
-        required: courseId != null,
-        attributes: [
-          "subjectId",
-          "subjectName",
-          "subjectCode",
-          "courseId",
-        ],
-        where: { ...buildScope(model.subjectModel), ...(courseId != null && { courseId }) },
-      },
+      subjectInclude,
       {
         model: model.batchModel,
         as: "batch",
@@ -402,12 +518,53 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
         attributes: ["batchId", "batch", "sessionId"],
         where: { ...(sessionId != null && { sessionId: Number(sessionId) }) },
       },
+      slotInclude,
+    ],
+    order: [["examDate", "ASC"], ["examTime", "ASC"], ["examScheduleId", "ASC"]],
+  });
+
+  if (strictMatches.length > 0) {
+    return strictMatches;
+  }
+
+  // Fallback when schedule was created without batchId or stores term on curriculumSubjectTermMapping
+  const fallbackWhere = { examinationSessionId };
+  const andConditions = [];
+  if (batchId != null) {
+    andConditions.push({ [Op.or]: [{ batchId: Number(batchId) }, { batchId: null }] });
+  }
+  if (term != null) {
+    andConditions.push({
+      [Op.or]: [
+        { term: Number(term) },
+        { "$curriculumSubjectTermMapping.term$": Number(term) },
+      ],
+    });
+  }
+  if (andConditions.length > 0) {
+    fallbackWhere[Op.and] = andConditions;
+  }
+
+  return scoped(model.examScheduleModel).findAll({
+    transaction,
+    where: fallbackWhere,
+    subQuery: false,
+    attributes: scheduleAttributes,
+    include: [
+      subjectInclude,
       {
-        model: model.examinationSessionSlotModel,
-        as: "examinationSessionSlot",
+        model: model.batchModel,
+        as: "batch",
         required: false,
-        attributes: ["examinationSessionSlotId", "slotNumber", "startTime", "endTime", "durationMinutes"],
+        attributes: ["batchId", "batch", "sessionId"],
       },
+      {
+        model: model.curriculumSubjectTermMappingModel,
+        as: "curriculumSubjectTermMapping",
+        required: false,
+        attributes: ["curriculumSubjectTermMappingId", "term"],
+      },
+      slotInclude,
     ],
     order: [["examDate", "ASC"], ["examTime", "ASC"], ["examScheduleId", "ASC"]],
   });
@@ -595,7 +752,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
       }
 
       const clause = {};
-      if (comb.batchId != null) clause.batchId = comb.batchId;
+      if (comb.batchId != null) clause.studyBatchId = comb.batchId;
 
       if (termIdsForComb.length > 0 || historyIdsForComb.length > 0) {
         clause[Op.or] = [
@@ -614,18 +771,76 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
       ? filters.sessionId.map(Number)
       : [Number(filters.sessionId)];
     combinedWhere[Op.and].push({
-      "$batch.session_id$": { [Op.in]: allowedSessions },
+      [Op.or]: [
+        { "$studyBatch.session_id$": { [Op.in]: allowedSessions } },
+        { "$batch.session_id$": { [Op.in]: allowedSessions } },
+      ],
     });
   }
 
   // Build eligibility filter.
   const eligibilityWhere = { examinationSessionId: Number(examinationSessionId) };
   const normalizedStatuses = normalizeEligibilityStatuses(filters.status);
-  if (normalizedStatuses) {
-    eligibilityWhere.status = { [Op.in]: normalizedStatuses };
-  }
-  if (purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER && !normalizedStatuses) {
-    eligibilityWhere.status = ELIGIBILITY_STATUS.REVIEW;
+  if (purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER) {
+    eligibilityWhere.status = normalizedStatuses
+      ? { [Op.in]: normalizedStatuses }
+      : ELIGIBILITY_STATUS.REVIEW;
+  } else if (normalizedStatuses) {
+    const hasRollCondition = {
+      [Op.or]: [
+        { rollNumber: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] } },
+        {
+          "$examinationSessionEligibilities.temporary_roll_number$": {
+            [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }],
+          },
+        },
+      ],
+    };
+    const missingRollCondition = {
+      [Op.and]: [
+        { [Op.or]: [{ rollNumber: null }, { rollNumber: "" }] },
+        {
+          [Op.or]: [
+            { "$examinationSessionEligibilities.temporary_roll_number$": null },
+            { "$examinationSessionEligibilities.temporary_roll_number$": "" },
+          ],
+        },
+      ],
+    };
+
+    const statusOrClauses = [];
+    for (const statusValue of normalizedStatuses) {
+      if (statusValue === ELIGIBILITY_STATUS.BLOCKED) {
+        statusOrClauses.push({
+          [Op.or]: [
+            missingRollCondition,
+            { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.BLOCKED },
+          ],
+        });
+      } else if (statusValue === ELIGIBILITY_STATUS.REVIEW) {
+        statusOrClauses.push({
+          [Op.and]: [
+            hasRollCondition,
+            {
+              [Op.or]: [
+                { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.REVIEW },
+                { "$examinationSessionEligibilities.status$": null },
+              ],
+            },
+          ],
+        });
+      } else {
+        statusOrClauses.push({
+          [Op.and]: [
+            hasRollCondition,
+            { "$examinationSessionEligibilities.status$": statusValue },
+          ],
+        });
+      }
+    }
+    if (statusOrClauses.length > 0) {
+      combinedWhere[Op.and].push({ [Op.or]: statusOrClauses });
+    }
   }
 
   const reviewReasonInput =
@@ -703,7 +918,15 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
 export async function findHallTicketByStudentAndSession(studentId, examinationSessionId, transaction = null) {
   return scoped(model.studentHallTicketModel).findOne({
     where: { studentId, examinationSessionId },
-    attributes: ["id", "isPublished", "isBlocked", "createdAt"],
+    attributes: [
+      "id",
+      "rollNumber",
+      "isTemporaryRollNumber",
+      "versionCount",
+      "isPublished",
+      "isBlocked",
+      "createdAt",
+    ],
     transaction,
   });
 }
@@ -713,6 +936,25 @@ export async function getHallTicketById(id, transaction) {
     transaction,
     include: getHallTicketIncludes(),
   });
+}
+
+export async function getHallTicketsByIds(ids, transaction = null) {
+  if (!Array.isArray(ids) || ids.length === 0) return [];
+  const uniqueIds = [...new Set(ids.map(Number).filter((id) => id > 0))];
+  if (uniqueIds.length === 0) return [];
+
+  const CHUNK_SIZE = 500;
+  const rows = [];
+  for (let i = 0; i < uniqueIds.length; i += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(i, i + CHUNK_SIZE);
+    const chunkRows = await scoped(model.studentHallTicketModel).findAll({
+      where: { id: { [Op.in]: chunk }, isBlocked: false },
+      include: getHallTicketIncludes(),
+      transaction,
+    });
+    rows.push(...chunkRows);
+  }
+  return rows;
 }
 
 export async function getHallTicketByQr(qr, transaction) {
@@ -763,6 +1005,116 @@ export async function countHallTicketsBySessionIds(examinationSessionIds, transa
   return result;
 }
 
+export async function getExistingHallTicketStudentIds(
+  examinationSessionId,
+  studentIds = null,
+  transaction = null,
+) {
+  const whereClause = { examinationSessionId: Number(examinationSessionId) };
+  if (Array.isArray(studentIds) && studentIds.length > 0) {
+    whereClause.studentId = { [Op.in]: studentIds.map(Number) };
+  }
+
+  const rows = await scoped(model.studentHallTicketModel).findAll({
+    where: whereClause,
+    attributes: ["studentId", "id", "versionCount"],
+    raw: true,
+    transaction,
+  });
+
+  const existingIds = new Set();
+  for (const row of rows) {
+    existingIds.add(Number(row.studentId));
+  }
+  return existingIds;
+}
+
+export async function getHallTicketHistoryBySessionAndStudent(
+  examinationSessionId,
+  studentId,
+  transaction = null,
+) {
+  const store = getTenantStore();
+  const scopeWhere = {};
+  if (store.universityId != null) {
+    scopeWhere.universityId = Number(store.universityId);
+  }
+  if (store.instituteId != null) {
+    scopeWhere.instituteId = Number(store.instituteId);
+  }
+
+  const sidStr = String(Number(studentId));
+  const sessionIdStr = String(Number(examinationSessionId));
+
+  const includeEventUser = [
+    {
+      model: model.eventModel,
+      as: "event",
+      required: false,
+      attributes: ["eventId", "eventType", "status", "userId", "createdAt"],
+      include: [
+        {
+          model: model.userModel,
+          as: "user",
+          required: false,
+          attributes: ["userId", "userName", "email"],
+        },
+      ],
+    },
+  ];
+
+  const lifecycleLogs = await model.eventLogModel.findAll({
+    where: {
+      ...scopeWhere,
+      entity: "student_hall_ticket",
+      action: { [Op.in]: ["CREATE", "DELETE"] },
+      [Op.or]: [
+        {
+          [Op.and]: [
+            Sequelize.where(Sequelize.json("new_data.studentId"), sidStr),
+            Sequelize.where(Sequelize.json("new_data.examinationSessionId"), sessionIdStr),
+          ],
+        },
+        {
+          [Op.and]: [
+            Sequelize.where(Sequelize.json("old_data.studentId"), sidStr),
+            Sequelize.where(Sequelize.json("old_data.examinationSessionId"), sessionIdStr),
+          ],
+        },
+      ],
+    },
+    include: includeEventUser,
+    order: [["eventLogId", "DESC"]],
+    transaction,
+  });
+
+  const entityIdSet = new Set();
+  for (const log of lifecycleLogs) {
+    if (log.entityId != null && log.entityId !== "") {
+      entityIdSet.add(String(log.entityId));
+    }
+  }
+
+  let updateLogs = [];
+  if (entityIdSet.size > 0) {
+    updateLogs = await model.eventLogModel.findAll({
+      where: {
+        ...scopeWhere,
+        entity: "student_hall_ticket",
+        entityId: { [Op.in]: Array.from(entityIdSet) },
+        action: "UPDATE",
+      },
+      include: includeEventUser,
+      order: [["eventLogId", "DESC"]],
+      transaction,
+    });
+  }
+
+  const merged = [...lifecycleLogs, ...updateLogs];
+  merged.sort((a, b) => Number(b.eventLogId) - Number(a.eventLogId));
+  return merged;
+}
+
 // -- Hall ticket writes --
 
 export async function bulkCreateHallTickets(payloads, transaction) {
@@ -770,64 +1122,175 @@ export async function bulkCreateHallTickets(payloads, transaction) {
 }
 
 export async function generateOrRegenerateStudentHallTicket(
-  { examinationSessionId, academicYearId, studentId, markAsEligible = false, markedBy = null, previousEligibilityStatus = null },
+  {
+    examinationSessionId,
+    academicYearId,
+    studentId,
+    rollNumber = null,
+    isTemporaryRollNumber = false,
+    markAsEligible = false,
+    markedBy = null,
+    previousEligibilityStatus = null,
+  },
   transaction = null,
 ) {
-  let ticket = await scoped(model.studentHallTicketModel).findOne({
+  const existingTicket = await scoped(model.studentHallTicketModel).findOne({
     where: { examinationSessionId, studentId },
     transaction,
   });
 
-  const updateFields = { isBlocked: false, blockedAt: null, updatedAt: new Date() };
-  if (markAsEligible) {
-    updateFields.markAsEligible = true;
-    updateFields.markedBy = markedBy;
-    updateFields.markedAt = new Date();
-    updateFields.previousEligibilityStatus = previousEligibilityStatus;
+  const nextVersionCount = existingTicket
+    ? Number(existingTicket.versionCount || 1) + 1
+    : 1;
+  const resolvedAcademicYearId =
+    academicYearId ?? (existingTicket ? existingTicket.academicYearId : null) ?? null;
+  const preservedIsPublished = existingTicket
+    ? Boolean(existingTicket.isPublished)
+    : false;
+  const preservedPublishedAt = existingTicket
+    ? existingTicket.publishedAt || null
+    : null;
+  const resolvedMarkAsEligible = markAsEligible
+    ? true
+    : existingTicket
+      ? Boolean(existingTicket.markAsEligible)
+      : false;
+  const resolvedMarkedBy = markAsEligible
+    ? markedBy
+    : existingTicket
+      ? existingTicket.markedBy || null
+      : null;
+  const resolvedMarkedAt = markAsEligible
+    ? new Date()
+    : existingTicket
+      ? existingTicket.markedAt || null
+      : null;
+  const resolvedPreviousEligibilityStatus = markAsEligible
+    ? previousEligibilityStatus
+    : existingTicket
+      ? existingTicket.previousEligibilityStatus || null
+      : null;
+
+  if (existingTicket) {
+    await existingTicket.destroy({ transaction });
   }
 
-  if (ticket) {
-    await ticket.update(updateFields, { transaction });
-  } else {
-    ticket = await scoped(model.studentHallTicketModel).create(
-      {
-        examinationSessionId,
-        academicYearId,
-        studentId,
-        qr: crypto.randomUUID(),
-        isBlocked: false,
-        isPublished: false,
-        ...(markAsEligible && { markAsEligible: true, markedBy, markedAt: new Date(), previousEligibilityStatus }),
-      },
-      { transaction },
-    );
-  }
-
-  return ticket;
+  return await scoped(model.studentHallTicketModel).create(
+    {
+      examinationSessionId,
+      academicYearId: resolvedAcademicYearId,
+      studentId,
+      rollNumber,
+      isTemporaryRollNumber: Boolean(isTemporaryRollNumber),
+      versionCount: nextVersionCount,
+      qr: crypto.randomUUID(),
+      isBlocked: false,
+      blockedAt: null,
+      isPublished: preservedIsPublished,
+      publishedAt: preservedPublishedAt,
+      markAsEligible: resolvedMarkAsEligible,
+      markedBy: resolvedMarkedBy,
+      markedAt: resolvedMarkedAt,
+      previousEligibilityStatus: resolvedPreviousEligibilityStatus,
+    },
+    { transaction },
+  );
 }
 
-export async function publishHallTickets(examinationSessionId, studentIds = null, transaction = null) {
-  const whereClause = { examinationSessionId, isBlocked: false };
+/**
+ * Regenerates non-blocked existing hall tickets for students in an examination session
+ * inside the caller's transaction (deletes old row + inserts new row with versionCount + 1).
+ */
+export async function regenerateHallTicketsForSessionStudents(
+  examinationSessionId,
+  studentIds,
+  transaction = null,
+) {
+  if (!examinationSessionId || !Array.isArray(studentIds) || studentIds.length === 0) {
+    return [];
+  }
 
-  const validStudents = await scoped(model.studentModel).findAll({
+  const numericSessionId = Number(examinationSessionId);
+  const numericStudentIds = studentIds.map(Number).filter((id) => id > 0);
+  if (numericStudentIds.length === 0) return [];
+
+  const existingTickets = await scoped(model.studentHallTicketModel).findAll({
     where: {
-      ...(studentIds && studentIds.length > 0 ? { studentId: { [Op.in]: studentIds } } : {}),
-      enrollNumber: {
-        [Op.and]: [
-          { [Op.ne]: null },
-          { [Op.ne]: "" },
-        ],
-      },
+      examinationSessionId: numericSessionId,
+      studentId: { [Op.in]: numericStudentIds },
+      isBlocked: false,
     },
-    attributes: ["studentId"],
+    include: [
+      {
+        model: model.studentModel,
+        as: "student",
+        attributes: ["studentId", "rollNumber"],
+        required: false,
+      },
+    ],
     transaction,
-    raw: true,
   });
 
-  const validStudentIds = validStudents.map((s) => s.studentId);
-  if (!validStudentIds.length) return 0;
+  if (!existingTickets.length) return [];
 
-  whereClause.studentId = { [Op.in]: validStudentIds };
+  const ticketStudentIds = [];
+  for (const t of existingTickets) {
+    ticketStudentIds.push(Number(t.studentId));
+  }
+
+  const eligRows = await scoped(model.examinationSessionEligibilityModel).findAll({
+    where: {
+      examinationSessionId: numericSessionId,
+      studentId: { [Op.in]: ticketStudentIds },
+    },
+    attributes: ["studentId", "temporaryRollNumber"],
+    transaction,
+  });
+
+  const eligByStudentId = new Map();
+  for (const row of eligRows) {
+    eligByStudentId.set(Number(row.studentId), row);
+  }
+
+  const regenerated = [];
+  for (const ticket of existingTickets) {
+    const eligRecord = eligByStudentId.get(Number(ticket.studentId)) || null;
+    const rollInfo = resolveStudentExamRollNumber(
+      ticket.student,
+      eligRecord,
+      ticket,
+    );
+    if (!rollInfo.hasRollNumber) continue;
+
+    const updatedTicket = await generateOrRegenerateStudentHallTicket(
+      {
+        examinationSessionId: numericSessionId,
+        academicYearId: ticket.academicYearId ?? null,
+        studentId: Number(ticket.studentId),
+        rollNumber: rollInfo.rollNumber,
+        isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
+      },
+      transaction,
+    );
+    regenerated.push(updatedTicket);
+  }
+
+  return regenerated;
+}
+
+export async function publishHallTickets(
+  examinationSessionId,
+  studentIds = null,
+  validStudentIds = null,
+  transaction = null,
+) {
+  const whereClause = { examinationSessionId, isBlocked: false };
+  const targetIds = Array.isArray(validStudentIds) ? validStudentIds : studentIds;
+  if (targetIds && targetIds.length > 0) {
+    whereClause.studentId = { [Op.in]: targetIds };
+  } else if (Array.isArray(validStudentIds) && validStudentIds.length === 0) {
+    return 0;
+  }
 
   const [updatedCount] = await scoped(model.studentHallTicketModel).update(
     { isPublished: true, publishedAt: new Date() },
@@ -905,4 +1368,89 @@ export async function getStudentRoomSeatingDetails(studentId, examScheduleIds, t
     });
   }
   return seatMap;
+}
+
+export async function getMappedExamScheduleIdsByStudents(
+  studentIds,
+  examScheduleIds,
+  transaction = null,
+) {
+  const result = new Map();
+  if (!studentIds?.length || !examScheduleIds?.length) return result;
+
+  const uniqueStudentIds = [...new Set(studentIds.map(Number).filter((id) => id > 0))];
+  const uniqueScheduleIds = [...new Set(examScheduleIds.map(Number).filter((id) => id > 0))];
+  if (!uniqueStudentIds.length || !uniqueScheduleIds.length) return result;
+
+  const rows = await scoped(model.answerSheetQrModel).findAll({
+    where: {
+      studentId: { [Op.in]: uniqueStudentIds },
+      examScheduleId: { [Op.in]: uniqueScheduleIds },
+    },
+    attributes: ["studentId", "examScheduleId"],
+    raw: true,
+    transaction,
+  });
+
+  for (const row of rows) {
+    const sid = Number(row.studentId);
+    const list = result.get(sid);
+    if (list) list.push(row.examScheduleId);
+    else result.set(sid, [row.examScheduleId]);
+  }
+  return result;
+}
+
+export async function getStudentRoomSeatingDetailsByStudents(
+  studentIds,
+  examScheduleIds,
+  transaction = null,
+) {
+  const result = new Map();
+  if (!studentIds?.length || !examScheduleIds?.length) return result;
+
+  const uniqueStudentIds = [...new Set(studentIds.map(Number).filter((id) => id > 0))];
+  const uniqueScheduleIds = [...new Set(examScheduleIds.map(Number).filter((id) => id > 0))];
+  if (!uniqueStudentIds.length || !uniqueScheduleIds.length) return result;
+
+  const seats = await scoped(model.studentExamSeatModel).findAll({
+    where: { studentId: { [Op.in]: uniqueStudentIds } },
+    attributes: ["studentId", "studentExamSeatId", "row", "column", "examScheduleRoomCapacityId"],
+    include: [
+      {
+        model: model.examScheduleRoomCapacityModel,
+        as: "roomCapacity",
+        required: true,
+        attributes: ["examScheduleRoomCapacityId", "examScheduleId"],
+        where: { examScheduleId: { [Op.in]: uniqueScheduleIds } },
+        include: [
+          {
+            model: model.classRoomModel,
+            as: "classRoom",
+            attributes: ["classRoomSectionId", "roomNumber"],
+          },
+        ],
+      },
+    ],
+    transaction,
+  });
+
+  for (const seat of seats) {
+    const roomCap = seat.roomCapacity;
+    if (!roomCap) continue;
+    const sid = Number(seat.studentId);
+    let seatMap = result.get(sid);
+    if (!seatMap) {
+      seatMap = new Map();
+      result.set(sid, seatMap);
+    }
+    seatMap.set(roomCap.examScheduleId, {
+      row: seat.row,
+      column: seat.column,
+      roomName: roomCap.classRoom ? roomCap.classRoom.roomNumber : null,
+      roomNumber: roomCap.classRoom ? roomCap.classRoom.roomNumber : null,
+      block: null,
+    });
+  }
+  return result;
 }

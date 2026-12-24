@@ -512,6 +512,7 @@ export const ELIGIBILITY_REVIEW_REASON_CODE = {
   MISSING_PHOTOGRAPH: "MISSING_PHOTOGRAPH",
   REGISTRATION_PENDING: "REGISTRATION_PENDING",
   MISSING_ENROLLMENT_NUMBER: "MISSING_ENROLLMENT_NUMBER",
+  MISSING_ROLL_NUMBER: "MISSING_ROLL_NUMBER",
   UNPAID_INVOICE: "UNPAID_INVOICE",
   ATTENDANCE_DATA_INCOMPLETE: "ATTENDANCE_DATA_INCOMPLETE",
   LOW_ATTENDANCE: "LOW_ATTENDANCE",
@@ -529,7 +530,7 @@ export const HALL_TICKET_REVIEW_FILTERS = Object.values(HALL_TICKET_REVIEW_FILTE
 
 /** LIKE patterns used to match stored reviewReason text for review filters */
 export const HALL_TICKET_REVIEW_REASON_LIKE_PATTERNS = {
-  REGISTRATION_PENDING: ["document", "registration", "incomplete", "enrollment"],
+  REGISTRATION_PENDING: ["document", "registration", "incomplete", "enrollment", "roll"],
   PHOTOGRAPH_PENDING: ["photograph", "photo"],
   INVOICE_PENDING: ["invoice", "unpaid", "fee", "payment"],
   ATTENDANCE_PENDING: ["attendance"],

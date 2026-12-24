@@ -39,6 +39,46 @@ function buildStudentName(s) {
   return [s.firstName, s.middleName, s.lastName].filter(Boolean).join(" ").trim();
 }
 
+function getStudentStudyBatchId(student) {
+  const id = student?.studyBatchId ?? student?.batchId ?? null;
+  return id != null ? Number(id) : null;
+}
+
+function extractActiveAttemptStint(allHistories = [], studyBatchId = null) {
+  if (studyBatchId == null || !allHistories.length) {
+    return { activeHistories: allHistories, attemptStartMs: null };
+  }
+
+  const activeHistories = [];
+  let hitPriorBatch = false;
+  for (const h of allHistories) {
+    const hBatchId = h.studyBatchId ?? h.batchId ?? null;
+    if (hBatchId != null && Number(hBatchId) !== Number(studyBatchId)) {
+      hitPriorBatch = true;
+      break;
+    }
+    activeHistories.push(h);
+  }
+
+  if (!hitPriorBatch) {
+    hitPriorBatch = allHistories.some((h) => {
+      const hBatchId = h.studyBatchId ?? h.batchId ?? null;
+      return hBatchId != null && Number(hBatchId) !== Number(studyBatchId);
+    });
+  }
+
+  let attemptStartMs = null;
+  if (hitPriorBatch && activeHistories.length > 0) {
+    const oldestInStint = activeHistories[activeHistories.length - 1];
+    const parsed = oldestInStint?.createdAt ? Date.parse(oldestInStint.createdAt) : NaN;
+    if (Number.isFinite(parsed)) {
+      attemptStartMs = parsed;
+    }
+  }
+
+  return { activeHistories, attemptStartMs };
+}
+
 function formatBatchRange(batchYear, duration) {
   const y = Number(batchYear);
   if (!y) return null;
@@ -79,15 +119,42 @@ function matchesReadinessFilter(readiness, filter) {
   return readiness.toUpperCase().replace(/\s+/g, "_") === filter;
 }
 
-function indexProgressionSignals({ histories, results, overdueInvoices, decisions = [] }, today) {
-  const historiesByStudent = new Map();
+function indexProgressionSignals(
+  { histories, results, overdueInvoices, decisions = [] },
+  today,
+  { students = [] } = {},
+) {
+  const studyBatchByStudentId = new Map();
+  for (const s of students) {
+    const sid = Number(s.studentId);
+    const sbid = getStudentStudyBatchId(s);
+    if (sid && sbid != null) studyBatchByStudentId.set(sid, sbid);
+  }
+
+  const rawHistoriesByStudent = new Map();
   for (const h of histories) {
-    if (!historiesByStudent.has(h.studentId)) historiesByStudent.set(h.studentId, []);
-    historiesByStudent.get(h.studentId).push(h);
+    if (!rawHistoriesByStudent.has(h.studentId)) rawHistoriesByStudent.set(h.studentId, []);
+    rawHistoriesByStudent.get(h.studentId).push(h);
+  }
+
+  const historiesByStudent = new Map();
+  const attemptStartByStudentId = new Map();
+  for (const [sid, list] of rawHistoriesByStudent.entries()) {
+    const sbid = studyBatchByStudentId.get(Number(sid)) ?? null;
+    const { activeHistories, attemptStartMs } = extractActiveAttemptStint(list, sbid);
+    historiesByStudent.set(sid, activeHistories);
+    if (attemptStartMs != null) {
+      attemptStartByStudentId.set(Number(sid), attemptStartMs);
+    }
   }
 
   const latestResultByStudentTerm = new Map();
   for (const r of results) {
+    const attemptStartMs = attemptStartByStudentId.get(Number(r.studentId)) ?? null;
+    if (attemptStartMs != null && r.createdAt) {
+      const rMs = Date.parse(r.createdAt);
+      if (Number.isFinite(rMs) && rMs < attemptStartMs) continue;
+    }
     const key = `${r.studentId}|${r.term}`;
     if (!latestResultByStudentTerm.has(key)) latestResultByStudentTerm.set(key, r);
   }
@@ -105,6 +172,11 @@ function indexProgressionSignals({ histories, results, overdueInvoices, decision
   const confirmedPromotionByStudentTargetTerm = new Map();
   for (const d of decisions) {
     if (d.decisionStatus === "CANCELLED") continue;
+    const expectedStudyBatch = studyBatchByStudentId.get(Number(d.studentId)) ?? null;
+    const dStudyBatch = d.studyBatchId ?? d.batchId ?? null;
+    if (expectedStudyBatch != null && dStudyBatch != null && Number(dStudyBatch) !== expectedStudyBatch) {
+      continue;
+    }
     const key = `${d.studentId}|${d.currentTerm}`;
     if (!decisionByStudentTerm.has(key)) decisionByStudentTerm.set(key, d);
     if (
@@ -121,6 +193,7 @@ function indexProgressionSignals({ histories, results, overdueInvoices, decision
 
   return {
     historiesByStudent,
+    attemptStartByStudentId,
     latestResultByStudentTerm,
     overdueByStudent,
     overdueAmountByStudent,
@@ -158,8 +231,8 @@ function resolveReferenceAcademicYear(academicYears = [], batch = null, preferre
 function resolveStudentAcademicYearId(student, batchYear, currentTerm, course, academicYears = []) {
   return (
     student.studentClassSectionTerm?.classSection?.academicYearId ??
-    student.studentClassSectionTerm?.classSection?.classSession?.academicYearId ??
     resolveAcademicYearForTerm(batchYear, currentTerm, course, academicYears)?.academicYearId ??
+    student.studentClassSectionTerm?.classSection?.classSession?.academicYearId ??
     null
   );
 }
@@ -263,7 +336,7 @@ function resolveStudentEntryForAcademicYear({
 
   // 2) Student previously studied in targetAyId (studentHistories is ordered newest-first)
   const matchingHistory = studentHistories.find((h) => {
-    const hTerm = Number(h.classSectionTerm?.term) || null;
+    const hTerm = Number(h.currentTerm ?? h.classSectionTerm?.term) || null;
     if (ayMaxTerm != null && hTerm != null && hTerm > ayMaxTerm) return false;
     const explicitHAyId = getExplicitEntryAcademicYearId(h);
     if (ayTermSet && hTerm != null && ayTermSet.has(hTerm)) {
@@ -274,7 +347,7 @@ function resolveStudentEntryForAcademicYear({
   });
 
   if (matchingHistory) {
-    const hTerm = Number(matchingHistory.classSectionTerm?.term) || null;
+    const hTerm = Number(matchingHistory.currentTerm ?? matchingHistory.classSectionTerm?.term) || null;
     return {
       inAcademicYear: true,
       movedAfterAy: isMovedPastTargetAy,
@@ -378,7 +451,10 @@ function resolveNextAcademicYear(referenceAyId, academicYears = []) {
 function isStudentFailedForTerm({ studentHistories = [], result = null, academicResults = null, currentTerm }) {
   if (currentTerm == null) return false;
   const failedHistory = studentHistories.some(
-    (h) => h.status === "failed" && Number(h.classSectionTerm?.term) === Number(currentTerm),
+    (h) =>
+      Number(h.currentTerm ?? h.classSectionTerm?.term) === Number(currentTerm) &&
+      (h.status === "failed" ||
+        (h.decisionStatus === "CONFIRMED" && h.decisionAction === "RETAIN")),
   );
   const normalizedResult = String(result?.resultStatus || "").trim().toUpperCase();
   const failedResult = FAIL_RESULT_STATUSES.has(normalizedResult);
@@ -400,15 +476,20 @@ function resolveStudentProgressionTarget({
 }) {
   const totalTerms = resolveTotalTerms(course);
   const previousHistoryStatus = isFailed ? "failed" : "passed";
+  const tpy = termsPerYear(course);
+  const currentYearNum = currentTerm != null ? yearFromTerm(currentTerm, course) : null;
+  const repeatFirstTerm = currentYearNum != null ? (currentYearNum - 1) * tpy + 1 : null;
+  const isGraduating = currentTerm != null && totalTerms > 0 && currentTerm >= totalTerms;
 
-  if (currentTerm == null || (totalTerms > 0 && currentTerm >= totalTerms)) {
+  if (currentTerm == null) {
     return {
-      isGraduating: currentTerm != null && totalTerms > 0 && currentTerm >= totalTerms,
+      isGraduating: false,
       currentTerm,
       forwardTerm: null,
       repeatTerm: null,
       targetTerm: null,
       crossYear: false,
+      isYearEnd: false,
       isYearRepeat: false,
       forwardSection: null,
       repeatSection: null,
@@ -418,33 +499,16 @@ function resolveStudentProgressionTarget({
     };
   }
 
-  const forwardTerm = currentTerm + 1;
-  const tpy = termsPerYear(course);
-  const currentYearNum = yearFromTerm(currentTerm, course);
-  const forwardYearNum = yearFromTerm(forwardTerm, course);
-  const crossYear = forwardYearNum > currentYearNum;
-  const repeatFirstTerm = (currentYearNum - 1) * tpy + 1;
-  const isYearRepeat = Boolean(isFailed && crossYear);
+  const forwardTerm = !isGraduating ? currentTerm + 1 : null;
+  const forwardYearNum = forwardTerm != null ? yearFromTerm(forwardTerm, course) : null;
+  const crossYear = forwardYearNum != null && currentYearNum != null && forwardYearNum > currentYearNum;
+  const isYearEnd = Boolean(crossYear || isGraduating || (tpy > 0 && currentTerm % tpy === 0));
+  const isYearRepeat = Boolean(isFailed && isYearEnd);
   const targetTerm = isYearRepeat ? repeatFirstTerm : forwardTerm;
 
-  const forwardSection = resolveTargetSectionTerm(student, forwardTerm, batchSectionTerms);
-  if (!crossYear) {
-    return {
-      isGraduating: false,
-      currentTerm,
-      forwardTerm,
-      repeatTerm: null,
-      targetTerm,
-      crossYear: false,
-      isYearRepeat: false,
-      forwardSection,
-      repeatSection: null,
-      targetSection:
-        forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms),
-      targetAcademicYearId: null,
-      previousHistoryStatus,
-    };
-  }
+  const forwardSection = !isGraduating
+    ? resolveTargetSectionTerm(student, forwardTerm, batchSectionTerms)
+    : null;
 
   const currentAyId = resolveStudentAcademicYearId(
     student,
@@ -455,21 +519,56 @@ function resolveStudentProgressionTarget({
   );
   const nextAy = resolveNextAcademicYear(currentAyId, academicYears);
   const repeatPool = courseSectionTerms.length ? courseSectionTerms : batchSectionTerms;
-  const repeatSection = resolveTargetSectionTerm(student, repeatFirstTerm, repeatPool, {
+  const studentStudyBatchId = getStudentStudyBatchId(student);
+  let repeatSection = resolveTargetSectionTerm(student, repeatFirstTerm, repeatPool, {
     matchAnyBatch: true,
     academicYearId: nextAy?.academicYearId ?? null,
     excludeAcademicYearId: nextAy ? null : currentAyId,
+    excludeBatchId: studentStudyBatchId,
+    academicYears,
+    course,
   });
-  const resolvedForwardSection =
-    forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms);
+  if (!repeatSection && batch?.batch != null) {
+    repeatSection = resolveTargetSectionTerm(student, repeatFirstTerm, repeatPool, {
+      matchAnyBatch: true,
+      excludeBatchId: studentStudyBatchId,
+      targetBatchYear: Number(batch.batch) + 1,
+      academicYears,
+      course,
+    });
+  }
+
+  if (!isYearEnd) {
+    return {
+      isGraduating: false,
+      currentTerm,
+      forwardTerm,
+      repeatTerm: repeatFirstTerm,
+      targetTerm,
+      crossYear: false,
+      isYearEnd: false,
+      isYearRepeat: false,
+      forwardSection,
+      repeatSection,
+      targetSection:
+        forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms),
+      targetAcademicYearId: null,
+      previousHistoryStatus,
+    };
+  }
+
+  const resolvedForwardSection = !isGraduating
+    ? forwardSection || resolveTargetSectionTerm(student, forwardTerm, courseSectionTerms)
+    : null;
 
   return {
-    isGraduating: false,
+    isGraduating,
     currentTerm,
     forwardTerm,
     repeatTerm: repeatFirstTerm,
-    targetTerm,
-    crossYear: true,
+    targetTerm: isGraduating && !isYearRepeat ? null : targetTerm,
+    crossYear: Boolean(crossYear),
+    isYearEnd: true,
     isYearRepeat,
     forwardSection: resolvedForwardSection,
     repeatSection,
@@ -483,7 +582,7 @@ function resolveStudentCurrentTerm(student, studentHistories) {
   const directTerm = Number(student.studentClassSectionTerm?.term);
   if (directTerm > 0) return directTerm;
   const currentHist = studentHistories.find((h) => h.status === "current");
-  return Number(currentHist?.classSectionTerm?.term) || null;
+  return Number(currentHist?.currentTerm ?? currentHist?.classSectionTerm?.term) || null;
 }
 
 function classifyStudent(
@@ -599,7 +698,10 @@ function classifyStudent(
 
   const overdueCount = signals.overdueByStudent.get(student.studentId) || 0;
   const failedHistory = studentHistories.some(
-    (h) => h.status === "failed" && Number(h.classSectionTerm?.term) === currentTerm,
+    (h) =>
+      Number(h.currentTerm ?? h.classSectionTerm?.term) === currentTerm &&
+      (h.status === "failed" ||
+        (h.decisionStatus === "CONFIRMED" && h.decisionAction === "RETAIN")),
   );
   const result = signals.latestResultByStudentTerm.get(`${student.studentId}|${currentTerm}`) || null;
   const normalizedResult = String(result?.resultStatus || "").trim().toUpperCase();
@@ -808,7 +910,9 @@ function resolveOverviewTermBucket({
 
   const studentHistories = signals.historiesByStudent.get(student.studentId) || [];
   const actualTerm = resolveStudentCurrentTerm(student, studentHistories);
-  const termHistory = studentHistories.find((h) => Number(h.classSectionTerm?.term) === Number(currentTerm));
+  const termHistory = studentHistories.find(
+    (h) => Number(h.currentTerm ?? h.classSectionTerm?.term) === Number(currentTerm),
+  );
 
   if (termHistory?.status === "passed" || (actualTerm != null && actualTerm > currentTerm)) {
     return { bucket: isGraduating ? "PROGRAMME_COMPLETED" : "ADVANCED" };
@@ -928,7 +1032,7 @@ export async function getPromotionOverview(query = {}) {
     includeResults: false,
     includeInvoices: false,
   });
-  const signals = indexProgressionSignals(signalsRaw, today);
+  const signals = indexProgressionSignals(signalsRaw, today, { students });
 
   const activeAy = resolveReferenceAcademicYear(academicYears, null, query.academicYearId);
 
@@ -940,11 +1044,12 @@ export async function getPromotionOverview(query = {}) {
     configuredTermsByBatch.get(key).add(Number(st.term));
   }
 
-  // Group students by batchId
+  // Group students by active studyBatchId
   const studentsByBatch = new Map();
   for (const s of students) {
-    if (!studentsByBatch.has(s.batchId)) studentsByBatch.set(s.batchId, []);
-    studentsByBatch.get(s.batchId).push(s);
+    const sBatchId = getStudentStudyBatchId(s);
+    if (!studentsByBatch.has(sBatchId)) studentsByBatch.set(sBatchId, []);
+    studentsByBatch.get(sBatchId).push(s);
   }
 
   const programmeMap = new Map();
@@ -990,6 +1095,21 @@ export async function getPromotionOverview(query = {}) {
     const bCounts = emptyBatchCounts();
 
     for (const s of batchStudents) {
+      if (!isUpcoming) {
+        const sHistories = signals.historiesByStudent.get(s.studentId) || [];
+        const ayEntry = resolveStudentEntryForAcademicYear({
+          student: s,
+          studentHistories: sHistories,
+          decisionByStudentTerm: signals.decisionByStudentTerm,
+          activeAy: batchAy,
+          course,
+          batchYear,
+          academicYears,
+          batchSessionAcademicYearId: session.academicYearId ?? null,
+        });
+        if (!ayEntry.inAcademicYear) continue;
+      }
+
       const outcome = resolveOverviewTermBucket({
         student: s,
         currentTerm,
@@ -1165,9 +1285,14 @@ function resolveAcademicYearTitle(batchYear, term, course, academicYears = []) {
   return `${startCalYear}–${String(startCalYear + 1).slice(-2)}`;
 }
 
-function indexSubjectResultsByStudent(resultItems = []) {
+function indexSubjectResultsByStudent(resultItems = [], attemptStartByStudentId = null) {
   const componentMap = new Map();
   for (const item of resultItems) {
+    const attemptStartMs = attemptStartByStudentId?.get(Number(item.studentId)) ?? null;
+    if (attemptStartMs != null && item.createdAt) {
+      const iMs = Date.parse(item.createdAt);
+      if (Number.isFinite(iMs) && iMs < attemptStartMs) continue;
+    }
     const mapping = item.curriculumSubjectTermMapping;
     if (!mapping?.subjectId) continue;
     const compKey = `${item.studentId}|${mapping.term}|${mapping.subjectId}|${item.assessmentPlanComponentId}`;
@@ -1351,7 +1476,7 @@ function evaluateObservationsAndPolicy({
     eligibilityStatus = "EXCLUDED";
     eligibilityLabel = "Excluded";
     suggestedAction = "EXCLUDED";
-  } else if (isCommitted&&isCrossYear) {
+  } else if (isCommitted && (isCrossYear || isGraduating || classification.bucket === "RETAINED")) {
     eligibilityStatus = "PROCESSED";
     eligibilityLabel = "Processed";
     const committedMap = {
@@ -1489,14 +1614,17 @@ function buildStudentRow(
 
   const currentClassSectionTermId =
     effectiveSectionTerm?.classSectionTermId ?? student.classSectionTermId ?? null;
+  const isRetainedCohortStudent = signals.attemptStartByStudentId?.has(Number(student.studentId));
   const attEntry =
     (currentClassSectionTermId != null
       ? attendanceMap.get(`${student.studentId}|term:${currentClassSectionTermId}`)
       : null) ||
-    attendanceMap.get(`${student.studentId}|ALL`) || {
-      present: 0,
-      total: 0,
-    };
+    (isRetainedCohortStudent
+      ? { present: 0, total: 0 }
+      : attendanceMap.get(`${student.studentId}|ALL`) || {
+          present: 0,
+          total: 0,
+        });
   const attendance = {
     presentSessions: attEntry.present,
     totalSessions: attEntry.total,
@@ -1531,13 +1659,20 @@ function buildStudentRow(
         : evalResult.suggestedAction;
 
   const repeatForNonPromote =
-    targetResolution.crossYear && ["RETAIN", "DEFER", "SCHEDULED"].includes(activeAction);
+    activeAction === "RETAIN" ||
+    (targetResolution.isYearEnd &&
+      targetResolution.crossYear &&
+      ["DEFER", "SCHEDULED"].includes(activeAction));
   const resolvedTargetTerm =
-    activeAction === "CONDITIONAL_PROMOTION"
-      ? targetResolution.forwardTerm
-      : repeatForNonPromote
-        ? targetResolution.repeatTerm
-        : targetTerm;
+    activeAction === "COMPLETE_PROGRAMME"
+      ? null
+      : activeAction === "CONDITIONAL_PROMOTION"
+        ? targetResolution.forwardTerm
+        : repeatForNonPromote
+          ? targetResolution.repeatTerm
+          : targetTerm;
+  const isGraduationTarget =
+    activeAction === "COMPLETE_PROGRAMME" || (isGraduating && !repeatForNonPromote);
 
   const isTerminalCommitted =
     ["ADVANCED", "PROGRAMME_COMPLETED"].includes(classification.bucket) ||
@@ -1547,13 +1682,15 @@ function buildStudentRow(
     studentId: student.studentId,
     scholarNumber: student.scholarNumber,
     enrollNumber: student.enrollNumber,
+    admissionBatchId: student.batchId ?? null,
+    studyBatchId: getStudentStudyBatchId(student),
     studentName: buildStudentName(student),
     email: student.email,
     studentStatus: student.studentStatus,
     currentTerm: curTerm,
     currentTermName: curTerm != null ? buildTermName(course.termType, curTerm) : null,
     targetTerm: resolvedTargetTerm,
-    targetTermName: isGraduating
+    targetTermName: isGraduationTarget
       ? "Graduation"
       : resolvedTargetTerm != null
         ? buildTermName(course.termType, resolvedTargetTerm)
@@ -1572,7 +1709,8 @@ function buildStudentRow(
     },
     observations: evalResult.observations,
     isCommitted:
-      isTerminalCommitted || ((evalResult.isCommitted || isConfirmed) && targetResolution.crossYear),
+      isTerminalCommitted ||
+      ((evalResult.isCommitted || isConfirmed) && (targetResolution.isYearEnd || activeAction === "RETAIN")),
     isIndividualProgression:
       evalResult.isIndividualProgression ||
       ["CONDITIONAL_PROMOTION", "RETAIN", "DEFER"].includes(activeAction),
@@ -1714,36 +1852,68 @@ function resolveTargetSectionTerm(
   student,
   targetTerm,
   candidateSections = [],
-  { matchAnyBatch = false, academicYearId = null, excludeAcademicYearId = null } = {},
+  {
+    matchAnyBatch = false,
+    academicYearId = null,
+    excludeAcademicYearId = null,
+    excludeBatchId = null,
+    targetBatchYear = null,
+    academicYears = [],
+    course = null,
+  } = {},
 ) {
   if (targetTerm == null || !candidateSections.length) return null;
 
   const secOf = (st) => st.classSection || st;
-  const ayOf = (st) =>
-    st.academicYearId ??
-    secOf(st)?.academicYearId ??
-    secOf(st)?.classSession?.academicYearId ??
-    null;
   const batchOf = (st) => secOf(st)?.batchId ?? st.batchId ?? null;
+  const ayOf = (st) => {
+    const explicit = st.academicYearId ?? secOf(st)?.academicYearId ?? null;
+    if (explicit != null) return explicit;
+    const secBatchYear = secOf(st)?.batch?.batch;
+    if (secBatchYear != null && academicYears.length) {
+      const computed = resolveAcademicYearForTerm(
+        secBatchYear,
+        Number(st.term),
+        course,
+        academicYears,
+      );
+      if (computed?.academicYearId != null) return computed.academicYearId;
+    }
+    return secOf(st)?.classSession?.academicYearId ?? null;
+  };
+  const studentStudyBatchId = getStudentStudyBatchId(student);
 
   let sameTerm = candidateSections.filter((st) => Number(st.term) === Number(targetTerm));
   if (!matchAnyBatch) {
     sameTerm = sameTerm.filter((st) => {
       const bId = batchOf(st);
-      return bId == null || student.batchId == null || Number(bId) === Number(student.batchId);
+      return bId == null || studentStudyBatchId == null || Number(bId) === Number(studentStudyBatchId);
     });
-  } else if (academicYearId != null) {
-    sameTerm = sameTerm.filter((st) => {
-      const secAy = ayOf(st);
-      return secAy != null && Number(secAy) === Number(academicYearId);
-    });
-  } else if (excludeAcademicYearId != null) {
-    sameTerm = sameTerm.filter((st) => {
-      const secAy = ayOf(st);
-      if (secAy != null) return Number(secAy) !== Number(excludeAcademicYearId);
-      const bId = batchOf(st);
-      return student.batchId == null || bId == null || Number(bId) !== Number(student.batchId);
-    });
+  } else {
+    if (excludeBatchId != null) {
+      sameTerm = sameTerm.filter((st) => {
+        const bId = batchOf(st);
+        return bId == null || Number(bId) !== Number(excludeBatchId);
+      });
+    }
+    if (targetBatchYear != null) {
+      sameTerm = sameTerm.filter((st) => {
+        const bYear = secOf(st)?.batch?.batch;
+        return bYear != null && Number(bYear) === Number(targetBatchYear);
+      });
+    } else if (academicYearId != null) {
+      sameTerm = sameTerm.filter((st) => {
+        const secAy = ayOf(st);
+        return secAy != null && Number(secAy) === Number(academicYearId);
+      });
+    } else if (excludeAcademicYearId != null) {
+      sameTerm = sameTerm.filter((st) => {
+        const secAy = ayOf(st);
+        if (secAy != null) return Number(secAy) !== Number(excludeAcademicYearId);
+        const bId = batchOf(st);
+        return studentStudyBatchId == null || bId == null || Number(bId) !== Number(studentStudyBatchId);
+      });
+    }
   }
   if (!sameTerm.length) return null;
 
@@ -1800,10 +1970,13 @@ async function loadFullBatchContext(batchId, options = {}) {
       : Promise.resolve({ resultItems: [], attendanceRows: [], regulation: null }),
   ]);
 
-  const signals = indexProgressionSignals(signalsRaw, today);
+  const signals = indexProgressionSignals(signalsRaw, today, { students });
   const activeAy = resolveReferenceAcademicYear(academicYears, batch, options.academicYearId);
   const activeAyId = activeAy?.academicYearId != null ? Number(activeAy.academicYearId) : null;
-  const subjectMap = indexSubjectResultsByStudent(detailedEvidence.resultItems);
+  const subjectMap = indexSubjectResultsByStudent(
+    detailedEvidence.resultItems,
+    signals.attemptStartByStudentId,
+  );
   const attendanceMap = indexAttendanceByStudent(detailedEvidence.attendanceRows);
 
   const allConfiguredTerms = new Set(sectionTerms.map((st) => Number(st.term)));
@@ -2106,7 +2279,8 @@ export async function saveBatchProposedDecisions(batchId, payload, userId) {
   }
 
   const entries = targetStudents.map((row) => {
-    const resolvedTarget = needsTargetSection ? resolvePlanActionTarget(loaded, row, action) : null;
+    const resolveTargetForAction = needsTargetSection || action === "RETAIN";
+    const resolvedTarget = resolveTargetForAction ? resolvePlanActionTarget(loaded, row, action) : null;
     const matchedSection = resolvedTarget?.matchedSection ?? null;
     if (needsTargetSection && !matchedSection?.classSectionTermId) {
       throw createHttpError(
@@ -2116,10 +2290,11 @@ export async function saveBatchProposedDecisions(batchId, payload, userId) {
     }
 
     return {
-      batchId: Number(batchId),
+      batchId: row.admissionBatchId != null ? Number(row.admissionBatchId) : Number(batchId),
+      studyBatchId: Number(batchId),
       studentId: Number(row.studentId),
       currentTerm: Number(row.currentTerm),
-      targetTerm: needsTargetSection ? resolvedTarget?.targetTerm ?? row.targetTerm : null,
+      targetTerm: resolveTargetForAction ? resolvedTarget?.targetTerm ?? row.targetTerm : null,
       targetClassSectionTermId: matchedSection?.classSectionTermId ?? null,
       decisionStatus: "PROPOSED",
       decisionAction: action,
@@ -2162,12 +2337,16 @@ function getItemValidationErrors(item, row) {
     if (row.targetTerm == null) errors.push(`Student ${row.studentId} has reached the final term`);
     if (!classSectionTermId) errors.push(`Target next-term section is not configured for student ${row.studentId}`);
   } else if (action === "COMPLETE_PROGRAMME" || action === "GRADUATE") {
-    if (row.targetTerm != null) errors.push(`Student ${row.studentId} has not reached the final term`);
+    const isFinalTerm = item.isGraduating != null ? Boolean(item.isGraduating) : row.targetTerm == null;
+    if (!isFinalTerm) errors.push(`Student ${row.studentId} has not reached the final term`);
     else if (row.bucket !== "TO_GRADUATE" && row.eligibility.status !== "ELIGIBLE" && row.eligibility.status !== "ELIGIBLE_WITH_WARNINGS") {
       errors.push(`Student ${row.studentId} is not eligible for programme completion`);
     }
   } else if (action === "RETAIN") {
     if (!String(decisionReason || "").trim()) errors.push(`decisionReason is required for RETAIN decision (student ${row.studentId})`);
+    if (!classSectionTermId) {
+      errors.push(`Target next-batch repeat section is not configured for student ${row.studentId}`);
+    }
   } else if (action === "DEFER") {
     if (!String(decisionReason || "").trim()) errors.push(`decisionReason is required for DEFER decision (student ${row.studentId})`);
     if (!String(reassessmentEvent || "").trim()) errors.push(`reassessmentEvent is required for DEFER decision (student ${row.studentId})`);
@@ -2175,7 +2354,15 @@ function getItemValidationErrors(item, row) {
     if (!classSectionTermId) errors.push(`Target next-term section is not configured for student ${row.studentId}`);
     if (!effectiveDate) errors.push(`effectiveDate is required for SCHEDULED decision (student ${row.studentId})`);
   }
-  if (item.moveToNextTerm && !classSectionTermId && !errors.some((e) => e.includes("Target next-term section"))) {
+  if (
+    item.moveToNextTerm &&
+    !classSectionTermId &&
+    !errors.some(
+      (e) =>
+        e.includes("Target next-term section") ||
+        e.includes("Target next-batch repeat section"),
+    )
+  ) {
     errors.push(`Target next-term section is not configured for student ${row.studentId}`);
   }
 
@@ -2198,11 +2385,14 @@ function resolvePlanActionTarget(lb, row, action) {
       previousHistoryStatus: resolution?.previousHistoryStatus ?? "passed",
     };
   }
-  if (resolution?.crossYear && ["RETAIN", "DEFER", "SCHEDULED"].includes(action)) {
+  if (
+    action === "RETAIN" ||
+    (resolution?.isYearEnd && resolution?.crossYear && ["DEFER", "SCHEDULED"].includes(action))
+  ) {
     return {
-      matchedSection: resolution.repeatSection ?? null,
-      targetTerm: resolution.repeatTerm ?? row.targetTerm,
-      previousHistoryStatus: resolution.previousHistoryStatus ?? "passed",
+      matchedSection: resolution?.repeatSection ?? null,
+      targetTerm: resolution?.repeatTerm ?? row.currentTerm ?? row.targetTerm,
+      previousHistoryStatus: action === "RETAIN" ? "failed" : (resolution?.previousHistoryStatus ?? "passed"),
     };
   }
   return {
@@ -2259,14 +2449,20 @@ async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDa
     const isSelected = !requestedIdSet || requestedIdSet.has(sid);
     const resolution = lb.targetResolutionByStudentId?.get(sid);
     const action = row.proposedDecision.action;
-    const moveToNextTerm =
+    const intraYearTransition =
       !row.isCommitted &&
       row.bucket !== "EXCLUDED" &&
       row.targetTerm != null &&
       resolution != null &&
       !resolution.crossYear &&
       !resolution.isGraduating &&
+      action !== "RETAIN" &&
       intraYearHoldActions.has(action);
+    const isYearRepeatMove =
+      !row.isCommitted &&
+      row.bucket !== "EXCLUDED" &&
+      action === "RETAIN";
+    const moveToNextTerm = intraYearTransition || isYearRepeatMove;
     const isActionable = !row.isCommitted && row.bucket !== "EXCLUDED" && (action !== "KEEP_PENDING" || moveToNextTerm);
     const inRun = isSelected && isActionable;
 
@@ -2275,6 +2471,7 @@ async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDa
       ? {
           studentId: sid,
           batchId: Number(lb.batch.batchId),
+          admissionBatchId: row.admissionBatchId ?? Number(lb.batch.batchId),
           action,
           source: row.proposedDecision.source,
           classSectionTermId: target.matchedSection?.classSectionTermId ?? null,
@@ -2282,6 +2479,9 @@ async function buildBatchProgressionPlan({ batchId, studentIds = [], effectiveDa
           currentTerm: row.currentTerm,
           targetTerm: target.targetTerm,
           previousHistoryStatus: target.previousHistoryStatus,
+          isGraduating: Boolean(resolution?.isGraduating),
+          isYearEnd: Boolean(resolution?.isYearEnd),
+          isYearRepeat: Boolean(isYearRepeatMove),
           moveToNextTerm,
           decisionReason: row.proposedDecision.decisionReason ?? null,
           reassessmentEvent: row.proposedDecision.reassessmentEvent ?? null,
@@ -2393,25 +2593,20 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
     effectiveDate,
   } = item;
 
+  const rawStudent = rawStudentById.get(Number(studentId));
+  const admissionBatchId = rawStudent?.batchId != null ? Number(rawStudent.batchId) : Number(batchId);
+
   if (action === "PROMOTE" || action === "CONDITIONAL_PROMOTION") {
     if (!classSectionTermId) {
       throw createHttpError(`Target next-term section is not configured for student ${studentId}`, 400);
     }
-    const promoted = await studentService.promoteStudent({
-      studentId: Number(studentId),
-      classSectionTermId: Number(classSectionTermId),
-      ...(item.previousHistoryStatus === "failed" ? { previousHistoryStatus: "failed" } : {}),
-      createdBy: userId,
-      transaction,
-    });
-    if (batchId && currentTerm && studentPromoteRepo.upsertPromotionDecisions) {
-      await studentPromoteRepo.upsertPromotionDecisions(
-        [
-          {
-            batchId: Number(batchId),
-            studentId: Number(studentId),
+    const decisionPayload =
+      batchId && currentTerm
+        ? {
+            batchId: admissionBatchId,
+            studyBatchId: Number(batchId),
             currentTerm: Number(currentTerm),
-            targetTerm: targetTerm,
+            targetTerm,
             targetClassSectionTermId: Number(classSectionTermId),
             decisionStatus: "CONFIRMED",
             decisionAction: action,
@@ -2422,12 +2617,16 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
             effectiveDate: effectiveDate ?? null,
             confirmedAt: new Date(),
             confirmedBy: userId ?? null,
-            userId,
-          },
-        ],
-        { transaction },
-      );
-    }
+          }
+        : null;
+    const promoted = await studentService.promoteStudent({
+      studentId: Number(studentId),
+      classSectionTermId: Number(classSectionTermId),
+      ...(item.previousHistoryStatus === "failed" ? { previousHistoryStatus: "failed" } : {}),
+      createdBy: userId,
+      transaction,
+      decision: decisionPayload,
+    });
     return { studentId: Number(studentId), action, status: "CONFIRMED", promotion: promoted.promotion };
   }
 
@@ -2437,7 +2636,8 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
       await studentPromoteRepo.upsertPromotionDecisions(
         [
           {
-            batchId: Number(batchId),
+            batchId: admissionBatchId,
+            studyBatchId: Number(batchId),
             studentId: Number(studentId),
             currentTerm: Number(currentTerm),
             targetTerm: null,
@@ -2465,8 +2665,26 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
     throw createHttpError(`batchId and currentTerm are required for ${action} action`, 400);
   }
 
-  const rawStudent = rawStudentById?.get(Number(studentId));
-  let promotion = null;
+  const decisionStatus = !item.moveToNextTerm && action === "KEEP_PENDING" ? "PROPOSED" : "CONFIRMED";
+  const decisionPayload = {
+    batchId: admissionBatchId,
+    studyBatchId: Number(batchId),
+    studentId: Number(studentId),
+    currentTerm: Number(currentTerm),
+    targetTerm,
+    targetClassSectionTermId: classSectionTermId ? Number(classSectionTermId) : null,
+    decisionStatus,
+    decisionAction: action,
+    isOverridden: item.source === "ADJUSTED",
+    decisionReason: decisionReason ?? null,
+    reassessmentEvent: reassessmentEvent ?? null,
+    remarks: remarks ?? null,
+    effectiveDate: effectiveDate ?? null,
+    confirmedAt: decisionStatus === "CONFIRMED" ? new Date() : null,
+    confirmedBy: decisionStatus === "CONFIRMED" ? userId ?? null : null,
+    userId,
+  };
+
   if (item.moveToNextTerm) {
     if (!classSectionTermId) {
       throw createHttpError(`Target next-term section is not configured for student ${studentId}`, 400);
@@ -2474,52 +2692,28 @@ async function applyConfirmedAction(item, rawStudentById, userId, transaction) {
     const promoted = await studentService.promoteStudent({
       studentId: Number(studentId),
       classSectionTermId: Number(classSectionTermId),
-      ...(item.previousHistoryStatus === "failed" ? { previousHistoryStatus: "failed" } : {}),
+      ...(item.isYearRepeat ? { isYearRepeat: true } : {}),
+      ...(item.previousHistoryStatus === "failed" || action === "RETAIN"
+        ? { previousHistoryStatus: "failed" }
+        : {}),
       createdBy: userId,
       transaction,
+      decision: decisionPayload,
     });
-    promotion = promoted.promotion;
-  } else if (action === "RETAIN" && rawStudent && studentPromoteRepo.recordRetainedHistory) {
-    await studentPromoteRepo.recordRetainedHistory(
-      {
-        studentId: Number(studentId),
-        classSectionsId: rawStudent.studentClassSectionTerm?.classSectionsId,
-        classSectionTermId: rawStudent.classSectionTermId,
-        createdBy: userId,
-      },
-      { transaction },
-    );
+    return {
+      studentId: Number(studentId),
+      action,
+      status: decisionStatus,
+      promotion: promoted.promotion,
+    };
   }
 
-  const decisionStatus = !item.moveToNextTerm && action === "KEEP_PENDING" ? "PROPOSED" : "CONFIRMED";
-  await studentPromoteRepo.upsertPromotionDecisions(
-    [
-      {
-        batchId: Number(batchId),
-        studentId: Number(studentId),
-        currentTerm: Number(currentTerm),
-        targetTerm: targetTerm ,
-        targetClassSectionTermId: classSectionTermId ? Number(classSectionTermId) : null,
-        decisionStatus,
-        decisionAction: action,
-        isOverridden: item.source === "ADJUSTED",
-        decisionReason: decisionReason ?? null,
-        reassessmentEvent: reassessmentEvent ?? null,
-        remarks: remarks ?? null,
-        effectiveDate: effectiveDate ?? null,
-        confirmedAt: decisionStatus === "CONFIRMED" ? new Date() : null,
-        confirmedBy: decisionStatus === "CONFIRMED" ? userId ?? null : null,
-        userId,
-      },
-    ],
-    { transaction },
-  );
+  await studentPromoteRepo.upsertPromotionDecisions([decisionPayload], { transaction });
 
   return {
     studentId: Number(studentId),
     action,
     status: decisionStatus,
-    ...(promotion ? { promotion } : {}),
   };
 }
 
@@ -2563,7 +2757,7 @@ export async function executeProgression(payload = {}, userId) {
     }
     const studentIdsByBatch = new Map();
     for (const s of directStudents) {
-      const bid = Number(s.batchId);
+      const bid = getStudentStudyBatchId(s);
       if (!bid) {
         throw createHttpError(`Unable to resolve batchId for student ${s.studentId}`, 400);
       }

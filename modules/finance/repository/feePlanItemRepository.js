@@ -300,19 +300,19 @@ export async function countStudentsByBatchIds(batchIds) {
     scopeConfig: { academicYear: false },
   }).findAll({
     attributes: [
-      'batchId',
+      'studyBatchId',
       [fn('COUNT', fn('DISTINCT', col('student_id'))), 'studentCount'],
     ],
     where: {
-      batchId: { [Op.in]: batchIds },
+      studyBatchId: { [Op.in]: batchIds },
       ...buildActiveStudentStatusWhere(Op),
     },
-    group: ['batchId'],
+    group: ['studyBatchId'],
     raw: true,
   });
 
   for (const row of rows) {
-    countMap.set(Number(row.batchId), Number(row.studentCount) || 0);
+    countMap.set(Number(row.studyBatchId), Number(row.studentCount) || 0);
   }
   return countMap;
 }
@@ -483,9 +483,10 @@ export async function findStudentsByBatchId(batchId, options = {}) {
       'enrollNumber',
       'admissionNumber',
       'batchId',
+      'studyBatchId',
       'studentStatus',
     ],
-    where: { batchId: Number(batchId) },
+    where: { studyBatchId: Number(batchId) },
     order: [['firstName', 'ASC'], ['studentId', 'ASC']],
     transaction: options.transaction,
   });
