@@ -1057,7 +1057,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examScheduleId\": {{examScheduleId}},\n  \"classRoomSectionIds\": [\n    {\n      \"classRoomSectionId\": {{classRoomSectionId}},\n      \"orderKey\": 1\n    }\n  ]\n}",
+              "raw": "{\n  \"examScheduleId\": {{examScheduleId}},\n  \"classRoomSectionIds\": [\n    {\n      \"classRoomSectionId\": {{classRoomSectionId}},\n      \"orderKey\": 1,\n      \"allocatedSeats\": 30\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1122,7 +1122,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examScheduleRoomCapacityId\": {{examScheduleRoomCapacityId}},\n  \"capacity\": 30,\n  \"columns\": 3\n}",
+              "raw": "{\n  \"examScheduleRoomCapacityId\": {{examScheduleRoomCapacityId}},\n  \"allocatedSeats\": 30,\n  \"columns\": 3\n}",
               "options": {
                 "raw": {
                   "language": "json"

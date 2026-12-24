@@ -40,7 +40,7 @@ export async function getExamSchedules(filters = {}) {
                         {
                             model: model.classRoomModel,
                             as: "classRoom",
-                            attributes: ["classRoomSectionId", "roomNumber"],
+                            attributes: ["classRoomSectionId", "roomNumber", "capacity", "examCapacity"],
                         },
                     ],
                 },
@@ -126,7 +126,7 @@ export async function getExamScheduleById(examScheduleId, options = {}) {
                         {
                             model: model.classRoomModel,
                             as: "classRoom",
-                            attributes: ["classRoomSectionId", "roomNumber"],
+                            attributes: ["classRoomSectionId", "roomNumber", "capacity", "examCapacity"],
                         },
                         {
                             model: model.studentExamSeatModel,

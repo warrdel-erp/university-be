@@ -15,7 +15,14 @@ export async function assertScopedExamSchedule(examScheduleId, options = {}) {
 async function assertScopedRoomCapacity(examScheduleRoomCapacityId, transaction) {
   return model.examScheduleRoomCapacityModel.findOne({
     where: { examScheduleRoomCapacityId },
-    attributes: ['examScheduleRoomCapacityId', 'examScheduleId'],
+    attributes: [
+      'examScheduleRoomCapacityId',
+      'examScheduleId',
+      'classRoomSectionId',
+      'capacity',
+      'columns',
+      'orderKey',
+    ],
     transaction,
     include: [{
       model: model.examScheduleModel,
@@ -402,6 +409,7 @@ export async function getSeatAllocationCountByCapacityId(examScheduleRoomCapacit
 }
 
 export async function getSeatAllocationCountsByRoomCapacityIds(examScheduleRoomCapacityIds, transaction = null) {
+  if (!examScheduleRoomCapacityIds?.length) return [];
   const rows = await model.studentExamSeatModel.findAll({
     where: {
       examScheduleRoomCapacityId: { [Op.in]: examScheduleRoomCapacityIds }
@@ -444,9 +452,21 @@ export async function getOccupiedCapacityForRoomSlot(classRoomSectionId, examDat
   }) || 0;
 }
 
-export async function getOccupiedCapacitiesForDateSlot(examDate, examinationSessionSlotId, transaction = null) {
-  const schedules = await model.examScheduleModel.findAll({
-    where: { examDate, examinationSessionSlotId },
+export async function getOccupiedCapacitiesForDateSlot(
+  examDate,
+  examinationSessionSlotId,
+  transaction = null,
+  excludeExamScheduleId = null,
+) {
+  const scheduleWhere = { examDate };
+  if (examinationSessionSlotId != null) {
+    scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
+  }
+  if (excludeExamScheduleId != null) {
+    scheduleWhere.examScheduleId = { [Op.ne]: Number(excludeExamScheduleId) };
+  }
+  const schedules = await scoped(model.examScheduleModel).findAll({
+    where: scheduleWhere,
     attributes: ['examScheduleId'],
     raw: true,
     transaction
