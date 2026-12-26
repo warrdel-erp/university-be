@@ -168,6 +168,56 @@ export async function findBillingScheduleItems(filters = {}, pagination = {}, op
   return { total, page, limit, rows };
 }
 
+export async function findBillingScheduleItemsByIds(billingScheduleItemIds = [], options = {}) {
+  if (!billingScheduleItemIds.length) return [];
+  return scoped(model.billingScheduleItemsModel).findAll({
+    where: { billingScheduleItemId: { [Op.in]: billingScheduleItemIds } },
+    include: getBillingScheduleIncludes(),
+    transaction: options.transaction,
+  });
+}
+
+export async function findBillingScheduleItemsByBatchYear(batchId, year, options = {}) {
+  return scoped(model.billingScheduleItemsModel).findAll({
+    include: [
+      {
+        model: model.feePlanItemModel,
+        as: "feePlanItem",
+        required: true,
+        where: {
+          ...buildScope(model.feePlanItemModel),
+          batchId: Number(batchId),
+          year: Number(year),
+        },
+        attributes: ["feePlanItemId", "name", "batchId", "year", "publishStatus"],
+      },
+      {
+        model: model.billingScheduleSubItemsModel,
+        as: "subItems",
+        required: false,
+      },
+      {
+        model: model.billingSchedulePaymentTermsModel,
+        as: "paymentTerms",
+        required: false,
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function bulkPublishBillingScheduleItems(billingScheduleItemIds = [], options = {}) {
+  if (!billingScheduleItemIds.length) return [0];
+  return scoped(model.billingScheduleItemsModel).update(
+    { status: "published" },
+    {
+      where: { billingScheduleItemId: { [Op.in]: billingScheduleItemIds } },
+      transaction: options.transaction,
+      individualHooks: true,
+    }
+  );
+}
+
 export async function updateBillingScheduleItem(billingScheduleItemId, data, options = {}) {
   return scoped(model.billingScheduleItemsModel).update(data, {
     where: { billingScheduleItemId },

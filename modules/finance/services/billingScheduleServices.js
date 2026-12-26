@@ -72,7 +72,7 @@ export function validatePlannedDateWithinBatch(plannedDate, batch, course, feePl
   const planYear = Number(feePlanItem?.year) || 0;
   const duration = Math.max(courseDuration, planYear, 1);
   const endYear = batchYear + duration;
-  const batchLabel = `${batchYear}â€“${String(endYear).slice(-2)}`;
+  const batchLabel = `${batchYear}-${String(endYear).slice(-2)}`;
 
   const targetDate = String(plannedDate).slice(0, 10);
   let startDate = `${batchYear}-01-01`;
@@ -489,6 +489,72 @@ export async function updateBillingScheduleStatus(
 }
 
 /**
+ * Publish one or more pending billing schedule items (by IDs or batchId + year)
+ */
+export async function publishBillingSchedule({ billingScheduleItemIds, batchId, year } = {}) {
+  const hasIds = Array.isArray(billingScheduleItemIds) && billingScheduleItemIds.length > 0;
+  const hasBatchYear = batchId != null && year != null;
+
+  if (!hasIds && !hasBatchYear) {
+    throw httpError("Provide billingScheduleItemIds or both batchId and year to publish", 400);
+  }
+
+  return withAuditEvent(AUDIT_EVENTS.BILLING_SCHEDULE_STATUS_UPDATE, async ({ transaction }) => {
+    const items = hasIds
+      ? await repo.findBillingScheduleItemsByIds(billingScheduleItemIds, { transaction })
+      : await repo.findBillingScheduleItemsByBatchYear(batchId, year, { transaction });
+
+    if (!items || items.length === 0) {
+      throw httpError("No billing schedule items found to publish", 404);
+    }
+
+    const pendingItems = items.filter(
+      (item) => String(item.status || "").toLowerCase() === "pending"
+    );
+
+    if (pendingItems.length === 0) {
+      const allPublished = items.every((item) =>
+        ["published", "scheduled", "billed"].includes(String(item.status || "").toLowerCase())
+      );
+      if (allPublished) {
+        return {
+          publishedCount: 0,
+          alreadyPublished: true,
+          billingScheduleItemIds: items.map((i) => i.billingScheduleItemId),
+        };
+      }
+      throw httpError("No pending billing schedule items available to publish", 400);
+    }
+
+    for (const item of pendingItems) {
+      const subItems = item.subItems || [];
+      const paymentTerms = item.paymentTerms || [];
+      if (subItems.length === 0) {
+        throw httpError(
+          `Billing schedule item #${item.billingScheduleItemId} must have at least one fee component before publishing`,
+          400
+        );
+      }
+      if (paymentTerms.length === 0) {
+        throw httpError(
+          `Billing schedule item #${item.billingScheduleItemId} must have payment terms configured before publishing`,
+          400
+        );
+      }
+    }
+
+    const targetIds = pendingItems.map((i) => i.billingScheduleItemId);
+    await repo.bulkPublishBillingScheduleItems(targetIds, { transaction });
+
+    return {
+      publishedCount: targetIds.length,
+      alreadyPublished: false,
+      billingScheduleItemIds: targetIds,
+    };
+  });
+}
+
+/**
  * Delete billing schedule item
  */
 export async function deleteBillingSchedule(billingScheduleItemId) {
@@ -829,13 +895,13 @@ export async function getBillingScheduleReview(queryParams = {}, user = {}) {
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
   const admissionBatch = batchYear
     ? endYear
-      ? `${batchYear}â€“${String(endYear).slice(-2)}`
+      ? `${batchYear}-${String(endYear).slice(-2)}`
       : `${batchYear}`
     : "";
 
   const calendarYear = batchYear ? batchYear + (resolvedYear - 1) : null;
   const academicYearText = calendarYear
-    ? `${calendarYear}â€“${String(calendarYear + 1).slice(-2)}`
+    ? `${calendarYear}-${String(calendarYear + 1).slice(-2)}`
     : "";
   const academicYearLabel = academicYearText ? `AY ${academicYearText}` : "";
 
@@ -980,6 +1046,15 @@ export async function getBillingScheduleReview(queryParams = {}, user = {}) {
   };
 }
 
+function resolveYearScheduleStatus(hasFeePlan, schedules = []) {
+  if (!hasFeePlan) return "Fee Plan Required";
+  if (!schedules || schedules.length === 0) return "Setup Required";
+  const hasPublishedSchedule = schedules.some((s) =>
+    ["published", "scheduled", "billed"].includes(String(s.status || "").toLowerCase())
+  );
+  return hasPublishedSchedule ? "Published" : "Pending";
+}
+
 function buildYearWiseData(feePlanItems = [], course = {}, batchYear, currentYear) {
   const duration = Number(course?.courseDuration) || 0;
   const planByYear = new Map();
@@ -1004,11 +1079,7 @@ function buildYearWiseData(feePlanItems = [], course = {}, batchYear, currentYea
       return sum + (s.amount != null ? Number(s.amount) : 0);
     }, 0);
 
-    const status = !feePlanItem
-      ? "Fee Plan Required"
-      : schedules.length === 0
-        ? "Setup Required"
-        : "Published";
+    const status = resolveYearScheduleStatus(Boolean(feePlanItem), schedules);
 
     years.push({
       year: y,
@@ -1175,7 +1246,7 @@ export async function getBillingScheduleBatchOverview(queryParams = {}) {
       feePlanItemId: feePlanItem?.feePlanItemId || null,
       plannedDate: activeSchedule?.plannedDate || null,
       amount: amount,
-      status: !feePlanItem ? "Fee Plan Required" : schedules.length === 0 ? "Setup Required" : "Published",
+      status: resolveYearScheduleStatus(Boolean(feePlanItem), schedules),
     };
   }
 
@@ -1287,14 +1358,14 @@ export async function getBillingScheduleView(billingScheduleItemId) {
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
   const admissionBatch = batchYear
     ? endYear
-      ? `${batchYear}â€“${String(endYear).slice(-2)}`
+      ? `${batchYear}-${String(endYear).slice(-2)}`
       : `${batchYear}`
     : "";
 
   const yearNum = plan.year != null ? Number(plan.year) : 1;
   const calendarYear = batchYear ? batchYear + (yearNum - 1) : null;
   const academicYearText = calendarYear
-    ? `${calendarYear}â€“${String(calendarYear + 1).slice(-2)}`
+    ? `${calendarYear}-${String(calendarYear + 1).slice(-2)}`
     : "";
 
   const paymentOptions = buildPaymentTermsForSchedule(
@@ -1426,11 +1497,7 @@ export async function getBillingScheduleBatchReview(queryParams = {}) {
     });
   }
 
-  const status = feePlanItemsList.length === 0
-    ? "Fee Plan Required"
-    : allSchedules.length === 0
-      ? "Setup Required"
-      : "Published";
+  const status = resolveYearScheduleStatus(feePlanItemsList.length > 0, allSchedules);
 
   return {
     batchId,
