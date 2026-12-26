@@ -259,6 +259,7 @@ export async function findMaterialBundlesForRooms(
     attributes: [
       "examRoomMaterialBundleId",
       "bundleCode",
+      "qrUuid",
       "status",
       "examDate",
       "examinationSessionSlotId",
