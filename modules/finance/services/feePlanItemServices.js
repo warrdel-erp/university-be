@@ -110,7 +110,7 @@ function academicPositionLabel(course, yearNumber) {
   const terms = buildCurrentTerms(course, yearNumber);
   if (!terms.length) return `Year ${yearNumber}`;
   if (terms.length === 1) return `${terms[0].termName}`;
-  return `${terms[0].termName} â€“ ${terms[terms.length - 1].termName}`;
+  return `${terms[0].termName} - ${terms[terms.length - 1].termName}`;
 }
 
 function groupItemsByYear(items, course) {

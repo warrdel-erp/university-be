@@ -75,6 +75,21 @@ const updateStatusSchema = z.object({
   status: statusEnum,
 });
 
+const publishBillingScheduleSchema = z
+  .object({
+    billingScheduleItemIds: z.array(positiveIntegerId).min(1).optional(),
+    batchId: positiveIntegerId.optional(),
+    year: z.coerce.number().int().positive().optional(),
+  })
+  .refine(
+    (data) =>
+      (Array.isArray(data.billingScheduleItemIds) && data.billingScheduleItemIds.length > 0) ||
+      (data.batchId != null && data.year != null),
+    {
+      message: "Provide billingScheduleItemIds or both batchId and year",
+    }
+  );
+
 const singleScheduleQuerySchema = z.object({
   billingScheduleItemId: positiveIntegerId,
 });
@@ -226,6 +241,14 @@ router.patch(
   checkAccess(PERMISSIONS.FEES_PLAN_EDIT.value),
   validate({ body: updateStatusSchema }),
   controller.updateBillingScheduleStatus,
+);
+
+router.post(
+  "/publish",
+  userAuth,
+  checkAccess(PERMISSIONS.FEES_PLAN_PUBLISH.value),
+  validate({ body: publishBillingScheduleSchema }),
+  controller.publishBillingSchedule,
 );
 
 router.delete(

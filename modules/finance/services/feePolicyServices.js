@@ -870,8 +870,8 @@ export async function calculateFeePolicyImpact(query = {}, authUser = {}) {
   const course = student.course || {};
   const courseDuration = Number(course.courseDuration) || 0;
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
-  const admissionBatch = batchYear ? (endYear ? `${batchYear}â€“${String(endYear).slice(-2)}` : `${batchYear}`) : "";
-  const academicYearText = academicCtx.academicYear || `${activeBatchYear}â€“${String(activeBatchYear + 1).slice(-2)}`;
+  const admissionBatch = batchYear ? (endYear ? `${batchYear}-${String(endYear).slice(-2)}` : `${batchYear}`) : "";
+  const academicYearText = academicCtx.academicYear || `${activeBatchYear}-${String(activeBatchYear + 1).slice(-2)}`;
 
   const contextStr = [
     course.courseCode || course.courseName || "Course",

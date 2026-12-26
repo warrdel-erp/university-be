@@ -84,6 +84,26 @@ export async function updateBillingScheduleStatus(req, res) {
   }
 }
 
+export async function publishBillingSchedule(req, res) {
+  try {
+    const data = await service.publishBillingSchedule(req.body);
+    return SuccessResponse(
+      res,
+      200,
+      data.alreadyPublished
+        ? "Billing schedule is already published"
+        : "Billing schedule published successfully",
+      data
+    );
+  } catch (error) {
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Internal Server Error"
+    );
+  }
+}
+
 export async function deleteBillingSchedule(req, res) {
   try {
     const id = req.query.billingScheduleItemId || req.params.billingScheduleItemId;
