@@ -673,12 +673,57 @@ export async function getAssignmentsByUserId(
 
   if (!userVal) return null;
 
+  let filteredAssignments = assignments;
+  if (options.requireActiveBundle && assignments.length > 0) {
+    const examDates = [
+      ...new Set(assignments.map((a) => formatDateKey(a.examDate)).filter(Boolean)),
+    ];
+    const slotIds = [
+      ...new Set(assignments.map((a) => Number(a.examinationSessionSlotId))),
+    ];
+    const roomIds = [
+      ...new Set(assignments.map((a) => Number(a.classRoomSectionId))),
+    ];
+
+    const bundles =
+      examDates.length && slotIds.length && roomIds.length
+        ? await scoped(model.examRoomMaterialBundleModel).findAll({
+            where: {
+              examDate: { [Op.in]: examDates },
+              examinationSessionSlotId: { [Op.in]: slotIds },
+              classRoomSectionId: { [Op.in]: roomIds },
+              status: { [Op.notIn]: ["PREPARING", "CLOSED"] },
+            },
+            attributes: [
+              "examDate",
+              "examinationSessionSlotId",
+              "classRoomSectionId",
+            ],
+            raw: true,
+            transaction: options.transaction,
+          })
+        : [];
+
+    const activeBundleKeys = new Set(
+      bundles.map(
+        (b) =>
+          `${formatDateKey(b.examDate)}_${Number(b.examinationSessionSlotId)}_${Number(b.classRoomSectionId)}`,
+      ),
+    );
+
+    filteredAssignments = assignments.filter((a) =>
+      activeBundleKeys.has(
+        `${formatDateKey(a.examDate)}_${Number(a.examinationSessionSlotId)}_${Number(a.classRoomSectionId)}`,
+      ),
+    );
+  }
+
   return {
     userId: userVal.userId,
     userName: userVal.userName,
     email: userVal.email,
-    totalAssignedRooms: assignments.length,
-    assignments,
+    totalAssignedRooms: filteredAssignments.length,
+    assignments: filteredAssignments,
   };
 }
 

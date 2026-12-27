@@ -231,6 +231,59 @@ export async function getBundleList(filters, pagination) {
   };
 }
 
+export async function getBundleByQrId(qrId) {
+  const fullBundle = await repo.getBundleByQrUuid(qrId);
+  if (!fullBundle) {
+    const error = new Error("Bundle not found for the given qrId");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const plainBundle = fullBundle.get ? fullBundle.get({ plain: true }) : fullBundle;
+  const items = (plainBundle.items || []).map((item) => {
+    const plainItem = item.get ? item.get({ plain: true }) : item;
+    const planned = plainItem.plannedQuantity || 0;
+    const issued = plainItem.issuedQuantity || 0;
+    return {
+      ...plainItem,
+      pendingQuantity: Math.max(planned - issued, 0),
+    };
+  });
+
+  let totalPlannedQuantity = 0;
+  let totalIssuedQuantity = 0;
+  for (const item of items) {
+    totalPlannedQuantity += item.plannedQuantity || 0;
+    totalIssuedQuantity += item.issuedQuantity || 0;
+  }
+
+  const slot = plainBundle.examinationSessionSlot || null;
+  return {
+    examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
+    bundleCode: plainBundle.bundleCode,
+    qrUuid: plainBundle.qrUuid,
+    status: plainBundle.status,
+    examDate: plainBundle.examDate,
+    examinationSessionSlotId: plainBundle.examinationSessionSlotId,
+    examinationSessionId: slot?.examinationSessionId ?? null,
+    classRoomSectionId: plainBundle.classRoomSectionId,
+    classRoom: plainBundle.classRoom || null,
+    examinationSessionSlot: slot,
+    items,
+    materialTypes: items.length,
+    totalPlannedQuantity,
+    totalIssuedQuantity,
+    issuedToUser: plainBundle.recipientUser || null,
+    issuedByUser: plainBundle.issuerUser || null,
+    issuedAt: plainBundle.issuedAt,
+    receivedByUser: plainBundle.receiverUser || null,
+    receivedAt: plainBundle.receivedAt,
+    verifiedByUser: plainBundle.verifierUser || null,
+    verifiedAt: plainBundle.verifiedAt,
+    remarks: plainBundle.remarks,
+  };
+}
+
 export async function getBundleByRoomDetails(
   classRoomSectionId,
   examDate,

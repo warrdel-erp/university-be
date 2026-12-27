@@ -329,7 +329,7 @@ export async function getMyAssignmentStudents(
       });
     }
   }
-  const subjects = subjectsById.values();
+  const subjects = Array.from(subjectsById.values())?.[0] || [];
 
   const seats = capacityIds.length
     ? await examInvigilatorAssignmentRepository.getStudentSeatsByCapacityIds(

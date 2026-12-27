@@ -3,7 +3,6 @@ import { Op } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { getSeatCountsByCapacityIds } from "../../../utility/roomCapacity.js";
-import { INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES } from "../../../constant.js";
 import { findExamScheduleIdsBySelections } from "../../../utility/examScheduleSelection.js";
 
 /**
@@ -290,50 +289,63 @@ export async function getBundleList(filters, pagination) {
   return { rows: uniqueRows };
 }
 
+function buildBundleDetailIncludes() {
+  return [
+    {
+      model: model.examRoomMaterialItemModel,
+      as: "items",
+    },
+    {
+      model: model.classRoomModel,
+      as: "classRoom",
+      attributes: ["classRoomSectionId", "roomNumber"],
+    },
+    {
+      model: model.examinationSessionSlotModel,
+      as: "examinationSessionSlot",
+      attributes: [
+        "examinationSessionSlotId",
+        "examinationSessionId",
+        "slotNumber",
+        "startTime",
+        "endTime",
+      ],
+    },
+    {
+      model: model.userModel,
+      as: "recipientUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "issuerUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "receiverUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "verifierUser",
+      attributes: ["userId", "userName"],
+    },
+  ];
+}
+
 export async function getBundleById(examRoomMaterialBundleId, options = {}) {
   return scoped(model.examRoomMaterialBundleModel).findOne({
     where: { examRoomMaterialBundleId },
-    include: [
-      {
-        model: model.examRoomMaterialItemModel,
-        as: "items",
-      },
-      {
-        model: model.classRoomModel,
-        as: "classRoom",
-        attributes: ["classRoomSectionId", "roomNumber"],
-      },
-      {
-        model: model.examinationSessionSlotModel,
-        as: "examinationSessionSlot",
-        attributes: [
-          "examinationSessionSlotId",
-          "slotNumber",
-          "startTime",
-          "endTime",
-        ],
-      },
-      {
-        model: model.userModel,
-        as: "recipientUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "issuerUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "receiverUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "verifierUser",
-        attributes: ["userId", "userName"],
-      },
-    ],
+    include: buildBundleDetailIncludes(),
+    transaction: options.transaction,
+  });
+}
+
+export async function getBundleByQrUuid(qrUuid, options = {}) {
+  return scoped(model.examRoomMaterialBundleModel).findOne({
+    where: { qrUuid },
+    include: buildBundleDetailIncludes(),
     transaction: options.transaction,
   });
 }
@@ -597,7 +609,6 @@ export async function getActiveInvigilatorsForRoomSlot(
       classRoomSectionId,
       examDate,
       examinationSessionSlotId,
-      status: { [Op.notIn]: INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES },
     },
     attributes: ["userId"],
     transaction,

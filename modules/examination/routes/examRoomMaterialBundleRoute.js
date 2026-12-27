@@ -140,6 +140,12 @@ const summarySchema = {
   }),
 };
 
+const byQrSchema = {
+  params: z.object({
+    qrId: z.string().trim().min(1, "qrId is required"),
+  }),
+};
+
 router.get(
   "/summary",
   userAuth,
@@ -165,6 +171,12 @@ router.get(
   userAuth,
   validate(singleQuerySchema),
   controller.getBundleByRoomDetails,
+);
+router.get(
+  "/my/qr/:qrId",
+  userAuth,
+  validate(byQrSchema),
+  controller.getBundleByQrId,
 );
 router.get(
   "/receivedRooms",
