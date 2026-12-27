@@ -3,7 +3,6 @@ import { Op } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { getSeatCountsByCapacityIds } from "../../../utility/roomCapacity.js";
-import { INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES } from "../../../constant.js";
 import { findExamScheduleIdsBySelections } from "../../../utility/examScheduleSelection.js";
 
 /**
@@ -205,6 +204,7 @@ export async function getBundleList(filters, pagination) {
             attributes: [
               "examRoomMaterialBundleId",
               "bundleCode",
+              "qrUuid",
               "status",
               "issuedTo",
               "issuedBy",
@@ -289,50 +289,63 @@ export async function getBundleList(filters, pagination) {
   return { rows: uniqueRows };
 }
 
+function buildBundleDetailIncludes() {
+  return [
+    {
+      model: model.examRoomMaterialItemModel,
+      as: "items",
+    },
+    {
+      model: model.classRoomModel,
+      as: "classRoom",
+      attributes: ["classRoomSectionId", "roomNumber"],
+    },
+    {
+      model: model.examinationSessionSlotModel,
+      as: "examinationSessionSlot",
+      attributes: [
+        "examinationSessionSlotId",
+        "examinationSessionId",
+        "slotNumber",
+        "startTime",
+        "endTime",
+      ],
+    },
+    {
+      model: model.userModel,
+      as: "recipientUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "issuerUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "receiverUser",
+      attributes: ["userId", "userName"],
+    },
+    {
+      model: model.userModel,
+      as: "verifierUser",
+      attributes: ["userId", "userName"],
+    },
+  ];
+}
+
 export async function getBundleById(examRoomMaterialBundleId, options = {}) {
   return scoped(model.examRoomMaterialBundleModel).findOne({
     where: { examRoomMaterialBundleId },
-    include: [
-      {
-        model: model.examRoomMaterialItemModel,
-        as: "items",
-      },
-      {
-        model: model.classRoomModel,
-        as: "classRoom",
-        attributes: ["classRoomSectionId", "roomNumber"],
-      },
-      {
-        model: model.examinationSessionSlotModel,
-        as: "examinationSessionSlot",
-        attributes: [
-          "examinationSessionSlotId",
-          "slotNumber",
-          "startTime",
-          "endTime",
-        ],
-      },
-      {
-        model: model.userModel,
-        as: "recipientUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "issuerUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "receiverUser",
-        attributes: ["userId", "userName"],
-      },
-      {
-        model: model.userModel,
-        as: "verifierUser",
-        attributes: ["userId", "userName"],
-      },
-    ],
+    include: buildBundleDetailIncludes(),
+    transaction: options.transaction,
+  });
+}
+
+export async function getBundleByQrUuid(qrUuid, options = {}) {
+  return scoped(model.examRoomMaterialBundleModel).findOne({
+    where: { qrUuid },
+    include: buildBundleDetailIncludes(),
     transaction: options.transaction,
   });
 }
@@ -433,27 +446,72 @@ export async function createBundle(bundleData, itemsData, transaction) {
   };
 }
 
+const MATERIAL_ITEM_UPDATE_FIELDS = [
+  "plannedQuantity",
+  "issuedQuantity",
+  "usedQuantity",
+  "unusedQuantity",
+  "returnedQuantity",
+  "damagedQuantity",
+  "remarks",
+  "updatedBy",
+  "updatedAt",
+];
+
+function buildMaterialItemUpdatePayload(item) {
+  const payload = {};
+  for (const field of MATERIAL_ITEM_UPDATE_FIELDS) {
+    if (item[field] !== undefined) {
+      payload[field] = item[field];
+    }
+  }
+  return payload;
+}
+
 export async function updateBundleItems(
   examRoomMaterialBundleId,
   items,
   transaction,
 ) {
-  // Use bulkCreate with updateOnDuplicate to upsert items efficiently
-  await model.examRoomMaterialItemModel.bulkCreate(items, {
-    transaction,
-    individualHooks: true,
-    updateOnDuplicate: [
-      "plannedQuantity",
-      "issuedQuantity",
-      "usedQuantity",
-      "unusedQuantity",
-      "returnedQuantity",
-      "damagedQuantity",
-      "remarks",
-      "updatedBy",
-      "updatedAt",
-    ],
-  });
+  if (items && items.length > 0) {
+    // Query existing items and update/create individually so Sequelize triggers
+    // per-row audit hooks without falling into bulkCreate's updateOnDuplicate +
+    // individualHooks camelCase column bug.
+    const existingItems = await model.examRoomMaterialItemModel.findAll({
+      where: { examRoomMaterialBundleId },
+      transaction,
+    });
+
+    const existingById = new Map();
+    const existingByType = new Map();
+    for (const existing of existingItems) {
+      existingById.set(existing.examRoomMaterialItemId, existing);
+      existingByType.set(existing.itemType, existing);
+    }
+
+    for (const item of items) {
+      const existingItem =
+        (item.examRoomMaterialItemId != null &&
+          existingById.get(item.examRoomMaterialItemId)) ||
+        existingByType.get(item.itemType);
+
+      if (existingItem) {
+        const updatePayload = buildMaterialItemUpdatePayload(item);
+        if (Object.keys(updatePayload).length > 0) {
+          await existingItem.update(updatePayload, { transaction });
+        }
+      } else {
+        const createPayload = {
+          ...item,
+          examRoomMaterialBundleId,
+        };
+        delete createPayload.examRoomMaterialItemId;
+        await model.examRoomMaterialItemModel.create(createPayload, {
+          transaction,
+        });
+      }
+    }
+  }
 
   // Return the updated items
   return model.examRoomMaterialItemModel.findAll({
@@ -551,7 +609,6 @@ export async function getActiveInvigilatorsForRoomSlot(
       classRoomSectionId,
       examDate,
       examinationSessionSlotId,
-      status: { [Op.notIn]: INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES },
     },
     attributes: ["userId"],
     transaction,
