@@ -175,6 +175,20 @@ export async function getMyAssignments(req, res) {
     }
 }
 
+export async function getMyAssignmentStudents(req, res) {
+    try {
+        const { examInvigilatorAssignmentId, search } = req.query;
+        const result = await examInvigilatorAssignmentServices.getMyAssignmentStudents(
+            Number(examInvigilatorAssignmentId),
+            { search },
+        );
+        return SuccessResponse(res, 200, "Room examinees fetched successfully", result);
+    } catch (error) {
+        const statusCode = error.statusCode || 500;
+        return ErrorResponse(res, statusCode, error.message);
+    }
+}
+
 export async function getListOfRoomsRoomWise(req, res) {
     try {
         const { examinationSessionId, examDate, page = 1, limit = 10, selections } = req.query;
