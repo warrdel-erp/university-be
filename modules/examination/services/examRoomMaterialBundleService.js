@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import * as repo from "../repository/examRoomMaterialBundleRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
@@ -96,6 +97,7 @@ export async function getBundleList(filters, pagination) {
       roomObj.bundle = {
         examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
         bundleCode: bundle.bundleCode,
+        qrUuid: bundle.qrUuid,
         status: bundle.status,
         materialQuantities: quantities,
         issuedTo: bundle.recipientUser
@@ -229,6 +231,59 @@ export async function getBundleList(filters, pagination) {
   };
 }
 
+export async function getBundleByQrId(qrId) {
+  const fullBundle = await repo.getBundleByQrUuid(qrId);
+  if (!fullBundle) {
+    const error = new Error("Bundle not found for the given qrId");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const plainBundle = fullBundle.get ? fullBundle.get({ plain: true }) : fullBundle;
+  const items = (plainBundle.items || []).map((item) => {
+    const plainItem = item.get ? item.get({ plain: true }) : item;
+    const planned = plainItem.plannedQuantity || 0;
+    const issued = plainItem.issuedQuantity || 0;
+    return {
+      ...plainItem,
+      pendingQuantity: Math.max(planned - issued, 0),
+    };
+  });
+
+  let totalPlannedQuantity = 0;
+  let totalIssuedQuantity = 0;
+  for (const item of items) {
+    totalPlannedQuantity += item.plannedQuantity || 0;
+    totalIssuedQuantity += item.issuedQuantity || 0;
+  }
+
+  const slot = plainBundle.examinationSessionSlot || null;
+  return {
+    examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
+    bundleCode: plainBundle.bundleCode,
+    qrUuid: plainBundle.qrUuid,
+    status: plainBundle.status,
+    examDate: plainBundle.examDate,
+    examinationSessionSlotId: plainBundle.examinationSessionSlotId,
+    examinationSessionId: slot?.examinationSessionId ?? null,
+    classRoomSectionId: plainBundle.classRoomSectionId,
+    classRoom: plainBundle.classRoom || null,
+    examinationSessionSlot: slot,
+    items,
+    materialTypes: items.length,
+    totalPlannedQuantity,
+    totalIssuedQuantity,
+    issuedToUser: plainBundle.recipientUser || null,
+    issuedByUser: plainBundle.issuerUser || null,
+    issuedAt: plainBundle.issuedAt,
+    receivedByUser: plainBundle.receiverUser || null,
+    receivedAt: plainBundle.receivedAt,
+    verifiedByUser: plainBundle.verifierUser || null,
+    verifiedAt: plainBundle.verifiedAt,
+    remarks: plainBundle.remarks,
+  };
+}
+
 export async function getBundleByRoomDetails(
   classRoomSectionId,
   examDate,
@@ -299,6 +354,7 @@ export async function getBundleByRoomDetails(
       bundleDetails = {
         examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
         bundleCode: plainBundle.bundleCode,
+        qrUuid: plainBundle.qrUuid,
         status: plainBundle.status,
         items,
         issuedToUser: plainBundle.recipientUser,
@@ -505,6 +561,7 @@ export async function createBundle(payload, user) {
       examinationSessionSlotId,
       classRoomSectionId,
       bundleCode,
+      qrUuid: uuidv4(),
       status: issuedTo ? "ISSUED" : "PREPARING",
       issuedTo: issuedTo || null,
       issuedBy: issuedTo ? user.userId : null,
@@ -905,6 +962,7 @@ export async function getReadyBundleList(filters, pagination) {
     formattedRows.push({
       examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
       bundleCode: bundle.bundleCode,
+      qrUuid: bundle.qrUuid,
       status: bundle.status,
       examDate: bundle.examDate,
       examinationSessionSlotId: bundle.examinationSessionSlotId,
@@ -959,6 +1017,7 @@ function buildReceivedRoomGroup(plain) {
     totalStudentCount: 0,
     examRoomMaterialBundleId: bundle.examRoomMaterialBundleId || null,
     bundleCode: bundle.bundleCode || null,
+    qrUuid: bundle.qrUuid || null,
     status: bundle.status || null,
     answerSheetCount: answerSheet ? answerSheet.plannedQuantity || 0 : 0,
     usedAnswerSheets: answerSheet ? answerSheet.usedQuantity || 0 : 0,

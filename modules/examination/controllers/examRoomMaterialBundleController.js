@@ -29,6 +29,15 @@ export const getBundleList = async (req, res) => {
   }
 };
 
+export const getBundleByQrId = async (req, res) => {
+  try {
+    const result = await service.getBundleByQrId(req.params.qrId);
+    return SuccessResponse(res, 200, "Bundle details fetched successfully", result);
+  } catch (error) {
+    return ErrorResponse(res, error.statusCode || 500, error.message);
+  }
+};
+
 export const getBundleByRoomDetails = async (req, res) => {
   try {
     const {

@@ -3612,6 +3612,20 @@ export async function publishExaminationSession(examinationSessionId, userId, op
   });
 }
 
+function extractScheduleSessionIds(schedules) {
+  const sessionIds = [];
+  const seen = new Set();
+  for (const schedule of schedules || []) {
+    const sessionId = Number(schedule.sessionId || schedule.batch?.sessionId);
+    if (!sessionId || seen.has(sessionId)) {
+      continue;
+    }
+    seen.add(sessionId);
+    sessionIds.push(sessionId);
+  }
+  return sessionIds;
+}
+
 export async function getSessionSkuStats(examinationSessionId, options = {}) {
   const parsedSessionId = Number(examinationSessionId);
   if (Number.isNaN(parsedSessionId)) {
@@ -3684,16 +3698,7 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
     approvedQuestionPapers = qpCounts.approved;
   }
 
-  const scheduleSessionIds = [];
-  const seenSessionIds = new Set();
-  for (const schedule of schedules) {
-    const sessionId = Number(schedule.sessionId || schedule.batch?.sessionId);
-    if (!sessionId || seenSessionIds.has(sessionId)) {
-      continue;
-    }
-    seenSessionIds.add(sessionId);
-    scheduleSessionIds.push(sessionId);
-  }
+  const scheduleSessionIds = extractScheduleSessionIds(schedules);
 
   const [hallTicketStats, answerSheetScan] = await Promise.all([
     examinationSessionRepository.countStudentsAndHallTicketsForScheduleSessionIds(
@@ -4125,8 +4130,9 @@ export async function getProgressMetrics(examinationSessionId) {
   for (const schedule of schedules) {
     examScheduleIds.push(schedule.examScheduleId);
   }
+  const scheduleSessionIds = extractScheduleSessionIds(schedules);
 
-  const [roomBundleMap, answerSheetBySchedule, hallTicketBySchedule] =
+  const [roomBundleMap, answerSheetBySchedule, hallTicketSessionStats] =
     await Promise.all([
       examinationSessionRepository.countRoomBundleReadyByExamScheduleIds(
         examScheduleIds,
@@ -4134,16 +4140,14 @@ export async function getProgressMetrics(examinationSessionId) {
       examinationSessionRepository.countAnswerSheetStatsByExamScheduleIds(
         examScheduleIds,
       ),
-      examinationSessionRepository.countHallTicketCoverageByExamScheduleIds(
+      examinationSessionRepository.countStudentsAndHallTicketsForScheduleSessionIds(
         parsedSessionId,
-        examScheduleIds,
+        scheduleSessionIds,
       ),
     ]);
 
   let totalRooms = 0;
   let totalBundlesReady = 0;
-  let totalSeatStudents = 0;
-  let totalHallTicketsGenerated = 0;
   let totalStudents = 0;
   let totalScanned = 0;
   let totalMarked = 0;
@@ -4160,41 +4164,37 @@ export async function getProgressMetrics(examinationSessionId) {
       scanned: 0,
       marked: 0,
     };
-    const hallTicketStats = hallTicketBySchedule.get(
-      Number(schedule.examScheduleId),
-    ) || {
-      students: 0,
-      generated: 0,
-    };
 
     totalRooms += roomStats.rooms;
     totalBundlesReady += roomStats.bundlesReady;
-    totalSeatStudents += hallTicketStats.students;
-    totalHallTicketsGenerated += hallTicketStats.generated;
     totalStudents += sheetStats.students;
     totalScanned += sheetStats.scanned;
     totalMarked += sheetStats.marked;
   }
 
+  let distinctStudents = hallTicketSessionStats.students;
+  if (!distinctStudents && examScheduleIds.length > 0) {
+    distinctStudents =
+      await examinationSessionRepository.countDistinctSeatedStudentsByExamScheduleIds(
+        examScheduleIds,
+      );
+  }
+  const issuedHallTickets =
+    hallTicketSessionStats.hallTicketsIssued ??
+    hallTicketSessionStats.hallTicketsPublished;
+
   const scheduledBundlePct = percentOf(totalBundlesReady, totalRooms);
-  const scheduledHallTicketPct = percentOf(
-    totalHallTicketsGenerated,
-    totalSeatStudents,
-  );
+  const hallTicketsPct = percentOf(issuedHallTickets, distinctStudents);
   const scheduledOperationsPercentage =
-    totalRooms > 0 && totalSeatStudents > 0
-      ? percentOf(scheduledBundlePct + scheduledHallTicketPct, 200)
+    totalRooms > 0 && distinctStudents > 0
+      ? percentOf(scheduledBundlePct + hallTicketsPct, 200)
       : totalRooms > 0
         ? scheduledBundlePct
-        : scheduledHallTicketPct;
+        : hallTicketsPct;
 
   // Scale scheduled-subject progress against total mapped subjects.
   const sessionOperationsPercentage = percentOf(
     decimalMultiply(scheduledOperationsPercentage, scheduledExams),
-    decimalMultiply(100, totalSubjects),
-  );
-  const sessionHallTicketPct = percentOf(
-    decimalMultiply(scheduledHallTicketPct, scheduledExams),
     decimalMultiply(100, totalSubjects),
   );
   const digitizationPct = percentOf(
@@ -4211,9 +4211,9 @@ export async function getProgressMetrics(examinationSessionId) {
       rooms: totalRooms,
       bundlesReady: totalBundlesReady,
       hallTickets: {
-        percentage: sessionHallTicketPct,
-        generated: totalHallTicketsGenerated,
-        students: totalSeatStudents,
+        percentage: hallTicketsPct,
+        generated: issuedHallTickets,
+        students: distinctStudents,
       },
     },
     digitization: {
