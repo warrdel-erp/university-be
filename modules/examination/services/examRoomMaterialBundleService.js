@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import * as repo from "../repository/examRoomMaterialBundleRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
@@ -96,6 +97,7 @@ export async function getBundleList(filters, pagination) {
       roomObj.bundle = {
         examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
         bundleCode: bundle.bundleCode,
+        qrUuid: bundle.qrUuid,
         status: bundle.status,
         materialQuantities: quantities,
         issuedTo: bundle.recipientUser
@@ -299,6 +301,7 @@ export async function getBundleByRoomDetails(
       bundleDetails = {
         examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
         bundleCode: plainBundle.bundleCode,
+        qrUuid: plainBundle.qrUuid,
         status: plainBundle.status,
         items,
         issuedToUser: plainBundle.recipientUser,
@@ -505,6 +508,7 @@ export async function createBundle(payload, user) {
       examinationSessionSlotId,
       classRoomSectionId,
       bundleCode,
+      qrUuid: uuidv4(),
       status: issuedTo ? "ISSUED" : "PREPARING",
       issuedTo: issuedTo || null,
       issuedBy: issuedTo ? user.userId : null,
@@ -905,6 +909,7 @@ export async function getReadyBundleList(filters, pagination) {
     formattedRows.push({
       examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
       bundleCode: bundle.bundleCode,
+      qrUuid: bundle.qrUuid,
       status: bundle.status,
       examDate: bundle.examDate,
       examinationSessionSlotId: bundle.examinationSessionSlotId,
@@ -959,6 +964,7 @@ function buildReceivedRoomGroup(plain) {
     totalStudentCount: 0,
     examRoomMaterialBundleId: bundle.examRoomMaterialBundleId || null,
     bundleCode: bundle.bundleCode || null,
+    qrUuid: bundle.qrUuid || null,
     status: bundle.status || null,
     answerSheetCount: answerSheet ? answerSheet.plannedQuantity || 0 : 0,
     usedAnswerSheets: answerSheet ? answerSheet.usedQuantity || 0 : 0,

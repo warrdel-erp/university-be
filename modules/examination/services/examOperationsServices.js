@@ -42,6 +42,7 @@ function mapMaterialBundle(row) {
   return {
     examRoomMaterialBundleId: plain.examRoomMaterialBundleId,
     bundleCode: plain.bundleCode,
+    qrUuid: plain.qrUuid ?? null,
     status: plain.status,
     issuedTo: plain.recipientUser
       ? {

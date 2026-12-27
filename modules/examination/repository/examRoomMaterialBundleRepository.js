@@ -205,6 +205,7 @@ export async function getBundleList(filters, pagination) {
             attributes: [
               "examRoomMaterialBundleId",
               "bundleCode",
+              "qrUuid",
               "status",
               "issuedTo",
               "issuedBy",
@@ -433,27 +434,72 @@ export async function createBundle(bundleData, itemsData, transaction) {
   };
 }
 
+const MATERIAL_ITEM_UPDATE_FIELDS = [
+  "plannedQuantity",
+  "issuedQuantity",
+  "usedQuantity",
+  "unusedQuantity",
+  "returnedQuantity",
+  "damagedQuantity",
+  "remarks",
+  "updatedBy",
+  "updatedAt",
+];
+
+function buildMaterialItemUpdatePayload(item) {
+  const payload = {};
+  for (const field of MATERIAL_ITEM_UPDATE_FIELDS) {
+    if (item[field] !== undefined) {
+      payload[field] = item[field];
+    }
+  }
+  return payload;
+}
+
 export async function updateBundleItems(
   examRoomMaterialBundleId,
   items,
   transaction,
 ) {
-  // Use bulkCreate with updateOnDuplicate to upsert items efficiently
-  await model.examRoomMaterialItemModel.bulkCreate(items, {
-    transaction,
-    individualHooks: true,
-    updateOnDuplicate: [
-      "plannedQuantity",
-      "issuedQuantity",
-      "usedQuantity",
-      "unusedQuantity",
-      "returnedQuantity",
-      "damagedQuantity",
-      "remarks",
-      "updatedBy",
-      "updatedAt",
-    ],
-  });
+  if (items && items.length > 0) {
+    // Query existing items and update/create individually so Sequelize triggers
+    // per-row audit hooks without falling into bulkCreate's updateOnDuplicate +
+    // individualHooks camelCase column bug.
+    const existingItems = await model.examRoomMaterialItemModel.findAll({
+      where: { examRoomMaterialBundleId },
+      transaction,
+    });
+
+    const existingById = new Map();
+    const existingByType = new Map();
+    for (const existing of existingItems) {
+      existingById.set(existing.examRoomMaterialItemId, existing);
+      existingByType.set(existing.itemType, existing);
+    }
+
+    for (const item of items) {
+      const existingItem =
+        (item.examRoomMaterialItemId != null &&
+          existingById.get(item.examRoomMaterialItemId)) ||
+        existingByType.get(item.itemType);
+
+      if (existingItem) {
+        const updatePayload = buildMaterialItemUpdatePayload(item);
+        if (Object.keys(updatePayload).length > 0) {
+          await existingItem.update(updatePayload, { transaction });
+        }
+      } else {
+        const createPayload = {
+          ...item,
+          examRoomMaterialBundleId,
+        };
+        delete createPayload.examRoomMaterialItemId;
+        await model.examRoomMaterialItemModel.create(createPayload, {
+          transaction,
+        });
+      }
+    }
+  }
 
   // Return the updated items
   return model.examRoomMaterialItemModel.findAll({
