@@ -60,6 +60,7 @@ async function findExaminationSessionIdsByLifecycleStatus(
 ) {
   if (lifecycleStatus === "running") {
     const rows = await scoped(model.examScheduleModel).findAll({
+      where: { examDate: { [Op.ne]: null } },
       attributes: ["examinationSessionId"],
       group: ["examinationSessionId"],
       raw: true,
@@ -878,6 +879,7 @@ export async function findSchedulesForSkuStats(examinationSessionId, options = {
   return scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
+      ...(options.includeUnscheduled ? {} : { examDate: { [Op.ne]: null } }),
     },
     attributes: [
       "examScheduleId",
@@ -915,6 +917,7 @@ export async function findExamSchedulesForTimeline(
   return scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
+      examDate: { [Op.ne]: null },
     },
     attributes: [
       "examScheduleId",
@@ -1862,6 +1865,7 @@ export async function getDashboardOverviewStats({
   const schedules = await scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: { [Op.in]: sessionIds },
+      examDate: { [Op.ne]: null },
       [Op.or]: buildExamScheduleTermScopeOr(terms, {
         includeExaminationSessionId: true,
       }),

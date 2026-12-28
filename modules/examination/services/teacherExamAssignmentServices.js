@@ -5,8 +5,14 @@ import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 
 async function resolveEmployeeIdFromUserId(userId) {
+  const parsedUserId = Number(userId);
+  if (!Number.isFinite(parsedUserId) || parsedUserId <= 0) {
+    const error = new Error("Valid userId is required");
+    error.statusCode = 400;
+    throw error;
+  }
   const employee = await scoped(model.employeeModel).findOne({
-    where: { userId: Number(userId) },
+    where: { userId: parsedUserId },
     attributes: ["employeeId", "userId"],
   });
   if (!employee) {
@@ -22,32 +28,94 @@ export async function assignExam(data, options = {}) {
     const opts = { ...options, transaction };
     const employeeId = await resolveEmployeeIdFromUserId(data.userId);
 
-    const schedule = await scoped(model.examScheduleModel).findByPk(data.examScheduleId, {
-      attributes: ["examScheduleId", "examinationSessionId"],
-      transaction: opts.transaction,
-    });
+    const rawScheduleId = data.examScheduleId != null ? Number(data.examScheduleId) : null;
+    let examScheduleId = Number.isFinite(rawScheduleId) && rawScheduleId > 0 ? rawScheduleId : null;
+    let schedule = null;
 
-    if (!schedule) {
-      const error = new Error("Exam schedule not found.");
-      error.statusCode = 404;
-      throw error;
-    }
-
-    if (schedule.examinationSessionId) {
-      const session = await scoped(model.examinationSessionModel).findByPk(schedule.examinationSessionId, {
-        attributes: ["status"],
+    if (examScheduleId) {
+      schedule = await scoped(model.examScheduleModel).findByPk(examScheduleId, {
+        attributes: ["examScheduleId", "examinationSessionId"],
         transaction: opts.transaction,
       });
 
-      if (!session || session.status !== "Published") {
-        const error = new Error("Examination session must be published before assigning teachers.");
+      if (!schedule) {
+        const error = new Error("Exam schedule not found.");
+        error.statusCode = 404;
+        throw error;
+      }
+    } else {
+      const sessionId = Number(data.examinationSessionId);
+      const subjectId = Number(data.subjectId);
+      if (!Number.isFinite(sessionId) || sessionId <= 0 || !Number.isFinite(subjectId) || subjectId <= 0) {
+        const error = new Error("Valid examinationSessionId and subjectId are required.");
         error.statusCode = 400;
         throw error;
       }
+      const session = await scoped(model.examinationSessionModel).findByPk(sessionId, {
+        attributes: ["examinationSessionId"],
+        transaction: opts.transaction,
+      });
+      if (!session) {
+        const error = new Error("Examination session not found.");
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const cstmId =
+        data.curriculumSubjectTermMappingId != null && Number.isFinite(Number(data.curriculumSubjectTermMappingId))
+          ? Number(data.curriculumSubjectTermMappingId)
+          : null;
+      const batchId =
+        data.batchId != null && Number.isFinite(Number(data.batchId))
+          ? Number(data.batchId)
+          : null;
+      const term =
+        data.term != null && Number.isFinite(Number(data.term))
+          ? Number(data.term)
+          : null;
+      const subjectComponentMappingId =
+        data.subjectComponentMappingId != null && Number.isFinite(Number(data.subjectComponentMappingId))
+          ? Number(data.subjectComponentMappingId)
+          : null;
+
+      const placeholderWhere = {
+        examinationSessionId: sessionId,
+        subjectId,
+        ...(cstmId != null ? { curriculumSubjectTermMappingId: cstmId } : {}),
+      };
+
+      schedule = await scoped(model.examScheduleModel).findOne({
+        where: placeholderWhere,
+        attributes: ["examScheduleId", "examinationSessionId"],
+        transaction: opts.transaction,
+      });
+
+      if (!schedule) {
+        schedule = await scoped(model.examScheduleModel).create(
+          {
+            examinationSessionId: sessionId,
+            subjectId,
+            batchId,
+            term,
+            curriculumSubjectTermMappingId: cstmId,
+            subjectComponentMappingId,
+            type: data.type || "Theory",
+            examinationSessionSlotId: null,
+            examDate: null,
+            examTime: null,
+            duration: null,
+            createdBy: data.createdBy,
+            updatedBy: data.updatedBy,
+          },
+          { transaction: opts.transaction },
+        );
+      }
+
+      examScheduleId = schedule.examScheduleId;
     }
 
     const existing = await teacherExamAssignmentRepository.findAssignment({
-      examScheduleId: data.examScheduleId,
+      examScheduleId,
       employeeId,
     }, opts);
     if (existing) {
@@ -57,7 +125,7 @@ export async function assignExam(data, options = {}) {
     }
 
     return await teacherExamAssignmentRepository.assignExam({
-      examScheduleId: data.examScheduleId,
+      examScheduleId,
       employeeId,
       deadline: data.deadline,
       createdBy: data.createdBy,
