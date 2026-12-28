@@ -76,7 +76,7 @@ const questionSchema = z.discriminatedUnion("type", [
   baseQuestionSchema.merge(theoryChoiceSchema),
 ]);
 
-const questionPaperSectionSchema = z.object({
+const baseQuestionPaperSectionSchema = z.object({
   sectionName: z.string({ required_error: "sectionName is required" }),
   typeOfQuestions: z.enum(Object.values(questionTypes), {
     required_error: "typeOfQuestions is required",
@@ -84,18 +84,42 @@ const questionPaperSectionSchema = z.object({
   marksPerQuestion: z.number({
     required_error: "marksPerQuestion is required",
   }),
+  questions: z.array(questionSchema, {
+    required_error: "questions array is required",
+  }),
+});
+
+const questionPaperSectionSchema = baseQuestionPaperSectionSchema.extend({
   questions: z
     .array(questionSchema, { required_error: "questions array is required" })
     .min(1, "At least one question is required"),
 });
 
-const createQuestionPaperSchema = z.object({
-  name: z.string({ required_error: "name is required" }),
-  questionPaper: z
-    .array(questionPaperSectionSchema)
-    .min(1, "Question paper must have at least one section"),
-  examScheduleId: z.number({ required_error: "examScheduleId is required" }),
-});
+function validateSectionsForSubmission(data, ctx) {
+  if (data.status === "Draft" || !Array.isArray(data.questionPaper)) {
+    return;
+  }
+  data.questionPaper.forEach((section, index) => {
+    if (!Array.isArray(section.questions) || section.questions.length === 0) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["questionPaper", index, "questions"],
+        message: "At least one question is required",
+      });
+    }
+  });
+}
+
+const createQuestionPaperSchema = z
+  .object({
+    name: z.string({ required_error: "name is required" }),
+    status: z.enum(["Draft", "Pending"]).optional().default("Pending"),
+    questionPaper: z
+      .array(baseQuestionPaperSectionSchema)
+      .min(1, "Question paper must have at least one section"),
+    examScheduleId: z.number({ required_error: "examScheduleId is required" }),
+  })
+  .superRefine(validateSectionsForSubmission);
 
 const getAllQuestionPapersQuerySchema = z.object({
   page: z
@@ -120,6 +144,7 @@ const getAllQuestionPapersQuerySchema = z.object({
     .regex(/^\d+$/)
     .transform((val) => parseInt(val))
     .optional(),
+  status: z.string().optional(),
 });
 
 const getMyQuestionPapersQuerySchema = z.object({
@@ -140,16 +165,20 @@ const getMyQuestionPapersQuerySchema = z.object({
     .regex(/^\d+$/)
     .transform((val) => parseInt(val))
     .optional(),
+  status: z.string().optional(),
 });
 
-const updateQuestionPaperSchema = z.object({
-  id: z.number({ required_error: "id is required" }),
-  name: z.string().optional(),
-  questionPaper: z
-    .array(questionPaperSectionSchema)
-    .min(1, "Question paper must have at least one section")
-    .optional(),
-});
+const updateQuestionPaperSchema = z
+  .object({
+    id: z.number({ required_error: "id is required" }),
+    name: z.string().optional(),
+    status: z.enum(["Draft", "Pending"]).optional(),
+    questionPaper: z
+      .array(baseQuestionPaperSectionSchema)
+      .min(1, "Question paper must have at least one section")
+      .optional(),
+  })
+  .superRefine(validateSectionsForSubmission);
 
 const cloneQuestionPaperSchema = z.object({
   name: z.string().optional(),

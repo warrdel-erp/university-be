@@ -3473,7 +3473,10 @@ export async function getQuestionPaperSummary(
       transaction: options.transaction,
     }),
     scoped(model.questionPaperModel).findAll({
-      where: { examScheduleId: { [Op.in]: examScheduleIds } },
+      where: {
+        examScheduleId: { [Op.in]: examScheduleIds },
+        status: { [Op.ne]: QUESTION_STATUS.DRAFT },
+      },
       attributes: ["examScheduleId", "status", "finalApproval"],
       transaction: options.transaction,
     }),

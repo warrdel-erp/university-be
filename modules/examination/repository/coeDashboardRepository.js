@@ -67,8 +67,11 @@ async function getRoomAndInvigilatorCoverage(scheduleIds, dates, slotIds, includ
 }
 
 function fetchScopedQuestionPapers({ where, attributes, group, nest = false }) {
+  const scopedWhere = where?.status
+    ? where
+    : { ...where, status: { [Op.ne]: QUESTION_STATUS.DRAFT } };
   return model.questionPaperModel.findAll({
-    where,
+    where: scopedWhere,
     attributes,
     include: [
       {
