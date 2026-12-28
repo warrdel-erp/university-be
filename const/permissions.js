@@ -2149,7 +2149,7 @@ export const PERMISSIONS = {
 
     ANSWER_SHEET_MAPPING: {
         value: "ANSWER_SHEET_MAPPING",
-        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT"],
+        possibleScopes: ["UNIVERSITY", "CAMPUS", "INSTITUTE", "DEPARTMENT", "MY"],
     },
 
     USER_INVIGILATION: {

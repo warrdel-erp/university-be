@@ -167,8 +167,26 @@ export async function getMyAssignments(req, res) {
     try {
         const userId = req.user.userId;
         const { examinationSessionId } = req.query;
-        const result = await examInvigilatorAssignmentServices.getAssignmentsByUserId(userId, examinationSessionId);
+        const result = await examInvigilatorAssignmentServices.getAssignmentsByUserId(
+            userId,
+            examinationSessionId,
+            { requireActiveBundle: true },
+        );
         return SuccessResponse(res, 200, "Invigilator assignments fetched successfully", result);
+    } catch (error) {
+        const statusCode = error.statusCode || 500;
+        return ErrorResponse(res, statusCode, error.message);
+    }
+}
+
+export async function getMyAssignmentStudents(req, res) {
+    try {
+        const { examInvigilatorAssignmentId, search } = req.query;
+        const result = await examInvigilatorAssignmentServices.getMyAssignmentStudents(
+            Number(examInvigilatorAssignmentId),
+            { search },
+        );
+        return SuccessResponse(res, 200, "Room examinees fetched successfully", result);
     } catch (error) {
         const statusCode = error.statusCode || 500;
         return ErrorResponse(res, statusCode, error.message);

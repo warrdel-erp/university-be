@@ -22,6 +22,7 @@ import {
   getAssignmentsByRoom,
   getFacultyAvailability,
   getMyAssignments,
+  getMyAssignmentStudents,
 } from "../controllers/examInvigilatorAssignmentController.js";
 
 const router = Router();
@@ -91,6 +92,12 @@ const myAssignmentsSchema = {
     examinationSessionId: positiveIntegerQueryId,
   }),
 };
+const myAssignmentStudentSchema = {
+  query: z.object({
+    examInvigilatorAssignmentId: positiveIntegerId,
+    search: z.preprocess(emptyToUndefined, z.string().trim().optional()),
+  }),
+};
 
 const byRoomSchema = {
   query: z.object({
@@ -134,6 +141,7 @@ router.get(
 );
 
 router.get("/my", userAuth,validate(myAssignmentsSchema), getMyAssignments);
+router.get("/my/assignmentstudent", userAuth, validate(myAssignmentStudentSchema), getMyAssignmentStudents);
 
 router.get(
   "/byroom",

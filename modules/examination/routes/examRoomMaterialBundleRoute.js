@@ -115,9 +115,9 @@ const updateItemsSchema = {
           plannedQuantity: z.number().int().min(0).optional(),
           issuedQuantity: z.number().int().min(0).optional(),
           usedQuantity: z.number().int().min(0).optional(),
-          unusedQuantity: z.number().int().min(0).optional(),
+          unusedQuantity: z.number().int().min(0).nullable().optional(),
           returnedQuantity: z.number().int().min(0).optional(),
-          damagedQuantity: z.number().int().min(0).optional(),
+          damagedQuantity: z.number().int().min(0).nullable().optional(),
           remarks: z.string().optional(),
         }),
       )
@@ -137,6 +137,12 @@ const singleQuerySchema = {
 const summarySchema = {
   query: z.object({
     examinationSessionId: positiveIntegerId,
+  }),
+};
+
+const byQrSchema = {
+  params: z.object({
+    qrId: z.string().trim().min(1, "qrId is required"),
   }),
 };
 
@@ -165,6 +171,12 @@ router.get(
   userAuth,
   validate(singleQuerySchema),
   controller.getBundleByRoomDetails,
+);
+router.get(
+  "/my/qr/:qrId",
+  userAuth,
+  validate(byQrSchema),
+  controller.getBundleByQrId,
 );
 router.get(
   "/receivedRooms",
