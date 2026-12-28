@@ -9,7 +9,10 @@ import {
   isSystemRole,
   getSystemRoleSeeds,
 } from "../const/roles.js";
-import { isPermissionAllowedForScope } from "../utility/permissionUtility.js";
+import {
+  getEffectiveScope,
+  isPermissionAllowedForScope,
+} from "../utility/permissionUtility.js";
 
 const mockRoleStore = new Map();
 let nextRoleId = 100;
@@ -176,12 +179,23 @@ describe("Role status constants and helpers", () => {
       }
     }
 
+    const teacherSeed = seeds.find((s) => s.code === SYSTEM_ROLE_CODES.TEACHER);
+    expect(teacherSeed.permissions).toContain("ANSWER_SHEET_MAPPING");
+    expect(teacherSeed.permissions).not.toContain("ANSWER_SHEET_QRS");
+
+    expect(getEffectiveScope("ANSWER_SHEET_MAPPING", "MY")).toBe("MY");
+    expect(getEffectiveScope("ANSWER_SHEET_MAPPING", "DEPARTMENT")).toBe("DEPARTMENT");
+    expect(getEffectiveScope("ANSWER_SHEET_MAPPING", "INSTITUTE")).toBe("INSTITUTE");
+    expect(getEffectiveScope("ANSWER_SHEET_MAPPING", "UNIVERSITY")).toBe("UNIVERSITY");
+    expect(getEffectiveScope("USER_EVALUATION", "INSTITUTE")).toBe("MY");
+
     const accountantSeed = seeds.find((s) => s.code === SYSTEM_ROLE_CODES.ACCOUNTANT);
     const coeSeed = seeds.find((s) => s.code === SYSTEM_ROLE_CODES.COE);
     for (const dashPerm of ["DASHBOARD", "DASHBOARD_SIDEBAR", "DASHBOARD_EXPORT", "DASHBOARD_PRINT"]) {
       expect(accountantSeed.permissions).toContain(dashPerm);
       expect(coeSeed.permissions).toContain(dashPerm);
     }
+    expect(coeSeed.permissions).toContain("ANSWER_SHEET_MAPPING");
   });
 });
 

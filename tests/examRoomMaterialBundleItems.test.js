@@ -429,3 +429,440 @@ describe("examRoomMaterialBundleRepository.updateBundleItems", () => {
     expect(qrAttr.allowNull).toBe(false);
   });
 });
+
+describe("examRoomMaterialBundleService derived unusedQuantity and damagedQuantity", () => {
+  function setupBundleServiceMocks({
+    initialBundle = {
+      examRoomMaterialBundleId: 9,
+      status: "ISSUED",
+      classRoomSectionId: 12,
+      examDate: "2026-12-26",
+      examinationSessionSlotId: 3,
+    },
+    initialItems = [],
+  } = {}) {
+    const updateBundleMock = jest.fn(async () => ({}));
+    const updateBundleItemsMock = jest.fn(async () => []);
+    const getBundleByIdMock = jest.fn(async () => initialBundle);
+    const getBundleItemsByBundleIdMock = jest.fn(async () => initialItems);
+
+    jest.unstable_mockModule("../utility/audit/withAuditEvent.js", () => ({
+      withAuditEvent: async (_eventType, fn) =>
+        fn({ transaction: { id: "tx-derived" } }),
+    }));
+
+    jest.unstable_mockModule(
+      "../modules/examination/repository/examRoomMaterialBundleRepository.js",
+      () => ({
+        getBundleById: getBundleByIdMock,
+        getBundleItemsByBundleId: getBundleItemsByBundleIdMock,
+        updateBundle: updateBundleMock,
+        updateBundleItems: updateBundleItemsMock,
+        getActiveInvigilatorsForRoomSlot: jest.fn(async () => [{ userId: 5 }]),
+        findRoomCapacitiesForBundleRoom: jest.fn(async () => [
+          {
+            get: () => ({
+              examScheduleRoomCapacityId: 1,
+              examScheduleId: 2,
+              capacity: 40,
+              seats: [],
+              classRoom: { roomNumber: "101" },
+              examSchedule: {
+                subjectSchedule: {
+                  subjectId: 10,
+                  subjectName: "Math",
+                  subjectCode: "M101",
+                  courseId: 1,
+                },
+                batch: { sessionId: 1 },
+                curriculumSubjectTermMapping: { term: 1 },
+                examinationSessionSlot: {
+                  examinationSessionSlotId: 3,
+                  slotNumber: 1,
+                  startTime: "09:00",
+                  endTime: "12:00",
+                },
+              },
+            }),
+          },
+        ]),
+        findBundleByMapping: jest.fn(async () => null),
+        getInvigilators: jest.fn(async () => []),
+      }),
+    );
+
+    return { updateBundleMock, updateBundleItemsMock };
+  }
+
+  test("ISSUED stage computes unused = issued - used, keeps damaged = 0 when returned = 0, and ignores manual unused/damaged overrides", async () => {
+    jest.resetModules();
+
+    const { updateBundleItemsMock } = setupBundleServiceMocks({
+      initialBundle: {
+        examRoomMaterialBundleId: 9,
+        status: "READY",
+        classRoomSectionId: 12,
+        examDate: "2026-12-26",
+        examinationSessionSlotId: 3,
+      },
+      initialItems: [
+        {
+          examRoomMaterialItemId: 201,
+          examRoomMaterialBundleId: 9,
+          itemType: "ANSWER_SHEET",
+          plannedQuantity: 40,
+          issuedQuantity: 0,
+          usedQuantity: 0,
+          unusedQuantity: 0,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+      ],
+    });
+
+    const service = await import(
+      "../modules/examination/services/examRoomMaterialBundleService.js"
+    );
+
+    await service.updateBundleItems(
+      9,
+      {
+        status: "ISSUED",
+        issuedTo: 5,
+        items: [
+          {
+            itemType: "ANSWER_SHEET",
+            issuedQuantity: 40,
+            unusedQuantity: 999,
+            damagedQuantity: 888,
+          },
+        ],
+      },
+      { userId: 7 },
+    );
+
+    expect(updateBundleItemsMock).toHaveBeenCalledWith(
+      9,
+      [
+        expect.objectContaining({
+          itemType: "ANSWER_SHEET",
+          issuedQuantity: 40,
+          unusedQuantity: 40,
+          damagedQuantity: 0,
+        }),
+      ],
+      { id: "tx-derived" },
+    );
+  });
+
+  test("partial invigilator update with only usedQuantity uses DB issuedQuantity, and returnedQuantity > 0 computes damaged = unused - returned", async () => {
+    jest.resetModules();
+
+    const { updateBundleItemsMock } = setupBundleServiceMocks({
+      initialBundle: {
+        examRoomMaterialBundleId: 9,
+        status: "ISSUED",
+        classRoomSectionId: 12,
+        examDate: "2026-12-26",
+        examinationSessionSlotId: 3,
+      },
+      initialItems: [
+        {
+          examRoomMaterialItemId: 201,
+          examRoomMaterialBundleId: 9,
+          itemType: "ANSWER_SHEET",
+          plannedQuantity: 40,
+          issuedQuantity: 40,
+          usedQuantity: 0,
+          unusedQuantity: 40,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+      ],
+    });
+
+    const service = await import(
+      "../modules/examination/services/examRoomMaterialBundleService.js"
+    );
+
+    // Step 1: invigilator adds usedQuantity = 35 -> unused = 5, damaged = 0
+    await service.updateBundleItems(
+      9,
+      {
+        items: [{ itemType: "ANSWER_SHEET", usedQuantity: 35 }],
+      },
+      { userId: 5 },
+    );
+
+    expect(updateBundleItemsMock).toHaveBeenLastCalledWith(
+      9,
+      [
+        expect.objectContaining({
+          itemType: "ANSWER_SHEET",
+          usedQuantity: 35,
+          unusedQuantity: 5,
+          damagedQuantity: 0,
+        }),
+      ],
+      { id: "tx-derived" },
+    );
+
+    // Step 2: returnedQuantity = 3 -> damaged = 5 - 3 = 2
+    await service.updateBundleItems(
+      9,
+      {
+        items: [{ itemType: "ANSWER_SHEET", usedQuantity: 35, returnedQuantity: 3 }],
+      },
+      { userId: 7 },
+    );
+
+    expect(updateBundleItemsMock).toHaveBeenLastCalledWith(
+      9,
+      [
+        expect.objectContaining({
+          itemType: "ANSWER_SHEET",
+          usedQuantity: 35,
+          returnedQuantity: 3,
+          unusedQuantity: 5,
+          damagedQuantity: 2,
+        }),
+      ],
+      { id: "tx-derived" },
+    );
+  });
+
+  test("updateBundleStatus to RECEIVED syncs damagedQuantity = unusedQuantity - returnedQuantity on existing items", async () => {
+    jest.resetModules();
+
+    const { updateBundleMock, updateBundleItemsMock } = setupBundleServiceMocks({
+      initialBundle: {
+        examRoomMaterialBundleId: 9,
+        status: "ISSUED",
+        classRoomSectionId: 12,
+        examDate: "2026-12-26",
+        examinationSessionSlotId: 3,
+      },
+      initialItems: [
+        {
+          examRoomMaterialItemId: 201,
+          examRoomMaterialBundleId: 9,
+          itemType: "ANSWER_SHEET",
+          plannedQuantity: 40,
+          issuedQuantity: 40,
+          usedQuantity: 35,
+          unusedQuantity: 5,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+        {
+          examRoomMaterialItemId: 202,
+          examRoomMaterialBundleId: 9,
+          itemType: "ATTENDANCE_SHEET",
+          plannedQuantity: 1,
+          issuedQuantity: 1,
+          usedQuantity: 1,
+          unusedQuantity: 0,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+      ],
+    });
+
+    const service = await import(
+      "../modules/examination/services/examRoomMaterialBundleService.js"
+    );
+
+    await service.updateBundleStatus(9, "RECEIVED", { userId: 7 });
+
+    expect(updateBundleMock).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({ status: "RECEIVED", receivedBy: 7 }),
+      { transaction: { id: "tx-derived" } },
+    );
+    expect(updateBundleItemsMock).toHaveBeenCalledWith(
+      9,
+      [
+        expect.objectContaining({
+          examRoomMaterialItemId: 201,
+          itemType: "ANSWER_SHEET",
+          unusedQuantity: 5,
+          damagedQuantity: 5,
+        }),
+      ],
+      { id: "tx-derived" },
+    );
+  });
+
+  test("updateBundleItems with only status=RECEIVED syncs untouched existing items too", async () => {
+    jest.resetModules();
+
+    const { updateBundleItemsMock } = setupBundleServiceMocks({
+      initialBundle: {
+        examRoomMaterialBundleId: 9,
+        status: "ISSUED",
+        classRoomSectionId: 12,
+        examDate: "2026-12-26",
+        examinationSessionSlotId: 3,
+      },
+      initialItems: [
+        {
+          examRoomMaterialItemId: 201,
+          examRoomMaterialBundleId: 9,
+          itemType: "ANSWER_SHEET",
+          issuedQuantity: 40,
+          usedQuantity: 32,
+          unusedQuantity: 8,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+      ],
+    });
+
+    const service = await import(
+      "../modules/examination/services/examRoomMaterialBundleService.js"
+    );
+
+    await service.updateBundleItems(9, { status: "RECEIVED" }, { userId: 7 });
+
+    expect(updateBundleItemsMock).toHaveBeenCalledWith(
+      9,
+      [
+        expect.objectContaining({
+          examRoomMaterialItemId: 201,
+          itemType: "ANSWER_SHEET",
+          unusedQuantity: 8,
+          damagedQuantity: 8,
+        }),
+      ],
+      { id: "tx-derived" },
+    );
+  });
+
+  test("rejects usedQuantity > issuedQuantity and returnedQuantity > unusedQuantity with 400 before writing", async () => {
+    jest.resetModules();
+
+    const { updateBundleMock, updateBundleItemsMock } = setupBundleServiceMocks({
+      initialBundle: {
+        examRoomMaterialBundleId: 9,
+        status: "ISSUED",
+        classRoomSectionId: 12,
+        examDate: "2026-12-26",
+        examinationSessionSlotId: 3,
+      },
+      initialItems: [
+        {
+          examRoomMaterialItemId: 201,
+          examRoomMaterialBundleId: 9,
+          itemType: "ANSWER_SHEET",
+          issuedQuantity: 40,
+          usedQuantity: 35,
+          unusedQuantity: 5,
+          returnedQuantity: 0,
+          damagedQuantity: 0,
+        },
+      ],
+    });
+
+    const service = await import(
+      "../modules/examination/services/examRoomMaterialBundleService.js"
+    );
+
+    await expect(
+      service.updateBundleItems(
+        9,
+        { items: [{ itemType: "ANSWER_SHEET", usedQuantity: 45 }] },
+        { userId: 5 },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/Used quantity \(45\) cannot exceed issued quantity \(40\)/),
+    });
+
+    await expect(
+      service.updateBundleItems(
+        9,
+        { items: [{ itemType: "ANSWER_SHEET", returnedQuantity: 8 }] },
+        { userId: 7 },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 400,
+      message: expect.stringMatching(/Returned quantity \(8\) cannot exceed unused quantity \(5\)/),
+    });
+
+    expect(updateBundleMock).not.toHaveBeenCalled();
+    expect(updateBundleItemsMock).not.toHaveBeenCalled();
+  });
+
+  test("PATCH /examRoomMaterialBundle/items/:id accepts nullable/optional unusedQuantity & damagedQuantity from disabled UI inputs", async () => {
+    jest.resetModules();
+
+    const express = (await import("express")).default;
+    const request = (await import("supertest")).default;
+    const updateBundleItemsServiceMock = jest.fn(async () => ({ bundle: { status: "ISSUED" } }));
+
+    jest.unstable_mockModule("../middleware/authUser.js", () => ({
+      default: (req, _res, next) => {
+        req.user = { userId: 7 };
+        next();
+      },
+    }));
+
+    jest.unstable_mockModule(
+      "../modules/examination/services/examRoomMaterialBundleService.js",
+      () => ({
+        getBundleList: jest.fn(),
+        getBundleByQrId: jest.fn(),
+        getBundleByRoomDetails: jest.fn(),
+        createBundle: jest.fn(),
+        createBundleAuto: jest.fn(),
+        updateBundleItems: updateBundleItemsServiceMock,
+        getBundleSummary: jest.fn(),
+        updateBundleStatus: jest.fn(),
+        getReadyBundleList: jest.fn(),
+        getReceivedRooms: jest.fn(),
+      }),
+    );
+
+    const { default: bundleRoute } = await import(
+      "../modules/examination/routes/examRoomMaterialBundleRoute.js"
+    );
+
+    const app = express();
+    app.use(express.json());
+    app.use("/examRoomMaterialBundle", bundleRoute);
+
+    const res = await request(app)
+      .patch("/examRoomMaterialBundle/items/9")
+      .send({
+        items: [
+          {
+            itemType: "ANSWER_SHEET",
+            usedQuantity: 35,
+            unusedQuantity: null,
+            damagedQuantity: 0,
+          },
+        ],
+      });
+
+    expect(res.statusCode).toBe(200);
+    expect(updateBundleItemsServiceMock).toHaveBeenCalledWith(
+      9,
+      expect.objectContaining({
+        items: [
+          expect.objectContaining({
+            itemType: "ANSWER_SHEET",
+            usedQuantity: 35,
+          }),
+        ],
+      }),
+      { userId: 7 },
+    );
+
+    const negRes = await request(app)
+      .patch("/examRoomMaterialBundle/items/9")
+      .send({
+        items: [{ itemType: "ANSWER_SHEET", usedQuantity: -1 }],
+      });
+    expect(negRes.statusCode).toBe(400);
+  });
+});
