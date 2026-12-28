@@ -611,7 +611,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
     const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
     const admissionBatch = batchYear
       ? endYear
-        ? `${batchYear}â€“${String(endYear).slice(-2)}`
+        ? `${batchYear}-${String(endYear).slice(-2)}`
         : `${batchYear}`
       : "";
 
@@ -624,7 +624,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
       [courseName, admissionBatch].filter(Boolean).join(" "),
     ]
       .filter(Boolean)
-      .join(" Â· ");
+      .join(" | ");
 
     return {
       studentId: student.studentId,
@@ -664,7 +664,7 @@ export async function getStudentBillingBreakdown(queryParams = {}, authUser = {}
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
   const admissionBatch = batchYear
     ? endYear
-      ? `${batchYear}â€“${String(endYear).slice(-2)}`
+      ? `${batchYear}-${String(endYear).slice(-2)}`
       : `${batchYear}`
     : "";
   const courseName = primaryCourse.courseName || "";
@@ -982,7 +982,7 @@ export async function getSingleStudentBillingBreakdown(queryParams = {}, authUse
   const endYear = batchYear && courseDuration ? batchYear + courseDuration : null;
   const admissionBatch = batchYear
     ? endYear
-      ? `${batchYear}â€“${String(endYear).slice(-2)}`
+      ? `${batchYear}-${String(endYear).slice(-2)}`
       : `${batchYear}`
     : "";
 
