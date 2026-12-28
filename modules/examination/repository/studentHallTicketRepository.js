@@ -507,7 +507,10 @@ export async function findExaminationSessionById(examinationSessionId, transacti
 export async function getSchedulesByExaminationSessionId(examinationSessionId, transaction) {
   return scoped(model.examScheduleModel).findAll({
     transaction,
-    where: { examinationSessionId },
+    where: {
+      examinationSessionId,
+      examDate: { [Op.ne]: null },
+    },
     attributes: ["examScheduleId", "examDate", "examTime"],
   });
 }
@@ -555,6 +558,7 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
     transaction,
     where: {
       examinationSessionId,
+      examDate: { [Op.ne]: null },
       ...(term != null && { term }),
       ...(batchId != null && { batchId }),
     },
@@ -578,7 +582,10 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
   }
 
   // Fallback when schedule was created without batchId or stores term on curriculumSubjectTermMapping
-  const fallbackWhere = { examinationSessionId };
+  const fallbackWhere = {
+    examinationSessionId,
+    examDate: { [Op.ne]: null },
+  };
   const andConditions = [];
   if (batchId != null) {
     andConditions.push({ [Op.or]: [{ batchId: Number(batchId) }, { batchId: null }] });

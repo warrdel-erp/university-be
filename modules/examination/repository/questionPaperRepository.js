@@ -1,3 +1,4 @@
+import { Op } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 
@@ -51,13 +52,17 @@ export async function addQuestionPaper(questionPaperData, options = {}) {
 
 export async function getQuestionPapers(filters = {}, pagination = {}) {
   try {
-    const { examScheduleId, createdBy, status } = filters;
+    const { examScheduleId, createdBy, status, excludeStatus } = filters;
     const { limit, offset } = pagination;
 
     const whereClause = {
       ...(examScheduleId && { examScheduleId }),
       ...(createdBy && { createdBy }),
-      ...(status && { status }),
+      ...(status
+        ? { status }
+        : excludeStatus
+          ? { status: { [Op.ne]: excludeStatus } }
+          : {}),
     };
 
     const { count, rows } = await model.questionPaperModel.findAndCountAll({
