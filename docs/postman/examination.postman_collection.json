@@ -423,7 +423,8 @@
               "path": [
                 "examinationSession"
               ]
-            }
+            },
+            "description": "Creates an examination session, maps terms, and auto-initializes examination_session_eligibility snapshots with examination_session_term_id.\n\nOptional per-term student selection fields on each item in `terms`:\n- `studentIds`: number[] (include only these cohort students with is_active = true; remaining cohort students are stored with is_active = false)\n- `excludeStudentIds`: number[] (include all cohort students except these; excluded students get is_active = false)\nOmit both fields to auto-add all cohort students with is_active = true. `studentIds` and `excludeStudentIds` cannot both be sent on the same term."
           },
           "response": []
         },
@@ -464,7 +465,8 @@
                   "value": "{{examinationSessionId}}"
                 }
               ]
-            }
+            },
+            "description": "Updates an examination session, creates/updates terms, and syncs examination_session_eligibility without creating duplicate (student_id, examination_session_id) rows.\n\nIf `studentIds` or `excludeStudentIds` is provided on a term item, active/inactive status is synced for that term cohort (blocked if an excluded student already has a hall ticket or exam seat). When omitted, existing students retain their current `is_active` state."
           },
           "response": []
         },
@@ -604,7 +606,46 @@
                 "examinationSession",
                 "term"
               ]
-            }
+            },
+            "description": "Maps a term/batch to an examination session and syncs examination_session_eligibility snapshots. Accepts optional `studentIds` or `excludeStudentIds` (mutually exclusive) even if the term mapping already exists."
+          },
+          "response": []
+        },
+        {
+          "name": "2.9 Update Examination Session Students Status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"examinationSessionId\": {{examinationSessionId}},\n  \"studentIds\": [101, 102],\n  \"isActive\": true,\n  \"examinationSessionTermId\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseurl}}/examinationSession/students/status",
+              "host": [
+                "{{baseurl}}"
+              ],
+              "path": [
+                "examinationSession",
+                "students",
+                "status"
+              ]
+            },
+            "description": "Re-adds/reactivates (`isActive: true`) or soft-excludes (`isActive: false`) students in `examination_session_eligibility` for an existing session.\n\n- Updates existing rows in-place (`UNIQUE (student_id, examination_session_id)` preserved; never inserts duplicate rows).\n- Inserts missing cohort students if they belong to a mapped session term.\n- Blocks deactivation (`isActive: false`) if the student already has a non-blocked hall ticket or allocated exam seat in the session."
           },
           "response": []
         }

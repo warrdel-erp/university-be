@@ -128,6 +128,7 @@ export async function bulkApproveEligibility(
       examinationSessionId,
       studentId: { [Op.in]: studentIds },
       status: ELIGIBILITY_STATUS.REVIEW,
+      isActive: true,
       ...buildHasRollNumberWhereClause(),
     },
     attributes: ["examinationSessionEligibilityId"],
@@ -179,6 +180,7 @@ export async function getEligibleStudentsForGeneration(
 ) {
   const whereClause = {
     examinationSessionId,
+    isActive: true,
     status: {
       [Op.in]: [ELIGIBILITY_STATUS.READY, ELIGIBILITY_STATUS.APPROVED],
     },
@@ -468,13 +470,159 @@ export async function getSingleEligibilityRecord(
       "examinationSessionEligibilityId",
       "studentId",
       "examinationSessionId",
+      "examinationSessionTermId",
       "status",
+      "isActive",
       "reviewReason",
       "approvedBy",
       "approvedAt",
     ],
     transaction: options.transaction,
   });
+}
+
+export async function getExistingEligibilityMapForSync(
+  examinationSessionId,
+  options = {},
+) {
+  const existingRecords = await scoped(
+    model.examinationSessionEligibilityModel,
+  ).findAll({
+    where: { examinationSessionId: Number(examinationSessionId) },
+    attributes: [
+      "examinationSessionEligibilityId",
+      "studentId",
+      "examinationSessionTermId",
+      "status",
+      "isActive",
+    ],
+    transaction: options.transaction,
+    raw: true,
+  });
+
+  const existingMap = new Map();
+  for (const row of existingRecords) {
+    existingMap.set(Number(row.studentId), {
+      examinationSessionEligibilityId: Number(row.examinationSessionEligibilityId),
+      studentId: Number(row.studentId),
+      examinationSessionTermId:
+        row.examinationSessionTermId != null
+          ? Number(row.examinationSessionTermId)
+          : null,
+      status: row.status,
+      isActive: row.isActive !== false,
+    });
+  }
+  return existingMap;
+}
+
+export async function updateEligibilityFieldsById(
+  examinationSessionEligibilityId,
+  patch,
+  options = {},
+) {
+  return scoped(model.examinationSessionEligibilityModel).update(patch, {
+    where: {
+      examinationSessionEligibilityId: Number(examinationSessionEligibilityId),
+    },
+    transaction: options.transaction,
+    individualHooks: Boolean(options.individualHooks),
+  });
+}
+
+export async function findStudentsWithHallTicketOrSeatInSession(
+  examinationSessionId,
+  studentIds,
+  options = {},
+) {
+  if (!studentIds || studentIds.length === 0) return [];
+  const numericSessionId = Number(examinationSessionId);
+  const numericStudentIds = studentIds.map(Number);
+
+  const [tickets, seats] = await Promise.all([
+    scoped(model.studentHallTicketModel).findAll({
+      where: {
+        examinationSessionId: numericSessionId,
+        studentId: { [Op.in]: numericStudentIds },
+        isBlocked: false,
+      },
+      attributes: ["studentId"],
+      raw: true,
+      transaction: options.transaction,
+    }),
+    model.studentExamSeatModel.findAll({
+      where: {
+        studentId: { [Op.in]: numericStudentIds },
+      },
+      attributes: ["studentId"],
+      include: [
+        {
+          model: model.examScheduleRoomCapacityModel,
+          as: "roomCapacity",
+          required: true,
+          attributes: [],
+          include: [
+            {
+              model: model.examScheduleModel,
+              as: "examSchedule",
+              required: true,
+              attributes: [],
+              where: {
+                examinationSessionId: numericSessionId,
+                ...buildScope(model.examScheduleModel),
+              },
+            },
+          ],
+        },
+      ],
+      raw: true,
+      transaction: options.transaction,
+    }),
+  ]);
+
+  const blockedSet = new Set();
+  for (const t of tickets) {
+    blockedSet.add(Number(t.studentId));
+  }
+  for (const s of seats) {
+    blockedSet.add(Number(s.studentId));
+  }
+  return Array.from(blockedSet);
+}
+
+export async function deleteEligibilityRecordsBySessionAndTerm(
+  examinationSessionId,
+  examinationSessionTermId,
+  options = {},
+) {
+  return scoped(model.examinationSessionEligibilityModel).destroy({
+    where: {
+      examinationSessionId: Number(examinationSessionId),
+      examinationSessionTermId: Number(examinationSessionTermId),
+    },
+    transaction: options.transaction,
+  });
+}
+
+export async function getEligibilityIdsBySessionAndTerm(
+  examinationSessionId,
+  examinationSessionTermId,
+  options = {},
+) {
+  const rows = await scoped(model.examinationSessionEligibilityModel).findAll({
+    where: {
+      examinationSessionId: Number(examinationSessionId),
+      examinationSessionTermId: Number(examinationSessionTermId),
+    },
+    attributes: ["studentId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+  const ids = [];
+  for (const row of rows) {
+    ids.push(Number(row.studentId));
+  }
+  return ids;
 }
 
 export async function getEligibilityStatusesMap(
@@ -518,7 +666,9 @@ export async function syncEligibilityRecords(
       academicYearId: student.academicYearId,
       studentId: student.studentId,
       examinationSessionId: Number(examinationSessionId),
+      examinationSessionTermId: student.examinationSessionTermId ?? null,
       status: isReady ? ELIGIBILITY_STATUS.READY : ELIGIBILITY_STATUS.REVIEW,
+      isActive: student.isActive !== undefined ? Boolean(student.isActive) : true,
       reviewReason: isReady ? null : student.reviewReason,
     });
     existingMap.set(

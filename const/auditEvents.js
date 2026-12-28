@@ -297,6 +297,7 @@ export const AUDIT_EVENTS = Object.freeze({
     EXAMINATION_SESSION_DELETE                   : "Examination Session Delete",
     EXAMINATION_SESSION_TERM_CREATE              : "Examination Session Term Create",
     EXAMINATION_SESSION_TERM_DELETE              : "Examination Session Term Delete",
+    EXAMINATION_SESSION_STUDENTS_STATUS_UPDATE   : "Examination Session Students Status Update",
     EXAMINATION_SESSION_MARKS_SAVE               : "Examination Session Marks Save",
     EXAMINATION_SESSION_MARKS_STATUS_UPDATE      : "Examination Session Marks Status Update",
 

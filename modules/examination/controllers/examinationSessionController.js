@@ -84,7 +84,10 @@ export const deleteExaminationSession = async (req, res) => {
 
 export const createExaminationSessionTerm = async (req, res) => {
   try {
-    const result = await examinationSessionServices.createExaminationSessionTerm(req.body);
+    const result = await examinationSessionServices.createExaminationSessionTerm(
+      req.body,
+      { userId: req.user?.userId || req.user?.id || null, user: req.user },
+    );
     return SuccessResponse(res, 201, "Examination session term mapping created successfully", result);
   } catch (error) {
     console.error("Error creating examination session term:", error);
@@ -389,6 +392,33 @@ export const updateExaminationSessionSubjectMarksStatus = async (req, res) => {
       res,
       statusCode,
       error.message || "Failed to update subject marks status",
+    );
+  }
+};
+
+export const updateExaminationSessionStudentsStatus = async (req, res) => {
+  try {
+    const result =
+      await examinationSessionServices.updateExaminationSessionStudentsStatus(
+        req.body,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Examination session students status updated successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error updating examination session students status:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to update examination session students status",
     );
   }
 };

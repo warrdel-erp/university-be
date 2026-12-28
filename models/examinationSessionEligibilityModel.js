@@ -5,6 +5,7 @@ import instituteModel from "./instituteModel.js";
 import acedmicYearModel from "./acedmicYearModel.js";
 import studentModel from "./studentModel.js";
 import examinationSessionModel from "./examinationSessionModel.js";
+import examinationSessionTermModel from "./examinationSessionTermModel.js";
 import userModel from "./userModel.js";
 
 const examinationSessionEligibilityModel = sequelize.define(
@@ -61,11 +62,26 @@ const examinationSessionEligibilityModel = sequelize.define(
         key: "examination_session_id",
       },
     },
+    examinationSessionTermId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+      field: "examination_session_term_id",
+      references: {
+        model: examinationSessionTermModel,
+        key: "examination_session_term_id",
+      },
+    },
     status: {
       type: DataTypes.ENUM("READY", "REVIEW", "BLOCKED", "APPROVED"),
       allowNull: false,
       defaultValue: "REVIEW",
       field: "status",
+    },
+    isActive: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: true,
+      field: "is_active",
     },
     temporaryRollNumber: {
       type: DataTypes.STRING(100),
@@ -155,6 +171,10 @@ const examinationSessionEligibilityModel = sequelize.define(
         unique: true,
         fields: ["examination_session_id", "temporary_roll_number"],
         name: "uq_elig_session_temp_roll",
+      },
+      {
+        fields: ["examination_session_id", "examination_session_term_id", "is_active"],
+        name: "idx_exam_eligibility_session_term_active",
       },
     ],
   },

@@ -390,6 +390,15 @@ examinationSessionModel.hasMany(examinationSessionEligibilityModel, {
   as: "examinationSessionEligibilities",
 });
 
+examinationSessionEligibilityModel.belongsTo(examinationSessionTermModel, {
+  foreignKey: "examination_session_term_id",
+  as: "examinationSessionTerm",
+});
+examinationSessionTermModel.hasMany(examinationSessionEligibilityModel, {
+  foreignKey: "examination_session_term_id",
+  as: "examinationSessionEligibilities",
+});
+
 examinationSessionEligibilityModel.belongsTo(userModel, {
   foreignKey: "approved_by",
   as: "approver",

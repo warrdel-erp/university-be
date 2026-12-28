@@ -11,6 +11,41 @@ import {
 
 const router = Router();
 
+const positiveIntIdSchema = z.coerce
+  .number()
+  .int()
+  .positive({ message: "studentId must be a positive integer" });
+
+const studentIdArraySchema = z
+  .array(positiveIntIdSchema)
+  .optional()
+  .transform((arr) =>
+    arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
+  );
+
+const sessionTermInputSchema = z
+  .object({
+    term: z.number().int().positive(),
+    batchId: z.number().int().positive({
+      message: "batchId must be a positive number",
+    }),
+    includeElectives: z.boolean().optional(),
+    remarks: z.string().optional(),
+    studentIds: studentIdArraySchema,
+    excludeStudentIds: studentIdArraySchema,
+  })
+  .refine(
+    (data) =>
+      !(
+        data.studentIds !== undefined &&
+        data.excludeStudentIds !== undefined
+      ),
+    {
+      message:
+        "Provide either studentIds or excludeStudentIds per term, not both",
+    },
+  );
+
 const sessionBodyObject = z.object({
   assessmentTypeId: z.number({
     required_error: "assessmentTypeId is required",
@@ -43,18 +78,7 @@ const sessionBodyObject = z.object({
   moderationWorkflow: z.boolean().optional(),
   allowRevaluation: z.boolean().optional(),
   status: z.enum(["Draft", "Published"]).optional(),
-  terms: z
-    .array(
-      z.object({
-        term: z.number().int().positive(),
-        batchId: z.number().int().positive({
-          message: "batchId must be a positive number",
-        }),
-        includeElectives: z.boolean().optional(),
-        remarks: z.string().optional(),
-      }),
-    )
-    .optional(),
+  terms: z.array(sessionTermInputSchema).optional(),
 });
 
 const createSessionSchema = {
@@ -146,26 +170,65 @@ const getSessionsSchema = {
 };
 
 const createTermSchema = {
-  body: z.object({
-    examinationSessionId: z.number({
-      required_error: "examinationSessionId is required",
-    }),
-    term: z
-      .number({
-        required_error: "term is required",
-      })
-      .int()
-      .positive(),
-    batchId: z
-      .number({
-        required_error: "batchId is required",
-      })
-      .int()
-      .positive({
-        message: "batchId must be a positive number",
+  body: z
+    .object({
+      examinationSessionId: z.number({
+        required_error: "examinationSessionId is required",
       }),
-    includeElectives: z.boolean().optional(),
-    remarks: z.string().optional(),
+      term: z
+        .number({
+          required_error: "term is required",
+        })
+        .int()
+        .positive(),
+      batchId: z
+        .number({
+          required_error: "batchId is required",
+        })
+        .int()
+        .positive({
+          message: "batchId must be a positive number",
+        }),
+      includeElectives: z.boolean().optional(),
+      remarks: z.string().optional(),
+      studentIds: studentIdArraySchema,
+      excludeStudentIds: studentIdArraySchema,
+    })
+    .refine(
+      (data) =>
+        !(
+          data.studentIds !== undefined &&
+          data.excludeStudentIds !== undefined
+        ),
+      {
+        message:
+          "Provide either studentIds or excludeStudentIds, not both",
+      },
+    ),
+};
+
+const updateSessionStudentsStatusSchema = {
+  body: z.object({
+    examinationSessionId: z.coerce
+      .number({
+        required_error: "examinationSessionId is required",
+      })
+      .int()
+      .positive("examinationSessionId must be a positive number"),
+    studentIds: z
+      .array(positiveIntIdSchema, {
+        required_error: "studentIds is required",
+      })
+      .min(1, "studentIds must contain at least one studentId")
+      .transform((arr) => Array.from(new Set(arr.map((id) => Number(id))))),
+    isActive: z.boolean({
+      required_error: "isActive is required",
+    }),
+    examinationSessionTermId: z.coerce
+      .number()
+      .int()
+      .positive("examinationSessionTermId must be a positive number")
+      .optional(),
   }),
 };
 const deleteTermSchema = {
@@ -518,6 +581,13 @@ router.patch(
   userAuth,
   validate(updateSubjectMarksStatusSchema),
   examinationSessionController.updateExaminationSessionSubjectMarksStatus,
+);
+
+router.patch(
+  "/students/status",
+  userAuth,
+  validate(updateSessionStudentsStatusSchema),
+  examinationSessionController.updateExaminationSessionStudentsStatus,
 );
 
 export default router;
