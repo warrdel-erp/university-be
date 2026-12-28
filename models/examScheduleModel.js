@@ -77,12 +77,12 @@ const examScheduleModel = sequelize.define(
         },
         examDate: {
             type: DataTypes.DATEONLY,
-            allowNull: false,
+            allowNull: true,
             field: 'exam_date'
         },
         examTime: {
             type: DataTypes.TIME,
-            allowNull: false,
+            allowNull: true,
             field: 'exam_time'
         },
         type: {
@@ -91,7 +91,7 @@ const examScheduleModel = sequelize.define(
         },
         duration: {
             type: DataTypes.STRING,
-            allowNull: false
+            allowNull: true
         },
         maximumMarks: {
             type: DataTypes.INTEGER,
@@ -100,7 +100,7 @@ const examScheduleModel = sequelize.define(
         },
         examinationSessionSlotId: {
             type: DataTypes.BIGINT,
-            allowNull: false,
+            allowNull: true,
             field: 'examination_session_slot_id',
             references: {
                 model: 'examination_session_slot',

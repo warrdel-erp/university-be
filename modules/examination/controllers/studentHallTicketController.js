@@ -115,7 +115,12 @@ export async function previewStudentHallTicket(req, res) {
 
 export async function getHallTicketByQr(req, res) {
     try {
-        const result = await studentHallTicketServices.getHallTicketDetailsByQr(req.query.qr);
+        const examScheduleId =
+            req.query.examScheduleId != null ? Number(req.query.examScheduleId) : null;
+        const result = await studentHallTicketServices.getHallTicketDetailsByQr(
+            req.query.qr,
+            { examScheduleId },
+        );
         if (!result) return ErrorResponse(res, 404, "Hall ticket not found");
         return SuccessResponse(res, 200, "Hall ticket fetched successfully", result);
     } catch (error) {

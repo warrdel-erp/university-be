@@ -2,13 +2,31 @@ import * as teacherExamAssignmentServices from "../services/teacherExamAssignmen
 import { SuccessResponse, ErrorResponse } from "../../../utility/response.js";
 
 export async function assignTeacherToExam(req, res) {
-    const { examScheduleId, userId, deadline } = req.body;
+    const {
+        examScheduleId,
+        examinationSessionId,
+        subjectId,
+        batchId,
+        term,
+        curriculumSubjectTermMappingId,
+        subjectComponentMappingId,
+        type,
+        userId,
+        deadline,
+    } = req.body;
     const createdBy = req.user.userId;
     const updatedBy = req.user.userId;
 
     try {
         const assignment = await teacherExamAssignmentServices.assignExam({
             examScheduleId,
+            examinationSessionId,
+            subjectId,
+            batchId,
+            term,
+            curriculumSubjectTermMappingId,
+            subjectComponentMappingId,
+            type,
             userId,
             deadline,
             createdBy,

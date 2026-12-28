@@ -1,7 +1,7 @@
 import sequelize from "../database/sequelizeConfig.js";
 import { DataTypes } from "sequelize";
 import users from "./userModel.js";
-import { questionStatus } from "../constant.js";
+import { QUESTION_PAPER_STATUSES } from "../constant.js";
 
 
 const questionPaperModel = sequelize.define(
@@ -46,7 +46,7 @@ const questionPaperModel = sequelize.define(
             },
         },
         status: {
-            type: DataTypes.ENUM(...questionStatus),
+            type: DataTypes.ENUM(...QUESTION_PAPER_STATUSES),
             allowNull: false,
             defaultValue: "Pending",
             field: "status",

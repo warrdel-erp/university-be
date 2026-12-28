@@ -302,6 +302,30 @@ export async function addExamSchedule(examDetail, options = {}) {
       throw new Error("No examination session found for the selected exam date.");
     }
 
+    const existingPlaceholder = await scoped(model.examScheduleModel).findOne({
+      where: {
+        examinationSessionId: examinationSession.examinationSessionId,
+        subjectId: Number(examDetail.subjectId),
+        examDate: null,
+        examTime: null,
+        ...(examDetail.curriculumSubjectTermMappingId != null
+          ? { curriculumSubjectTermMappingId: Number(examDetail.curriculumSubjectTermMappingId) }
+          : {}),
+      },
+      transaction: options.transaction,
+    });
+
+    if (existingPlaceholder) {
+      await existingPlaceholder.update(
+        {
+          ...examDetail,
+          examinationSessionId: examinationSession.examinationSessionId,
+        },
+        { transaction: options.transaction },
+      );
+      return existingPlaceholder;
+    }
+
     return await scoped(model.examScheduleModel).create(
       {
         ...examDetail,

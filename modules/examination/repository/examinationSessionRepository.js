@@ -60,6 +60,7 @@ async function findExaminationSessionIdsByLifecycleStatus(
 ) {
   if (lifecycleStatus === "running") {
     const rows = await scoped(model.examScheduleModel).findAll({
+      where: { examDate: { [Op.ne]: null } },
       attributes: ["examinationSessionId"],
       group: ["examinationSessionId"],
       raw: true,
@@ -650,7 +651,10 @@ export async function findTeacherAssignmentsByExamSchedules(examScheduleIds, opt
 export async function findQuestionPapersByExamSchedules(examScheduleIds, options = {}) {
   if (!examScheduleIds.length) return [];
   return scoped(model.questionPaperModel).findAll({
-    where: { examScheduleId: { [Op.in]: examScheduleIds } },
+    where: {
+      examScheduleId: { [Op.in]: examScheduleIds },
+      status: { [Op.ne]: "Draft" },
+    },
     attributes: ["id", "name", "examScheduleId", "createdBy", "updatedBy", "status", "finalApproval", "createdAt", "updatedAt"],
     include: [
       {
@@ -878,6 +882,7 @@ export async function findSchedulesForSkuStats(examinationSessionId, options = {
   return scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
+      ...(options.includeUnscheduled ? {} : { examDate: { [Op.ne]: null } }),
     },
     attributes: [
       "examScheduleId",
@@ -915,6 +920,7 @@ export async function findExamSchedulesForTimeline(
   return scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
+      examDate: { [Op.ne]: null },
     },
     attributes: [
       "examScheduleId",
@@ -1005,7 +1011,10 @@ export async function publishExamSchedulesByIds(examScheduleIds, userId, options
 export async function findQuestionPapersCountForSchedules(examScheduleIds, options = {}) {
   if (!examScheduleIds.length) return { total: 0, approved: 0 };
 
-  const whereBase = { examScheduleId: { [Op.in]: examScheduleIds } };
+  const whereBase = {
+    examScheduleId: { [Op.in]: examScheduleIds },
+    status: { [Op.ne]: QUESTION_STATUS.DRAFT },
+  };
   const [total, approved] = await Promise.all([
     scoped(model.questionPaperModel).count({
       where: whereBase,
@@ -1904,6 +1913,7 @@ export async function getDashboardOverviewStats({
   const schedules = await scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: { [Op.in]: sessionIds },
+      examDate: { [Op.ne]: null },
       [Op.or]: buildExamScheduleTermScopeOr(terms, {
         includeExaminationSessionId: true,
       }),

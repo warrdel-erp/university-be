@@ -271,10 +271,13 @@ export const SUBJECT_CATEGORIES = [
 export const questionStatus = ["Pending", "Approved", "Rejected"];
 
 export const QUESTION_STATUS = {
+  DRAFT: "Draft",
   PENDING: "Pending",
   APPROVED: "Approved",
   REJECTED: "Rejected",
 };
+
+export const QUESTION_PAPER_STATUSES = [...questionStatus, QUESTION_STATUS.DRAFT];
 export const questionTypes = {
   MCQ: "mcq",
   THEORY: "theory",

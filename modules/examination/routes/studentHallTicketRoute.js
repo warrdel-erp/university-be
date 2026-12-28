@@ -68,7 +68,8 @@ const previewTemporaryRollQuerySchema = z.object({
 });
 
 const qrQuerySchema = z.object({
-    qr: z.string().min(1, "qr is required")
+    qr: z.string().min(1, "qr is required"),
+    examScheduleId: z.coerce.number().int("examScheduleId must be an integer").positive("examScheduleId must be greater than 0").optional(),
 });
 
 const reviewFilterEnum = z.enum(HALL_TICKET_REVIEW_FILTERS);
