@@ -1779,7 +1779,12 @@ function flattenHallTicketDetail(
 async function fetchHallTicketWithSchedules(
   ticket,
   transaction,
-  { resolvedTerm = null, resolvedSessionId = null, eligibilityRecord = null } = {},
+  {
+    resolvedTerm = null,
+    resolvedSessionId = null,
+    eligibilityRecord = null,
+    examScheduleId = null,
+  } = {},
 ) {
   const student = ticket.student;
   if (!student) {
@@ -1826,8 +1831,15 @@ async function fetchHallTicketWithSchedules(
       transaction,
     );
 
+  const filteredSchedules =
+    examScheduleId != null
+      ? schedules.filter(
+          (schedule) => Number(schedule.examScheduleId) === Number(examScheduleId),
+        )
+      : schedules;
+
   const examScheduleIds = [];
-  for (const schedule of schedules) {
+  for (const schedule of filteredSchedules) {
     if (schedule.examScheduleId != null) {
       examScheduleIds.push(schedule.examScheduleId);
     }
@@ -1848,7 +1860,7 @@ async function fetchHallTicketWithSchedules(
 
   return flattenHallTicketDetail(
     ticket,
-    schedules,
+    filteredSchedules,
     mappedScheduleIds,
     roomSeatingMap,
     term,
@@ -1993,11 +2005,12 @@ export async function getHallTicketById(id) {
   });
 }
 
-export async function getHallTicketDetailsByQr(qr) {
+export async function getHallTicketDetailsByQr(qr, options = {}) {
+  const { examScheduleId = null } = options;
   return await sequelize.transaction(async (transaction) => {
     const ticket = await studentHallTicketRepository.getHallTicketByQr(qr, transaction);
     if (!ticket) return null;
-    return fetchHallTicketWithSchedules(ticket, transaction);
+    return fetchHallTicketWithSchedules(ticket, transaction, { examScheduleId });
   });
 }
 
