@@ -422,8 +422,14 @@ export async function mapAnswerSheetQr(qr, studentId, examScheduleId) {
       },
     );
   } catch (error) {
-    if (error instanceof UniqueConstraintError) {
-      {
+    if (error instanceof UniqueConstraintError || error?.name === "SequelizeUniqueConstraintError") {
+      const constraintMsg = `${error.parent?.sqlMessage || ""} ${error.message || ""}`;
+      const fieldKeys = Object.keys(error.fields || {});
+      const isStudentExamPairConflict =
+        constraintMsg.includes("uq_answer_sheet_qr_student_exam") ||
+        (fieldKeys.some((k) => k === "student_id" || k === "studentId") &&
+          fieldKeys.some((k) => k === "exam_schedule_id" || k === "examScheduleId"));
+      if (isStudentExamPairConflict) {
         const err = new Error("This student is already assigned to this exam schedule");
         err.statusCode = 409;
         throw err;
