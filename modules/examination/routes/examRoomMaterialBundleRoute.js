@@ -115,9 +115,9 @@ const updateItemsSchema = {
           plannedQuantity: z.number().int().min(0).optional(),
           issuedQuantity: z.number().int().min(0).optional(),
           usedQuantity: z.number().int().min(0).optional(),
-          unusedQuantity: z.number().int().min(0).optional(),
+          unusedQuantity: z.number().int().min(0).nullable().optional(),
           returnedQuantity: z.number().int().min(0).optional(),
-          damagedQuantity: z.number().int().min(0).optional(),
+          damagedQuantity: z.number().int().min(0).nullable().optional(),
           remarks: z.string().optional(),
         }),
       )

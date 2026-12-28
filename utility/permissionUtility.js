@@ -38,8 +38,9 @@ export function isPermissionAllowedForScope(permissionKey, roleScope) {
 
 /**
  * Scope a permission actually runs at for a role:
- * - If the permission is a personal 'MY' permission, it runs at 'MY' scope regardless of the role.
- * - For organizational permissions, it runs at the role's scope if supported, or the widest scope below it.
+ * - On a 'MY' role, permissions run at 'MY'.
+ * - On an organizational role, organizational permissions run at the role's scope (or widest supported scope below it),
+ *   while personal 'MY'-only permissions still run at 'MY'.
  */
 export function getEffectiveScope(permissionKey, roleScope) {
   const perm = PERMISSIONS[permissionKey];
@@ -51,7 +52,7 @@ export function getEffectiveScope(permissionKey, roleScope) {
     throw new Error(`Permission '${permissionKey}' does not have any possibleScopes configured.`);
   }
 
-  if (roleScope === SCOPES.MY || possible.includes(SCOPES.MY)) {
+  if (roleScope === SCOPES.MY) {
     return SCOPES.MY;
   }
 
@@ -59,7 +60,13 @@ export function getEffectiveScope(permissionKey, roleScope) {
   const below = SCOPE_ORDER.filter(
     (s) => possible.includes(s) && scopeRank(s) < scopeRank(roleScope),
   );
-  return below.length ? below[below.length - 1] : roleScope;
+  if (below.length) return below[below.length - 1];
+
+  if (possible.includes(SCOPES.MY)) {
+    return SCOPES.MY;
+  }
+
+  return roleScope;
 }
 
 /**
