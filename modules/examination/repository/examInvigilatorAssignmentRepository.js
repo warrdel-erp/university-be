@@ -1286,3 +1286,20 @@ export async function getEligibilitiesForSessionStudents(
     transaction: options.transaction,
   });
 }
+
+export async function getMappedAnswerSheetQrsForStudentsAndSchedules(
+  studentIds,
+  examScheduleIds,
+  options = {},
+) {
+  if (!studentIds?.length || !examScheduleIds?.length) return [];
+  return scoped(model.answerSheetQrModel).findAll({
+    where: {
+      studentId: { [Op.in]: studentIds.map(Number) },
+      examScheduleId: { [Op.in]: examScheduleIds.map(Number) },
+    },
+    attributes: ["id", "qr", "studentId", "examScheduleId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+}

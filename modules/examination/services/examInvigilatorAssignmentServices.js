@@ -315,11 +315,16 @@ export async function getMyAssignmentStudents(
 
   const capacityMap = new Map();
   const capacityIds = [];
+  const examScheduleIdsSet = new Set();
   const subjectsById = new Map();
   for (const rc of capacities) {
     const capId = Number(rc.examScheduleRoomCapacityId);
     capacityMap.set(capId, rc);
     capacityIds.push(capId);
+    const scheduleId = Number(rc.examSchedule?.examScheduleId);
+    if (Number.isInteger(scheduleId) && scheduleId > 0) {
+      examScheduleIdsSet.add(scheduleId);
+    }
     const subject = rc.examSchedule?.subjectSchedule;
     if (subject && subject.subjectId != null && !subjectsById.has(Number(subject.subjectId))) {
       subjectsById.set(Number(subject.subjectId), {
@@ -330,6 +335,7 @@ export async function getMyAssignmentStudents(
     }
   }
   const subjects = Array.from(subjectsById.values())?.[0] || [];
+  const examScheduleIds = [...examScheduleIdsSet];
 
   const seats = capacityIds.length
     ? await examInvigilatorAssignmentRepository.getStudentSeatsByCapacityIds(
@@ -339,22 +345,41 @@ export async function getMyAssignmentStudents(
     : [];
 
   const studentIds = [...new Set(seats.map((seat) => Number(seat.studentId)))];
-  const eligibilities = studentIds.length
-    ? await examInvigilatorAssignmentRepository.getEligibilitiesForSessionStudents(
-        slot.examinationSessionId,
-        studentIds,
-        options,
-      )
-    : [];
+  const [eligibilities, mappedAnswerSheets] = await Promise.all([
+    studentIds.length
+      ? examInvigilatorAssignmentRepository.getEligibilitiesForSessionStudents(
+          slot.examinationSessionId,
+          studentIds,
+          options,
+        )
+      : [],
+    studentIds.length && examScheduleIds.length
+      ? examInvigilatorAssignmentRepository.getMappedAnswerSheetQrsForStudentsAndSchedules(
+          studentIds,
+          examScheduleIds,
+          options,
+        )
+      : [],
+  ]);
 
   const eligibilityByStudentId = new Map();
   for (const elig of eligibilities) {
     eligibilityByStudentId.set(Number(elig.studentId), elig);
   }
 
+  const mappedAnswerSheetByPair = new Map();
+  for (const qrRow of mappedAnswerSheets) {
+    if (qrRow.studentId == null || qrRow.examScheduleId == null) continue;
+    mappedAnswerSheetByPair.set(
+      `${Number(qrRow.studentId)}_${Number(qrRow.examScheduleId)}`,
+      qrRow,
+    );
+  }
+
   const normalizedSearch = search?.trim().toLowerCase();
   const allStudents = [];
   const students = [];
+  let mappedStudentsCount = 0;
 
   for (const seat of seats) {
     const student = seat.student || {};
@@ -379,6 +404,19 @@ export async function getMyAssignmentStudents(
       .map((part) => part.trim())
       .join(" ");
 
+    const examScheduleId = schedule?.examScheduleId ?? null;
+    const mappedPairKey =
+      examScheduleId != null
+        ? `${Number(seat.studentId)}_${Number(examScheduleId)}`
+        : null;
+    const mappedAnswerSheet = mappedPairKey
+      ? mappedAnswerSheetByPair.get(mappedPairKey) || null
+      : null;
+    const isAnswerSheetMapped = Boolean(mappedAnswerSheet);
+    if (isAnswerSheetMapped) {
+      mappedStudentsCount += 1;
+    }
+
     const item = {
       studentExamSeatId: seat.studentExamSeatId,
       studentId: seat.studentId,
@@ -391,8 +429,12 @@ export async function getMyAssignmentStudents(
       rollNumber: rollInfo.rollNumber || null,
       isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
       studentName: studentName || null,
-      examScheduleId: schedule?.examScheduleId ?? null,
+      examScheduleId,
       examScheduleRoomCapacityId: seat.examScheduleRoomCapacityId,
+      isAnswerSheetMapped,
+      isMapped: isAnswerSheetMapped,
+      answerSheetQrId: mappedAnswerSheet ? mappedAnswerSheet.id : null,
+      answerSheetQr: mappedAnswerSheet ? mappedAnswerSheet.qr : null,
     };
 
     allStudents.push(item);
@@ -442,6 +484,8 @@ export async function getMyAssignmentStudents(
       : null,
     subjects,
     totalStudents: allStudents.length,
+    mappedStudentsCount,
+    unmappedStudentsCount: allStudents.length - mappedStudentsCount,
     students,
   };
 }
