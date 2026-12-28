@@ -533,7 +533,10 @@ async function resolveSessionWorkflowProgress(examinationSessionId, status, opti
     }
 
     const schedules = await scoped(model.examScheduleModel).findAll({
-      where: { examinationSessionId: sessionId },
+      where: {
+        examinationSessionId: sessionId,
+        examDate: { [Op.ne]: null },
+      },
       attributes: ["examScheduleId", "examDate"],
       raw: true,
       transaction: options.transaction,
@@ -2439,8 +2442,8 @@ export async function getExaminationStructure(
 
 export async function getMappedSubjectsBySessionAndTermNeed(params, options = {}) {
   return getMappedSubjectsBySessionAndTerm(
-    { ...params, isExamScheduled: true },
-    options,
+    { ...params },
+    { ...options, allowUnpublishedSession: true },
   );
 }
 
@@ -2493,6 +2496,7 @@ export async function getMappedSubjectsBySessionAndTerm(
     isModerationActive !== undefined;
 
   if (
+    !options.allowUnpublishedSession &&
     hasPublishedOnlyFilter &&
     examinationSession.status !== EXAMINATION_SESSION_STATUS.PUBLISHED
   ) {
@@ -3135,9 +3139,12 @@ export async function getMappedSubjectsBySessionAndTerm(
       scheduleBySubjectCbtm.get(subjectKey) ||
       scheduleBySubjectCbtm.get(`${Number(subject.subjectId)}_0`);
     const hasSchedule = !!plainSched;
+    const isDateTimeScheduled = Boolean(
+      plainSched && plainSched.examDate && plainSched.examTime,
+    );
 
-    if (isExamScheduled === true && !hasSchedule) continue;
-    if (isExamScheduled === false && hasSchedule) continue;
+    if (isExamScheduled === true && !isDateTimeScheduled) continue;
+    if (isExamScheduled === false && isDateTimeScheduled) continue;
 
     let schedInfo = null;
     const subjectSessionId = subjectSessionMap.get(subject.subjectId) || null;
@@ -3250,10 +3257,10 @@ export async function getMappedSubjectsBySessionAndTerm(
       roomCapacity,
       studentCount,
       published,
-      hasSchedule,
+      hasSchedule: isDateTimeScheduled,
     });
 
-    const needsScheduling = !hasSchedule;
+    const needsScheduling = !isDateTimeScheduled;
     const roomPending = flags.roomPending;
     const needsRoom = flags.needsRoom;
     // ready = scheduled + enough room capacity + not yet published (publishable only)
@@ -3313,6 +3320,8 @@ export async function getMappedSubjectsBySessionAndTerm(
       } else {
         isAssigned = true;
       }
+    } else {
+      isNotAssigned = true;
     }
 
     // Room filters use boolean flags; paper filters use assignment/paper state.
@@ -3377,7 +3386,7 @@ export async function getMappedSubjectsBySessionAndTerm(
         ? mappingInfo.sessionCourseMappingId
         : null,
       studentCount,
-      isExamScheduled: hasSchedule,
+      isExamScheduled: isDateTimeScheduled,
       examScheduleId: schedInfo ? schedInfo.examScheduleId : null,
       needsScheduling,
       roomPending,
@@ -3444,16 +3453,17 @@ export async function getQuestionPaperSummary(
 
   const schedules = await scoped(model.examScheduleModel).findAll({
     where: { examinationSessionId: parsedSessionId },
-    attributes: ["examScheduleId", "subjectId"],
+    attributes: ["examScheduleId", "subjectId", "examDate", "examTime"],
     transaction: options.transaction,
   });
   const totalExamSchedule = schedules.length;
+  const unscheduledCount = Math.max(0, totalCourses - totalExamSchedule);
 
   if (totalExamSchedule === 0) {
     return {
       totalCourses,
       totalExamSchedule: 0,
-      notAssigned: 0,
+      notAssigned: unscheduledCount,
       awaitingSubmission: 0,
       withModerator: 0,
       changesRequested: 0,
@@ -3493,7 +3503,7 @@ export async function getQuestionPaperSummary(
     questionPapersByScheduleId.get(qp.examScheduleId).push(qp);
   }
 
-  let notAssigned = 0;
+  let notAssigned = unscheduledCount;
   let awaitingSubmission = 0;
   let withModerator = 0;
   let changesRequested = 0;
@@ -3635,16 +3645,18 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
     throw createBadRequestError("Invalid examinationSessionId");
   }
 
-  const [schedules, mappedSubjects] = await Promise.all([
+  const [allSchedules, mappedSubjects] = await Promise.all([
     examinationSessionRepository.findSchedulesForSkuStats(
       parsedSessionId,
-      options,
+      { ...options, includeUnscheduled: true },
     ),
     getMappedSubjectsBySessionAndTerm(
       { examinationSessionId: parsedSessionId },
       { ...options, skipTeacherAndPaperEnrichment: true },
     ),
   ]);
+
+  const schedules = allSchedules.filter((schedule) => schedule.examDate != null);
 
   let scheduledSubjectsCount = 0;
   let needsSchedulingSubjectsCount = 0;
@@ -3685,7 +3697,7 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
   const totalExamSchedule = toIntegerNumber(schedules.length);
 
   const examScheduleIds = [];
-  for (const schedule of schedules) {
+  for (const schedule of allSchedules) {
     examScheduleIds.push(schedule.examScheduleId);
   }
 
@@ -4050,8 +4062,12 @@ export async function getPlanningOverview(examinationSessionId) {
   }
 
   let publishedExams = 0;
+  let scheduledWithDateCount = 0;
   for (const schedule of schedules) {
     const plain = toPlain(schedule);
+    if (plain.examDate && plain.examTime) {
+      scheduledWithDateCount = toIntegerNumber(decimalAdd(scheduledWithDateCount, 1));
+    }
     if (Boolean(plain.published) || plain.published === 1) {
       publishedExams = toIntegerNumber(decimalAdd(publishedExams, 1));
     }
@@ -4068,7 +4084,7 @@ export async function getPlanningOverview(examinationSessionId) {
     statusLabel: stageStatus(publishedPercentage),
     overallProgressPercentage: overallPercentage,
     totalExams: totalSubjects,
-    scheduledExams: toIntegerNumber(schedules.length),
+    scheduledExams: scheduledWithDateCount,
     publishedExams,
     publishedPercentage,
     stages: {
