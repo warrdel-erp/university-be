@@ -16,9 +16,25 @@ module.exports = {
         type: Sequelize.BIGINT,
         allowNull: true,
         after: "examination_session_id",
+      });
+    }
+
+    const [existingFkRows] = await sequelize.query(`
+      SELECT CONSTRAINT_NAME AS constraintName
+      FROM information_schema.KEY_COLUMN_USAGE
+      WHERE TABLE_SCHEMA = DATABASE()
+        AND TABLE_NAME = 'examination_session_eligibility'
+        AND COLUMN_NAME = 'examination_session_term_id'
+        AND REFERENCED_TABLE_NAME IS NOT NULL
+    `);
+    if (!existingFkRows.length) {
+      await queryInterface.addConstraint(table, {
+        fields: ["examination_session_term_id"],
+        type: "foreign key",
+        name: "fk_exam_eligibility_session_term",
         references: {
-          model: "examination_session_term",
-          key: "examination_session_term_id",
+          table: "examination_session_term",
+          field: "examination_session_term_id",
         },
         onUpdate: "CASCADE",
         onDelete: "SET NULL",

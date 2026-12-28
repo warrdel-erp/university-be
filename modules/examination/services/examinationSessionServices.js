@@ -1097,27 +1097,41 @@ async function initializeEligibilityRecords(
       matchedSelection.excludeStudentIds !== undefined;
     if (!hasStudentIds && !hasExcludeStudentIds) continue;
 
-    if (hasStudentIds && hasExcludeStudentIds) {
-      throw createBadRequestError(
-        `Term ${est.term}: provide either studentIds or excludeStudentIds, not both.`,
-      );
-    }
-
     const estId = Number(est.examinationSessionTermId);
     const cohortSet = cohortStudentIdsByEstId.get(estId) || new Set();
-    const rawList = hasStudentIds
-      ? matchedSelection.studentIds
-      : matchedSelection.excludeStudentIds;
-    const cleanedSet = new Set();
+
+    const validateCohortList = (rawList) => {
+      const cleanedSet = new Set();
+      const badIds = [];
+      for (const rawId of rawList || []) {
+        const numericId = Number(rawId);
+        if (
+          !Number.isInteger(numericId) ||
+          numericId <= 0 ||
+          !cohortSet.has(numericId)
+        ) {
+          badIds.push(rawId);
+          continue;
+        }
+        cleanedSet.add(numericId);
+      }
+      return { cleanedSet, badIds };
+    };
+
+    const includeSet = new Set();
+    const excludeSet = new Set();
     const invalidIds = [];
 
-    for (const rawId of rawList || []) {
-      const numericId = Number(rawId);
-      if (!Number.isInteger(numericId) || numericId <= 0 || !cohortSet.has(numericId)) {
-        invalidIds.push(rawId);
-        continue;
-      }
-      cleanedSet.add(numericId);
+    if (hasStudentIds) {
+      const res = validateCohortList(matchedSelection.studentIds);
+      for (const id of res.cleanedSet) includeSet.add(id);
+      for (const id of res.badIds) invalidIds.push(id);
+    }
+
+    if (hasExcludeStudentIds) {
+      const res = validateCohortList(matchedSelection.excludeStudentIds);
+      for (const id of res.cleanedSet) excludeSet.add(id);
+      for (const id of res.badIds) invalidIds.push(id);
     }
 
     if (invalidIds.length > 0) {
@@ -1126,9 +1140,29 @@ async function initializeEligibilityRecords(
       );
     }
 
+    if (hasStudentIds && hasExcludeStudentIds) {
+      const overlapIds = [];
+      for (const id of includeSet) {
+        if (excludeSet.has(id)) overlapIds.push(id);
+      }
+      if (overlapIds.length > 0) {
+        throw createBadRequestError(
+          `Term ${est.term}: student ID(s) [${overlapIds.join(", ")}] cannot appear in both studentIds and excludeStudentIds.`,
+        );
+      }
+    }
+
+    let mode = "include";
+    if (hasStudentIds && hasExcludeStudentIds) {
+      mode = "both";
+    } else if (hasExcludeStudentIds) {
+      mode = "exclude";
+    }
+
     explicitSelectionByEstId.set(estId, {
-      mode: hasStudentIds ? "include" : "exclude",
-      idSet: cleanedSet,
+      mode,
+      includeSet,
+      excludeSet,
     });
   }
 
@@ -1188,10 +1222,21 @@ async function initializeEligibilityRecords(
 
     let desiredIsActive = true;
     if (selection) {
-      desiredIsActive =
-        selection.mode === "include"
-          ? selection.idSet.has(studentId)
-          : !selection.idSet.has(studentId);
+      if (selection.mode === "both") {
+        if (selection.includeSet.has(studentId)) {
+          desiredIsActive = true;
+        } else if (selection.excludeSet.has(studentId)) {
+          desiredIsActive = false;
+        } else if (existing) {
+          desiredIsActive = Boolean(existing.isActive);
+        } else {
+          desiredIsActive = false;
+        }
+      } else if (selection.mode === "include") {
+        desiredIsActive = selection.includeSet.has(studentId);
+      } else {
+        desiredIsActive = !selection.excludeSet.has(studentId);
+      }
     } else if (existing) {
       desiredIsActive = Boolean(existing.isActive);
     }
@@ -1550,12 +1595,20 @@ export async function deleteExaminationSession(id, options = {}) {
 export async function createExaminationSessionTerm(termData, options = {}) {
   return withAuditEvent(AUDIT_EVENTS.EXAMINATION_SESSION_TERM_CREATE, async ({ transaction }) => {
     if (
-      termData.studentIds !== undefined &&
-      termData.excludeStudentIds !== undefined
+      Array.isArray(termData.studentIds) &&
+      Array.isArray(termData.excludeStudentIds)
     ) {
-      throw createBadRequestError(
-        "Provide either studentIds or excludeStudentIds, not both.",
-      );
+      const excludeSet = new Set(termData.excludeStudentIds.map(Number));
+      const overlapIds = [];
+      for (const rawId of termData.studentIds) {
+        const numericId = Number(rawId);
+        if (excludeSet.has(numericId)) overlapIds.push(numericId);
+      }
+      if (overlapIds.length > 0) {
+        throw createBadRequestError(
+          `Student ID(s) [${overlapIds.join(", ")}] cannot appear in both studentIds and excludeStudentIds.`,
+        );
+      }
     }
 
     const examinationSessionId = Number(termData.examinationSessionId);
@@ -1842,7 +1895,6 @@ export async function updateExaminationSessionStudentsStatus(
     AUDIT_EVENTS.EXAMINATION_SESSION_STUDENTS_STATUS_UPDATE,
     async ({ transaction }) => {
       const examinationSessionId = Number(data.examinationSessionId);
-      const isActive = Boolean(data.isActive);
       const requestedEstId =
         data.examinationSessionTermId != null
           ? Number(data.examinationSessionTermId)
@@ -1854,27 +1906,95 @@ export async function updateExaminationSessionStudentsStatus(
         data.userId ??
         null;
 
-      const rawStudentIds = Array.isArray(data.studentIds)
-        ? data.studentIds
-        : [];
+      const hasSingleMode =
+        data.studentIds !== undefined || data.isActive !== undefined;
+      const hasSplitMode =
+        data.activeStudentIds !== undefined ||
+        data.inactiveStudentIds !== undefined;
+
+      if (hasSingleMode && hasSplitMode) {
+        throw createBadRequestError(
+          "Provide either (studentIds with isActive) or activeStudentIds/inactiveStudentIds, not mixed.",
+        );
+      }
+
+      const collectUniqueIds = (rawList, fieldName) => {
+        const list = [];
+        const localSeen = new Set();
+        for (const rawId of rawList || []) {
+          const numericId = Number(rawId);
+          if (!Number.isInteger(numericId) || numericId <= 0) {
+            throw createBadRequestError(
+              `${fieldName} must contain positive integers.`,
+            );
+          }
+          if (!localSeen.has(numericId)) {
+            localSeen.add(numericId);
+            list.push(numericId);
+          }
+        }
+        return list;
+      };
+
+      const desiredStatusByStudentId = new Map();
       const targetStudentIds = [];
-      const seenIds = new Set();
-      for (const rawId of rawStudentIds) {
-        const numericId = Number(rawId);
-        if (!Number.isInteger(numericId) || numericId <= 0) {
+      const activeIdsToActivate = [];
+      const inactiveIdsToDeactivate = [];
+
+      if (hasSplitMode) {
+        const activeList = collectUniqueIds(
+          data.activeStudentIds,
+          "activeStudentIds",
+        );
+        const inactiveList = collectUniqueIds(
+          data.inactiveStudentIds,
+          "inactiveStudentIds",
+        );
+        const activeSet = new Set(activeList);
+        const overlapIds = [];
+        for (const sid of inactiveList) {
+          if (activeSet.has(sid)) overlapIds.push(sid);
+        }
+        if (overlapIds.length > 0) {
           throw createBadRequestError(
-            "studentIds must contain positive integers.",
+            `Student ID(s) [${overlapIds.join(", ")}] cannot appear in both activeStudentIds and inactiveStudentIds.`,
           );
         }
-        if (!seenIds.has(numericId)) {
-          seenIds.add(numericId);
-          targetStudentIds.push(numericId);
+        for (const sid of activeList) {
+          desiredStatusByStudentId.set(sid, true);
+          targetStudentIds.push(sid);
+          activeIdsToActivate.push(sid);
         }
-      }
-      if (!targetStudentIds.length) {
-        throw createBadRequestError(
-          "studentIds must contain at least one studentId.",
-        );
+        for (const sid of inactiveList) {
+          desiredStatusByStudentId.set(sid, false);
+          targetStudentIds.push(sid);
+          inactiveIdsToDeactivate.push(sid);
+        }
+        if (!targetStudentIds.length) {
+          throw createBadRequestError(
+            "Provide at least one studentId in activeStudentIds or inactiveStudentIds.",
+          );
+        }
+      } else {
+        if (typeof data.isActive !== "boolean") {
+          throw createBadRequestError("isActive boolean is required.");
+        }
+        const singleIsActive = data.isActive;
+        const list = collectUniqueIds(data.studentIds, "studentIds");
+        if (!list.length) {
+          throw createBadRequestError(
+            "studentIds must contain at least one studentId.",
+          );
+        }
+        for (const sid of list) {
+          desiredStatusByStudentId.set(sid, singleIsActive);
+          targetStudentIds.push(sid);
+          if (singleIsActive) {
+            activeIdsToActivate.push(sid);
+          } else {
+            inactiveIdsToDeactivate.push(sid);
+          }
+        }
       }
 
       const tx = { ...options, transaction };
@@ -1923,7 +2043,11 @@ export async function updateExaminationSessionStudentsStatus(
       let needsCohortLookup = requestedEstId != null;
       for (const sid of targetStudentIds) {
         const existing = existingByStudentId.get(sid);
-        if (!existing || (isActive && existing.examinationSessionTermId == null)) {
+        const targetIsActive = desiredStatusByStudentId.get(sid);
+        if (
+          !existing ||
+          (targetIsActive && existing.examinationSessionTermId == null)
+        ) {
           needsCohortLookup = true;
           break;
         }
@@ -1979,11 +2103,11 @@ export async function updateExaminationSessionStudentsStatus(
         );
       }
 
-      if (!isActive) {
+      if (inactiveIdsToDeactivate.length > 0) {
         const protectedIds =
           await examinationSessionEligibilityRepo.findStudentsWithHallTicketOrSeatInSession(
             examinationSessionId,
-            targetStudentIds,
+            inactiveIdsToDeactivate,
             tx,
           );
         if (protectedIds.length > 0) {
@@ -1999,6 +2123,7 @@ export async function updateExaminationSessionStudentsStatus(
       for (const sid of targetStudentIds) {
         const existing = existingByStudentId.get(sid);
         const cohortEntry = cohortByStudentId.get(sid);
+        const targetIsActive = desiredStatusByStudentId.get(sid);
 
         if (existing) {
           const existingEstId =
@@ -2010,8 +2135,8 @@ export async function updateExaminationSessionStudentsStatus(
           const currentIsActive = existing.isActive !== false;
 
           const patch = {};
-          if (currentIsActive !== isActive) {
-            patch.isActive = isActive;
+          if (currentIsActive !== targetIsActive) {
+            patch.isActive = targetIsActive;
           }
           if (targetEstId != null && existingEstId !== targetEstId) {
             patch.examinationSessionTermId = targetEstId;
@@ -2040,7 +2165,7 @@ export async function updateExaminationSessionStudentsStatus(
           examinationSessionTermId: requestedEstId ?? cohortEntry.matchedEstId,
           status: initialStatus,
           reviewReason,
-          isActive,
+          isActive: targetIsActive,
         };
         if (actorUserId != null) {
           record.createdBy = Number(actorUserId);
@@ -2056,9 +2181,20 @@ export async function updateExaminationSessionStudentsStatus(
         );
       }
 
+      if (hasSplitMode) {
+        return {
+          examinationSessionId,
+          updatedCount,
+          createdCount: recordsToCreate.length,
+          activeStudentIds: activeIdsToActivate,
+          inactiveStudentIds: inactiveIdsToDeactivate,
+          studentIds: targetStudentIds,
+        };
+      }
+
       return {
         examinationSessionId,
-        isActive,
+        isActive: Boolean(data.isActive),
         updatedCount,
         createdCount: recordsToCreate.length,
         studentIds: targetStudentIds,

@@ -23,6 +23,19 @@ const studentIdArraySchema = z
     arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
   );
 
+function hasNoStudentListOverlap(data) {
+  if (!data?.studentIds?.length || !data?.excludeStudentIds?.length) {
+    return true;
+  }
+  const excludeSet = new Set(data.excludeStudentIds);
+  for (const id of data.studentIds) {
+    if (excludeSet.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const sessionTermInputSchema = z
   .object({
     term: z.number().int().positive(),
@@ -34,17 +47,10 @@ const sessionTermInputSchema = z
     studentIds: studentIdArraySchema,
     excludeStudentIds: studentIdArraySchema,
   })
-  .refine(
-    (data) =>
-      !(
-        data.studentIds !== undefined &&
-        data.excludeStudentIds !== undefined
-      ),
-    {
-      message:
-        "Provide either studentIds or excludeStudentIds per term, not both",
-    },
-  );
+  .refine(hasNoStudentListOverlap, {
+    message:
+      "A studentId cannot appear in both studentIds and excludeStudentIds per term",
+  });
 
 const sessionBodyObject = z.object({
   assessmentTypeId: z.number({
@@ -194,42 +200,78 @@ const createTermSchema = {
       studentIds: studentIdArraySchema,
       excludeStudentIds: studentIdArraySchema,
     })
-    .refine(
-      (data) =>
-        !(
-          data.studentIds !== undefined &&
-          data.excludeStudentIds !== undefined
-        ),
-      {
-        message:
-          "Provide either studentIds or excludeStudentIds, not both",
-      },
-    ),
+    .refine(hasNoStudentListOverlap, {
+      message:
+        "A studentId cannot appear in both studentIds and excludeStudentIds",
+    }),
 };
 
 const updateSessionStudentsStatusSchema = {
-  body: z.object({
-    examinationSessionId: z.coerce
-      .number({
-        required_error: "examinationSessionId is required",
-      })
-      .int()
-      .positive("examinationSessionId must be a positive number"),
-    studentIds: z
-      .array(positiveIntIdSchema, {
-        required_error: "studentIds is required",
-      })
-      .min(1, "studentIds must contain at least one studentId")
-      .transform((arr) => Array.from(new Set(arr.map((id) => Number(id))))),
-    isActive: z.boolean({
-      required_error: "isActive is required",
-    }),
-    examinationSessionTermId: z.coerce
-      .number()
-      .int()
-      .positive("examinationSessionTermId must be a positive number")
-      .optional(),
-  }),
+  body: z
+    .object({
+      examinationSessionId: z.coerce
+        .number({
+          required_error: "examinationSessionId is required",
+        })
+        .int()
+        .positive("examinationSessionId must be a positive number"),
+      studentIds: z
+        .array(positiveIntIdSchema)
+        .min(1, "studentIds must contain at least one studentId")
+        .optional()
+        .transform((arr) =>
+          arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
+        ),
+      isActive: z.boolean().optional(),
+      activeStudentIds: studentIdArraySchema,
+      inactiveStudentIds: studentIdArraySchema,
+      examinationSessionTermId: z.coerce
+        .number()
+        .int()
+        .positive("examinationSessionTermId must be a positive number")
+        .optional(),
+    })
+    .refine(
+      (data) => {
+        const hasSingleMode =
+          data.studentIds !== undefined || data.isActive !== undefined;
+        const hasSplitMode =
+          data.activeStudentIds !== undefined ||
+          data.inactiveStudentIds !== undefined;
+
+        if (hasSingleMode && hasSplitMode) {
+          return false;
+        }
+        if (hasSingleMode) {
+          return (
+            Array.isArray(data.studentIds) &&
+            data.studentIds.length > 0 &&
+            typeof data.isActive === "boolean"
+          );
+        }
+        if (hasSplitMode) {
+          const activeCount = data.activeStudentIds?.length || 0;
+          const inactiveCount = data.inactiveStudentIds?.length || 0;
+          return activeCount + inactiveCount > 0;
+        }
+        return false;
+      },
+      {
+        message:
+          "Provide either (studentIds with isActive) or at least one of activeStudentIds / inactiveStudentIds, not mixed.",
+      },
+    )
+    .refine(
+      (data) =>
+        hasNoStudentListOverlap({
+          studentIds: data.activeStudentIds,
+          excludeStudentIds: data.inactiveStudentIds,
+        }),
+      {
+        message:
+          "A studentId cannot appear in both activeStudentIds and inactiveStudentIds",
+      },
+    ),
 };
 const deleteTermSchema = {
   query: z.object({

@@ -424,7 +424,7 @@
                 "examinationSession"
               ]
             },
-            "description": "Creates an examination session, maps terms, and auto-initializes examination_session_eligibility snapshots with examination_session_term_id.\n\nOptional per-term student selection fields on each item in `terms`:\n- `studentIds`: number[] (include only these cohort students with is_active = true; remaining cohort students are stored with is_active = false)\n- `excludeStudentIds`: number[] (include all cohort students except these; excluded students get is_active = false)\nOmit both fields to auto-add all cohort students with is_active = true. `studentIds` and `excludeStudentIds` cannot both be sent on the same term."
+            "description": "Creates an examination session, maps terms, and auto-initializes examination_session_eligibility snapshots with examination_session_term_id.\n\nOptional per-term student selection fields on each item in `terms`:\n- `studentIds`: number[] (these cohort students get `is_active = true`; unlisted new students default to `is_active = false`)\n- `excludeStudentIds`: number[] (these cohort students get `is_active = false`; unlisted students when `studentIds` is omitted get `is_active = true`)\n- Both `studentIds` and `excludeStudentIds` can be passed together on the same term (no overlapping studentId allowed): `studentIds` become active, `excludeStudentIds` become inactive.\nOmit both fields to auto-add all cohort students with `is_active = true`."
           },
           "response": []
         },
@@ -466,7 +466,7 @@
                 }
               ]
             },
-            "description": "Updates an examination session, creates/updates terms, and syncs examination_session_eligibility without creating duplicate (student_id, examination_session_id) rows.\n\nIf `studentIds` or `excludeStudentIds` is provided on a term item, active/inactive status is synced for that term cohort (blocked if an excluded student already has a hall ticket or exam seat). When omitted, existing students retain their current `is_active` state."
+            "description": "Updates an examination session, creates/updates terms, and syncs examination_session_eligibility without creating duplicate (student_id, examination_session_id) rows.\n\nPer-term `studentIds` and `excludeStudentIds` may be sent individually or together (disjoint lists): when sent together on an existing term, listed `studentIds` become active, listed `excludeStudentIds` become inactive, and existing students in neither list retain their current `is_active` state (blocked if deactivating a student with a hall ticket or exam seat). When omitted, existing students retain their current `is_active` state."
           },
           "response": []
         },
@@ -607,7 +607,7 @@
                 "term"
               ]
             },
-            "description": "Maps a term/batch to an examination session and syncs examination_session_eligibility snapshots. Accepts optional `studentIds` or `excludeStudentIds` (mutually exclusive) even if the term mapping already exists."
+            "description": "Maps a term/batch to an examination session and syncs examination_session_eligibility snapshots. Accepts optional `studentIds` and/or `excludeStudentIds` (disjoint lists) even if the term mapping already exists."
           },
           "response": []
         },
@@ -627,7 +627,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examinationSessionId\": {{examinationSessionId}},\n  \"studentIds\": [101, 102],\n  \"isActive\": true,\n  \"examinationSessionTermId\": 1\n}",
+              "raw": "{\n  \"examinationSessionId\": {{examinationSessionId}},\n  \"activeStudentIds\": [101, 102],\n  \"inactiveStudentIds\": [103, 104],\n  \"examinationSessionTermId\": 1\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -645,7 +645,7 @@
                 "status"
               ]
             },
-            "description": "Re-adds/reactivates (`isActive: true`) or soft-excludes (`isActive: false`) students in `examination_session_eligibility` for an existing session.\n\n- Updates existing rows in-place (`UNIQUE (student_id, examination_session_id)` preserved; never inserts duplicate rows).\n- Inserts missing cohort students if they belong to a mapped session term.\n- Blocks deactivation (`isActive: false`) if the student already has a non-blocked hall ticket or allocated exam seat in the session."
+            "description": "Re-adds/reactivates and/or excludes students in `examination_session_eligibility` for an existing session.\n\nSupports two mutually exclusive payload modes:\n1) Split mode (both active and inactive IDs in one call): `{ examinationSessionId, activeStudentIds, inactiveStudentIds, examinationSessionTermId? }`\n2) Single-flag mode: `{ examinationSessionId, studentIds, isActive, examinationSessionTermId? }`\n\n- Updates existing rows in-place (`UNIQUE (student_id, examination_session_id)` preserved; never inserts duplicate rows).\n- Inserts missing cohort students if they belong to a mapped session term.\n- Blocks deactivation if the student already has a non-blocked hall ticket or allocated exam seat in the session."
           },
           "response": []
         }

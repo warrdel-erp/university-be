@@ -584,22 +584,44 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(byId.get(103).isActive).toBe(true);
   });
 
-  test("Route & service reject mutually exclusive studentIds+excludeStudentIds or non-cohort student IDs with 400", async () => {
-    const bothRes = await request(app)
+  test("POST /examinationSession allows both studentIds and excludeStudentIds when disjoint, and rejects overlap or non-cohort student IDs with 400", async () => {
+    const bothValidRes = await request(app)
       .post("/examinationSession")
       .send({
         assessmentTypeId: 1,
-        sessionName: "Invalid Both",
+        sessionName: "Valid Both Disjoint",
         terms: [
           {
             term: 1,
             batchId: 10,
-            studentIds: [101],
+            studentIds: [101, 102],
+            excludeStudentIds: [103],
+          },
+        ],
+      });
+    expect(bothValidRes.status).toBe(201);
+    const validById = new Map(
+      sessionState.eligibilityRows.map((r) => [r.studentId, r]),
+    );
+    expect(validById.get(101).isActive).toBe(true);
+    expect(validById.get(102).isActive).toBe(true);
+    expect(validById.get(103).isActive).toBe(false);
+
+    const overlapRes = await request(app)
+      .post("/examinationSession")
+      .send({
+        assessmentTypeId: 1,
+        sessionName: "Invalid Overlap",
+        terms: [
+          {
+            term: 1,
+            batchId: 10,
+            studentIds: [101, 102],
             excludeStudentIds: [102],
           },
         ],
       });
-    expect(bothRes.status).toBe(400);
+    expect(overlapRes.status).toBe(400);
 
     const outOfCohortRes = await request(app)
       .post("/examinationSession")
@@ -610,7 +632,8 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
           {
             term: 1,
             batchId: 10,
-            studentIds: [101, 999],
+            studentIds: [101],
+            excludeStudentIds: [999],
           },
         ],
       });
@@ -855,5 +878,72 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(
       mockEligibilityRepo.deleteEligibilityRecordsBySessionAndTerm,
     ).toHaveBeenCalledWith(examSessionId, estId, expect.any(Object));
+  });
+
+  test("PATCH /examinationSession and PATCH /students/status support activating and deactivating separate student lists in one call while keeping unlisted existing rows intact", async () => {
+    const createRes = await request(app)
+      .post("/examinationSession")
+      .send({
+        assessmentTypeId: 1,
+        sessionName: "Combined Active+Inactive Flow",
+        terms: [
+          {
+            term: 1,
+            batchId: 10,
+            studentIds: [101],
+            excludeStudentIds: [102, 103],
+          },
+        ],
+      });
+    expect(createRes.status).toBe(201);
+    const examSessionId = createRes.body.data.examinationSessionId;
+
+    // Partial PATCH via /examinationSession: activate 102, deactivate 101, leave 103 untouched (stays false)
+    const patchSessionRes = await request(app)
+      .patch(`/examinationSession?examinationSessionId=${examSessionId}`)
+      .send({
+        terms: [
+          {
+            term: 1,
+            batchId: 10,
+            studentIds: [102],
+            excludeStudentIds: [101],
+          },
+        ],
+      });
+    expect(patchSessionRes.status).toBe(200);
+    let byId = new Map(sessionState.eligibilityRows.map((r) => [r.studentId, r]));
+    expect(byId.get(101).isActive).toBe(false);
+    expect(byId.get(102).isActive).toBe(true);
+    expect(byId.get(103).isActive).toBe(false);
+    expect(sessionState.eligibilityRows).toHaveLength(3);
+
+    // Split mode on PATCH /examinationSession/students/status: activate 103, deactivate 102, leave 101 untouched (stays false)
+    const splitToggleRes = await request(app)
+      .patch("/examinationSession/students/status")
+      .send({
+        examinationSessionId: examSessionId,
+        activeStudentIds: [103],
+        inactiveStudentIds: [102],
+      });
+    expect(splitToggleRes.status).toBe(200);
+    expect(splitToggleRes.body.data.activeStudentIds).toEqual([103]);
+    expect(splitToggleRes.body.data.inactiveStudentIds).toEqual([102]);
+    expect(splitToggleRes.body.data.updatedCount).toBe(2);
+    byId = new Map(sessionState.eligibilityRows.map((r) => [r.studentId, r]));
+    expect(byId.get(101).isActive).toBe(false);
+    expect(byId.get(102).isActive).toBe(false);
+    expect(byId.get(103).isActive).toBe(true);
+    expect(sessionState.eligibilityRows).toHaveLength(3);
+
+    // Overlapping activeStudentIds + inactiveStudentIds rejected by Zod with 400
+    const overlapToggleRes = await request(app)
+      .patch("/examinationSession/students/status")
+      .send({
+        examinationSessionId: examSessionId,
+        activeStudentIds: [101],
+        inactiveStudentIds: [101],
+      });
+    expect(overlapToggleRes.status).toBe(400);
   });
 });
