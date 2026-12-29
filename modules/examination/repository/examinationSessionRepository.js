@@ -174,6 +174,181 @@ export async function deleteExaminationSession(id, options = {}) {
   });
 }
 
+const DIRECT_DELETION_BLOCKER_CHECKS = [
+  { modelKey: "studentResultModel", label: "student results" },
+  { modelKey: "studentResultItemModel", label: "student marks or result items" },
+  { modelKey: "subjectZScoreCalculationModel", label: "z-score calculations" },
+  { modelKey: "examSessionAnswerSheetModel", label: "uploaded answer sheets" },
+  { modelKey: "studentHallTicketModel", label: "hall tickets" },
+  { modelKey: "examScheduleModel", label: "exam schedules" },
+];
+
+/**
+ * Returns a Map<examinationSessionId, reason> for sessions that already have
+ * operational or academic activity and therefore must not be deleted.
+ */
+export async function findDeletionBlockersBySessionIds(
+  examinationSessionIds = [],
+  options = {},
+) {
+  const uniqueIds = [
+    ...new Set(
+      (examinationSessionIds || [])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+  const blockers = new Map();
+  if (!uniqueIds.length) return blockers;
+
+  const tx = options.transaction;
+  const sessionWhere = { examinationSessionId: { [Op.in]: uniqueIds } };
+
+  const directResults = await Promise.all(
+    DIRECT_DELETION_BLOCKER_CHECKS.map(({ modelKey }) =>
+      scoped(model[modelKey]).findAll({
+        where: sessionWhere,
+        attributes: ["examinationSessionId"],
+        group: ["examinationSessionId"],
+        raw: true,
+        transaction: tx,
+      }),
+    ),
+  );
+
+  for (let i = 0; i < DIRECT_DELETION_BLOCKER_CHECKS.length; i++) {
+    const { label } = DIRECT_DELETION_BLOCKER_CHECKS[i];
+    for (const row of directResults[i] || []) {
+      const sid = Number(row.examinationSessionId);
+      if (sid && !blockers.has(sid)) {
+        blockers.set(sid, label);
+      }
+    }
+  }
+
+  const remainingIds = uniqueIds.filter((sid) => !blockers.has(sid));
+  if (!remainingIds.length) return blockers;
+
+  const remainingWhere = { examinationSessionId: { [Op.in]: remainingIds } };
+  const [eligibilityActionRows, slotRows] = await Promise.all([
+    scoped(model.examinationSessionEligibilityModel).findAll({
+      where: {
+        ...remainingWhere,
+        [Op.or]: [
+          { approvedAt: { [Op.ne]: null } },
+          { blockedAt: { [Op.ne]: null } },
+          {
+            temporaryRollNumber: {
+              [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }],
+            },
+          },
+        ],
+      },
+      attributes: ["examinationSessionId"],
+      group: ["examinationSessionId"],
+      raw: true,
+      transaction: tx,
+    }),
+    scoped(model.examinationSessionSlotModel).findAll({
+      where: remainingWhere,
+      attributes: ["examinationSessionSlotId", "examinationSessionId"],
+      raw: true,
+      transaction: tx,
+    }),
+  ]);
+
+  for (const row of eligibilityActionRows || []) {
+    const sid = Number(row.examinationSessionId);
+    if (sid && !blockers.has(sid)) {
+      blockers.set(sid, "eligibility approvals or temporary roll numbers");
+    }
+  }
+
+  if (slotRows.length) {
+    const sessionIdBySlotId = new Map();
+    const slotIds = [];
+    for (const slot of slotRows) {
+      const slotId = Number(slot.examinationSessionSlotId);
+      const sid = Number(slot.examinationSessionId);
+      if (slotId && sid && !blockers.has(sid)) {
+        sessionIdBySlotId.set(slotId, sid);
+        slotIds.push(slotId);
+      }
+    }
+
+    if (slotIds.length) {
+      const slotWhere = { examinationSessionSlotId: { [Op.in]: slotIds } };
+      const [invigilatorRows, bundleRows] = await Promise.all([
+        scoped(model.examInvigilatorAssignmentModel).findAll({
+          where: slotWhere,
+          attributes: ["examinationSessionSlotId"],
+          group: ["examinationSessionSlotId"],
+          raw: true,
+          transaction: tx,
+        }),
+        scoped(model.examRoomMaterialBundleModel).findAll({
+          where: slotWhere,
+          attributes: ["examinationSessionSlotId"],
+          group: ["examinationSessionSlotId"],
+          raw: true,
+          transaction: tx,
+        }),
+      ]);
+
+      for (const row of invigilatorRows || []) {
+        const sid = sessionIdBySlotId.get(Number(row.examinationSessionSlotId));
+        if (sid && !blockers.has(sid)) {
+          blockers.set(sid, "invigilator assignments");
+        }
+      }
+      for (const row of bundleRows || []) {
+        const sid = sessionIdBySlotId.get(Number(row.examinationSessionSlotId));
+        if (sid && !blockers.has(sid)) {
+          blockers.set(sid, "exam room material bundles");
+        }
+      }
+    }
+  }
+
+  return blockers;
+}
+
+export async function findSessionDeletionBlocker(
+  examinationSessionId,
+  options = {},
+) {
+  const sid = Number(examinationSessionId);
+  if (!Number.isInteger(sid) || sid <= 0) return null;
+  const blockers = await findDeletionBlockersBySessionIds([sid], options);
+  return blockers.get(sid) || null;
+}
+
+/**
+ * Cleans up auto-created setup records for an unused Draft examination session
+ * before the session itself is deleted.
+ */
+export async function deleteDraftSessionSetupRecords(
+  examinationSessionId,
+  options = {},
+) {
+  const sid = Number(examinationSessionId);
+  const tx = options.transaction;
+
+  await scoped(model.examinationSessionEligibilityModel).destroy({
+    where: { examinationSessionId: sid },
+    transaction: tx,
+    individualHooks: true,
+  });
+
+  await deleteExaminationSessionTermsBySessionId(sid, { transaction: tx });
+
+  await scoped(model.examinationSessionSlotModel).destroy({
+    where: { examinationSessionId: sid },
+    transaction: tx,
+    individualHooks: true,
+  });
+}
+
 export async function findClassSectionTermsByIds(classSectionTermIds, options = {}) {
   return model.classSectionTermModel.findAll({
     where: { classSectionTermId: { [Op.in]: classSectionTermIds } },

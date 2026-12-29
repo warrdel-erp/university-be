@@ -796,6 +796,26 @@ async function buildSessionSummary(sessionRecord, options = {}) {
     options,
   );
 
+  const isDraftScheduling =
+    sessionPlain.status === EXAMINATION_SESSION_STATUS.DRAFT &&
+    workflow.currentStep === 0 &&
+    workflow.lifecycleStage === "scheduling";
+
+  let deletionBlocker = options.deletionBlocker ?? null;
+  if (
+    isDraftScheduling &&
+    !options.hasDeletionBlockerLookup &&
+    deletionBlocker == null &&
+    examinationSessionId &&
+    typeof examinationSessionRepository.findSessionDeletionBlocker === "function"
+  ) {
+    deletionBlocker =
+      await examinationSessionRepository.findSessionDeletionBlocker(
+        examinationSessionId,
+        options,
+      );
+  }
+
   return {
     ...sessionPlain,
     courseCount,
@@ -805,6 +825,7 @@ async function buildSessionSummary(sessionRecord, options = {}) {
     currentStep: workflow.currentStep,
     progress: workflow.progress,
     lifecycleStage: workflow.lifecycleStage,
+    canDelete: isDraftScheduling && !deletionBlocker,
     overview: {
       exams: courseCount,
       students: totalStudents,
@@ -1413,13 +1434,37 @@ export async function getExaminationSessions(filters = {}, options = {}) {
       options,
     );
 
+  const draftSessionIds = rows
+    .filter((row) => row.status === EXAMINATION_SESSION_STATUS.DRAFT)
+    .map((row) => Number(row.examinationSessionId))
+    .filter((sid) => Number.isInteger(sid) && sid > 0);
+
+  const hasDeletionBlockerLookup =
+    typeof examinationSessionRepository.findDeletionBlockersBySessionIds ===
+    "function";
+  const deletionBlockersBySessionId =
+    hasDeletionBlockerLookup && draftSessionIds.length
+      ? await examinationSessionRepository.findDeletionBlockersBySessionIds(
+          draftSessionIds,
+          options,
+        )
+      : new Map();
+
   return {
     totalRecords: count,
     totalPages: Math.ceil(count / limitNum),
     currentPage: pageNum,
     pageSize: limitNum,
     data: await Promise.all(
-      rows.map((row) => buildSessionSummary(row, options)),
+      rows.map((row) =>
+        buildSessionSummary(row, {
+          ...options,
+          hasDeletionBlockerLookup,
+          deletionBlocker:
+            deletionBlockersBySessionId.get(Number(row.examinationSessionId)) ||
+            null,
+        }),
+      ),
     ),
   };
 }
@@ -1453,6 +1498,15 @@ export async function updateExaminationSession(
         tx,
       );
     if (!currentSession) return null;
+
+    if (
+      currentSession.status !== EXAMINATION_SESSION_STATUS.DRAFT &&
+      mainUpdateData.status === EXAMINATION_SESSION_STATUS.DRAFT
+    ) {
+      throw createBadRequestError(
+        `Cannot revert examination session from '${currentSession.status}' back to 'Draft'.`,
+      );
+    }
 
     if (Object.keys(mainUpdateData).length) {
       await examinationSessionRepository.updateExaminationSession(
@@ -1578,19 +1632,50 @@ export async function updateExaminationSession(
 
 export async function deleteExaminationSession(id, options = {}) {
   return withAuditEvent(AUDIT_EVENTS.EXAMINATION_SESSION_DELETE, async ({ transaction }) => {
+    const sessionId = Number(id);
+    const tx = { ...options, transaction };
     const existing =
-      await examinationSessionRepository.getExaminationSessionById(id, {
-        ...options,
-        transaction,
-      });
+      await examinationSessionRepository.getExaminationSessionById(
+        sessionId,
+        tx,
+      );
     if (!existing) {
       return null;
     }
 
-    await examinationSessionRepository.deleteExaminationSession(id, {
-      ...options,
-      transaction,
-    });
+    if (existing.status !== EXAMINATION_SESSION_STATUS.DRAFT) {
+      throw createBadRequestError(
+        `Cannot delete examination session with status '${existing.status}'. Active or completed examination sessions cannot be deleted.`,
+      );
+    }
+
+    if (
+      typeof examinationSessionRepository.findSessionDeletionBlocker ===
+      "function"
+    ) {
+      const blocker =
+        await examinationSessionRepository.findSessionDeletionBlocker(
+          sessionId,
+          tx,
+        );
+      if (blocker) {
+        throw createBadRequestError(
+          `Cannot delete examination session because ${blocker} already exist for this session.`,
+        );
+      }
+    }
+
+    if (
+      typeof examinationSessionRepository.deleteDraftSessionSetupRecords ===
+      "function"
+    ) {
+      await examinationSessionRepository.deleteDraftSessionSetupRecords(
+        sessionId,
+        tx,
+      );
+    }
+
+    await examinationSessionRepository.deleteExaminationSession(sessionId, tx);
     return { message: "Examination session deleted successfully" };
   });
 }

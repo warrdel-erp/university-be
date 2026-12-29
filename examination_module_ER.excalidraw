@@ -1,0 +1,7684 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {
+      "id": "txt_1",
+      "type": "text",
+      "x": 90,
+      "y": 24,
+      "width": 900,
+      "height": 26,
+      "angle": 0,
+      "text": "Examination Module — ER Diagram (Pre-branch examination_session_eligibility)",
+      "fontSize": 18,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770714,
+      "version": 1,
+      "versionNonce": 1880770714,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "Examination Module — ER Diagram (Pre-branch examination_session_eligibility)",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "txt_2",
+      "type": "text",
+      "x": 90,
+      "y": 50,
+      "width": 1400,
+      "height": 16,
+      "angle": 0,
+      "text": "34 Examination Tables  |  Excludes examination_session_term_id & is_active on examination_session_eligibility  |  Standard tenant/audit columns omitted",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770715,
+      "version": 1,
+      "versionNonce": 1880770715,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "34 Examination Tables  |  Excludes examination_session_term_id & is_active on examination_session_eligibility  |  Standard tenant/audit columns omitted",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "tbl_grading_grade",
+      "type": "rectangle",
+      "x": 90,
+      "y": 95,
+      "width": 172,
+      "height": 230,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading_grade"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 22078715,
+      "version": 1,
+      "versionNonce": 22078715,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_37",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_grading_grade",
+      "type": "line",
+      "x": 90,
+      "y": 117,
+      "width": 172,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          172,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading_grade"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 501107772,
+      "version": 1,
+      "versionNonce": 501107772,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_3",
+      "type": "text",
+      "x": 100,
+      "y": 99,
+      "width": 152,
+      "height": 16,
+      "angle": 0,
+      "text": "grading_grade",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading_grade"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770716,
+      "version": 1,
+      "versionNonce": 1880770716,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "grading_grade",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_grading_grade",
+      "type": "text",
+      "x": 100,
+      "y": 122,
+      "width": 152,
+      "height": 195,
+      "angle": 0,
+      "text": "grading_grade_id (PK)\ngrading_id (FK)\ngrade\nmin_percentage\nmax_percentage\nlower_bound\nupper_bound\nexpected_students_percentage\nis_rule_based\ngrade_point\nresult_label\nremarks\nsort_order\nis_pass\nis_active",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading_grade"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 240718240,
+      "version": 1,
+      "versionNonce": 240718240,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "grading_grade_id (PK)\ngrading_id (FK)\ngrade\nmin_percentage\nmax_percentage\nlower_bound\nupper_bound\nexpected_students_percentage\nis_rule_based\ngrade_point\nresult_label\nremarks\nsort_order\nis_pass\nis_active",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_grading",
+      "type": "rectangle",
+      "x": 90,
+      "y": 367,
+      "width": 150,
+      "height": 191,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 104843786,
+      "version": 1,
+      "versionNonce": 104843786,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_37",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_38",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_47",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_48",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_grading",
+      "type": "line",
+      "x": 90,
+      "y": 389,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 809975221,
+      "version": 1,
+      "versionNonce": 809975221,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_4",
+      "type": "text",
+      "x": 100,
+      "y": 371,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "grading",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770717,
+      "version": 1,
+      "versionNonce": 1880770717,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "grading",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_grading",
+      "type": "text",
+      "x": 100,
+      "y": 394,
+      "width": 130,
+      "height": 156,
+      "angle": 0,
+      "text": "grading_id (PK)\nuniversity_id\ngrading_name\ngrading_code\ngrading_method\ndistribution_method\nrelative_config\nmaximum_marks\nminimum_passing_marks\ndescription\nstatus\nis_active",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_grading"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880734768,
+      "version": 1,
+      "versionNonce": 1880734768,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "grading_id (PK)\nuniversity_id\ngrading_name\ngrading_code\ngrading_method\ndistribution_method\nrelative_config\nmaximum_marks\nminimum_passing_marks\ndescription\nstatus\nis_active",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_assessment_plan",
+      "type": "rectangle",
+      "x": 90,
+      "y": 600,
+      "width": 231,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1088144699,
+      "version": 1,
+      "versionNonce": 1088144699,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_38",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_39",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_40",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_assessment_plan",
+      "type": "line",
+      "x": 90,
+      "y": 622,
+      "width": 231,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          231,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1873568018,
+      "version": 1,
+      "versionNonce": 1873568018,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_5",
+      "type": "text",
+      "x": 100,
+      "y": 604,
+      "width": 211,
+      "height": 16,
+      "angle": 0,
+      "text": "assessment_plan",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770718,
+      "version": 1,
+      "versionNonce": 1880770718,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_assessment_plan",
+      "type": "text",
+      "x": 100,
+      "y": 627,
+      "width": 211,
+      "height": 130,
+      "angle": 0,
+      "text": "assessment_plan_id (PK)\nplan_name\nplan_code\ndescription\nbatch_id\nregulation_id\nacademic_regulation_assesment_scheme_id\ngrading_id (FK)\nstatus\nis_active",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 747330818,
+      "version": 1,
+      "versionNonce": 747330818,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan_id (PK)\nplan_name\nplan_code\ndescription\nbatch_id\nregulation_id\nacademic_regulation_assesment_scheme_id\ngrading_id (FK)\nstatus\nis_active",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_assessment_plan_subject_mapping",
+      "type": "rectangle",
+      "x": 90,
+      "y": 807,
+      "width": 231,
+      "height": 126,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_subject_mapping"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 852756976,
+      "version": 1,
+      "versionNonce": 852756976,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_39",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_assessment_plan_subject_mapping",
+      "type": "line",
+      "x": 90,
+      "y": 829,
+      "width": 231,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          231,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_subject_mapping"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 322175040,
+      "version": 1,
+      "versionNonce": 322175040,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_6",
+      "type": "text",
+      "x": 100,
+      "y": 811,
+      "width": 211,
+      "height": 16,
+      "angle": 0,
+      "text": "assessment_plan_subject_mapping",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_subject_mapping"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770719,
+      "version": 1,
+      "versionNonce": 1880770719,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan_subject_mapping",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_assessment_plan_subject_mapping",
+      "type": "text",
+      "x": 100,
+      "y": 834,
+      "width": 211,
+      "height": 91,
+      "angle": 0,
+      "text": "assessment_plan_subject_mapping_id (PK)\nassessment_plan_id (FK)\nbatch_id\ncurriculum_subject_term_mapping_id\nsubject_id\nsubject_component_mapping_id\nis_frozen",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_subject_mapping"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1878144419,
+      "version": 1,
+      "versionNonce": 1878144419,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan_subject_mapping_id (PK)\nassessment_plan_id (FK)\nbatch_id\ncurriculum_subject_term_mapping_id\nsubject_id\nsubject_component_mapping_id\nis_frozen",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_assessment_plan_component",
+      "type": "rectangle",
+      "x": 90,
+      "y": 975,
+      "width": 199,
+      "height": 126,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_component"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2120435520,
+      "version": 1,
+      "versionNonce": 2120435520,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_40",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_41",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_45",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_46",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_assessment_plan_component",
+      "type": "line",
+      "x": 90,
+      "y": 997,
+      "width": 199,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          199,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_component"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 13329987,
+      "version": 1,
+      "versionNonce": 13329987,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_7",
+      "type": "text",
+      "x": 100,
+      "y": 979,
+      "width": 179,
+      "height": 16,
+      "angle": 0,
+      "text": "assessment_plan_component",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_component"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770720,
+      "version": 1,
+      "versionNonce": 1880770720,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan_component",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_assessment_plan_component",
+      "type": "text",
+      "x": 100,
+      "y": 1002,
+      "width": 179,
+      "height": 91,
+      "angle": 0,
+      "text": "assessment_plan_component_id (PK)\nexam_setup_type_id (FK)\nassessment_plan_id (FK)\nweightage_percentage\nmax_assessments\nduration\nassessment_type",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_plan_component"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1353600205,
+      "version": 1,
+      "versionNonce": 1353600205,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_plan_component_id (PK)\nexam_setup_type_id (FK)\nassessment_plan_id (FK)\nweightage_percentage\nmax_assessments\nduration\nassessment_type",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_internal_assessment_student_evaluation",
+      "type": "rectangle",
+      "x": 486,
+      "y": 95,
+      "width": 269,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment_student_evaluation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1908171599,
+      "version": 1,
+      "versionNonce": 1908171599,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_43",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_internal_assessment_student_evaluation",
+      "type": "line",
+      "x": 486,
+      "y": 117,
+      "width": 269,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          269,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment_student_evaluation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2060375177,
+      "version": 1,
+      "versionNonce": 2060375177,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_8",
+      "type": "text",
+      "x": 496,
+      "y": 99,
+      "width": 249,
+      "height": 16,
+      "angle": 0,
+      "text": "internal_assessment_student_evaluation",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment_student_evaluation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770721,
+      "version": 1,
+      "versionNonce": 1880770721,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "internal_assessment_student_evaluation",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_internal_assessment_student_evaluation",
+      "type": "text",
+      "x": 496,
+      "y": 122,
+      "width": 249,
+      "height": 65,
+      "angle": 0,
+      "text": "internal_assessment_student_evaluation_id (PK)\nstudent_id\ninternal_assessment_id (FK)\nobtained_marks\ndocument_url",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment_student_evaluation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1524502598,
+      "version": 1,
+      "versionNonce": 1524502598,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "internal_assessment_student_evaluation_id (PK)\nstudent_id\ninternal_assessment_id (FK)\nobtained_marks\ndocument_url",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_internal_assessment",
+      "type": "rectangle",
+      "x": 486,
+      "y": 237,
+      "width": 166,
+      "height": 256,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1437495551,
+      "version": 1,
+      "versionNonce": 1437495551,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_42",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_43",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_internal_assessment",
+      "type": "line",
+      "x": 486,
+      "y": 259,
+      "width": 166,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          166,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 815034560,
+      "version": 1,
+      "versionNonce": 815034560,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_9",
+      "type": "text",
+      "x": 496,
+      "y": 241,
+      "width": 146,
+      "height": 16,
+      "angle": 0,
+      "text": "internal_assessment",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1880770722,
+      "version": 1,
+      "versionNonce": 1880770722,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "internal_assessment",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_internal_assessment",
+      "type": "text",
+      "x": 496,
+      "y": 264,
+      "width": 146,
+      "height": 221,
+      "angle": 0,
+      "text": "internal_assessment_id (PK)\nclass_section_term_id\nsession_id\nsubject_id\nuser_id\nexam_setup_type_id (FK)\nweightage\ntype\ntitle\nmaximum_marks\nissue_date\ndue_date\ndocument_url\nmode\nweightage_percentage\nnormalized_max_marks\nis_include_in_final_result",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_internal_assessment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 749506752,
+      "version": 1,
+      "versionNonce": 749506752,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "internal_assessment_id (PK)\nclass_section_term_id\nsession_id\nsubject_id\nuser_id\nexam_setup_type_id (FK)\nweightage\ntype\ntitle\nmaximum_marks\nissue_date\ndue_date\ndocument_url\nmode\nweightage_percentage\nnormalized_max_marks\nis_include_in_final_result",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_setup_type",
+      "type": "rectangle",
+      "x": 486,
+      "y": 535,
+      "width": 150,
+      "height": 126,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_setup_type"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1167140838,
+      "version": 1,
+      "versionNonce": 1167140838,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_41",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_42",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_44",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_49",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_setup_type",
+      "type": "line",
+      "x": 486,
+      "y": 557,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_setup_type"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1952564157,
+      "version": 1,
+      "versionNonce": 1952564157,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_10",
+      "type": "text",
+      "x": 496,
+      "y": 539,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_setup_type",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_setup_type"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833713,
+      "version": 1,
+      "versionNonce": 321833713,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_setup_type",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_setup_type",
+      "type": "text",
+      "x": 496,
+      "y": 562,
+      "width": 130,
+      "height": 91,
+      "angle": 0,
+      "text": "exam_setup_type_id (PK)\nexam_name\nexam_code\nexam_category\nmanaged_by\nexam_subcategory\nexam_description",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_setup_type"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 826326957,
+      "version": 1,
+      "versionNonce": 826326957,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_setup_type_id (PK)\nexam_name\nexam_code\nexam_category\nmanaged_by\nexam_subcategory\nexam_description",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_evalutions",
+      "type": "rectangle",
+      "x": 486,
+      "y": 703,
+      "width": 150,
+      "height": 113,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_evalutions"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1572482278,
+      "version": 1,
+      "versionNonce": 1572482278,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_44",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_evalutions",
+      "type": "line",
+      "x": 486,
+      "y": 725,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_evalutions"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1458027409,
+      "version": 1,
+      "versionNonce": 1458027409,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_11",
+      "type": "text",
+      "x": 496,
+      "y": 707,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "evalutions",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_evalutions"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833714,
+      "version": 1,
+      "versionNonce": 321833714,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "evalutions",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_evalutions",
+      "type": "text",
+      "x": 496,
+      "y": 730,
+      "width": 130,
+      "height": 78,
+      "angle": 0,
+      "text": "evalution_id (PK)\nexam_setup_type_id (FK)\nsubject_id\nuser_id\nacedmic_year_id\nnotes",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_evalutions"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1733599548,
+      "version": 1,
+      "versionNonce": 1733599548,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "evalution_id (PK)\nexam_setup_type_id (FK)\nsubject_id\nuser_id\nacedmic_year_id\nnotes",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_assessment_evalution",
+      "type": "rectangle",
+      "x": 486,
+      "y": 858,
+      "width": 172,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_evalution"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1398467813,
+      "version": 1,
+      "versionNonce": 1398467813,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_assessment_evalution",
+      "type": "line",
+      "x": 486,
+      "y": 880,
+      "width": 172,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          172,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_evalution"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1429529915,
+      "version": 1,
+      "versionNonce": 1429529915,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_12",
+      "type": "text",
+      "x": 496,
+      "y": 862,
+      "width": 152,
+      "height": 16,
+      "angle": 0,
+      "text": "assessment_evalution",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_evalution"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833715,
+      "version": 1,
+      "versionNonce": 321833715,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_evalution",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_assessment_evalution",
+      "type": "text",
+      "x": 496,
+      "y": 885,
+      "width": 152,
+      "height": 130,
+      "angle": 0,
+      "text": "assessment_evalution_id (PK)\nsubject_id\nelective_subject_id\nclass_section_term_id\nstudent_id\nuser_id\nia_maximum_marks\nmarks\nstatus\nsubmitted_at",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_assessment_evalution"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1545651514,
+      "version": 1,
+      "versionNonce": 1545651514,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assessment_evalution_id (PK)\nsubject_id\nelective_subject_id\nclass_section_term_id\nstudent_id\nuser_id\nia_maximum_marks\nmarks\nstatus\nsubmitted_at",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_student_result_item",
+      "type": "rectangle",
+      "x": 486,
+      "y": 1065,
+      "width": 204,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1969345242,
+      "version": 1,
+      "versionNonce": 1969345242,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_45",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_55",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_student_result_item",
+      "type": "line",
+      "x": 486,
+      "y": 1087,
+      "width": 204,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          204,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1346884251,
+      "version": 1,
+      "versionNonce": 1346884251,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_13",
+      "type": "text",
+      "x": 496,
+      "y": 1069,
+      "width": 184,
+      "height": 16,
+      "angle": 0,
+      "text": "student_result_item",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833716,
+      "version": 1,
+      "versionNonce": 321833716,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_result_item",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_student_result_item",
+      "type": "text",
+      "x": 496,
+      "y": 1092,
+      "width": 184,
+      "height": 130,
+      "angle": 0,
+      "text": "student_result_item_id (PK)\nstudent_id\ncurriculum_subject_term_mapping_id\nassessment_plan_component_id (FK)\nexamination_session_id (FK)\nmaximum_marks\nobtained_marks\nstatus\ncredit_earned\nattempt",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1281356443,
+      "version": 1,
+      "versionNonce": 1281356443,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_result_item_id (PK)\nstudent_id\ncurriculum_subject_term_mapping_id\nassessment_plan_component_id (FK)\nexamination_session_id (FK)\nmaximum_marks\nobtained_marks\nstatus\ncredit_earned\nattempt",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_examination_session_term",
+      "type": "rectangle",
+      "x": 920,
+      "y": 95,
+      "width": 193,
+      "height": 139,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_term"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 386502998,
+      "version": 1,
+      "versionNonce": 386502998,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_50",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_examination_session_term",
+      "type": "line",
+      "x": 920,
+      "y": 117,
+      "width": 193,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          193,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_term"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 803447514,
+      "version": 1,
+      "versionNonce": 803447514,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_14",
+      "type": "text",
+      "x": 930,
+      "y": 99,
+      "width": 173,
+      "height": 16,
+      "angle": 0,
+      "text": "examination_session_term",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_term"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833717,
+      "version": 1,
+      "versionNonce": 321833717,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_term",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_examination_session_term",
+      "type": "text",
+      "x": 930,
+      "y": 122,
+      "width": 173,
+      "height": 104,
+      "angle": 0,
+      "text": "examination_session_term_id (PK)\nexamination_session_id (FK)\ncourse_id\nsession_id\nbatch_id\nterm\ninclude_electives\nremarks",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_term"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 500313707,
+      "version": 1,
+      "versionNonce": 500313707,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_term_id (PK)\nexamination_session_id (FK)\ncourse_id\nsession_id\nbatch_id\nterm\ninclude_electives\nremarks",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_examination_session",
+      "type": "rectangle",
+      "x": 920,
+      "y": 276,
+      "width": 166,
+      "height": 334,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 749683505,
+      "version": 1,
+      "versionNonce": 749683505,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_49",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_50",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_51",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_52",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_53",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_54",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_55",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_56",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_57",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_73",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_examination_session",
+      "type": "line",
+      "x": 920,
+      "y": 298,
+      "width": 166,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          166,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 127222514,
+      "version": 1,
+      "versionNonce": 127222514,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_15",
+      "type": "text",
+      "x": 930,
+      "y": 280,
+      "width": 146,
+      "height": 16,
+      "angle": 0,
+      "text": "examination_session",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833718,
+      "version": 1,
+      "versionNonce": 321833718,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_examination_session",
+      "type": "text",
+      "x": 930,
+      "y": 303,
+      "width": 146,
+      "height": 299,
+      "angle": 0,
+      "text": "examination_session_id (PK)\nassessment_type_id (FK)\nsession_name\nexecution_type\nexecution_profile\nexam_start_date\nexam_end_date\nhall_ticket_release_date\nseat_allocation_date\nevaluation_start_date\nevaluation_deadline\nmoderation_deadline\nresult_publication_date\nauto_generate_seating\nauto_allocate_rooms\nauto_assign_invigilators\nqr_attendance\nbarcode_answer_sheet\nai_evaluation\nmoderation_workflow\nallow_revaluation\nstatus\npublished_at",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 61694706,
+      "version": 1,
+      "versionNonce": 61694706,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_id (PK)\nassessment_type_id (FK)\nsession_name\nexecution_type\nexecution_profile\nexam_start_date\nexam_end_date\nhall_ticket_release_date\nseat_allocation_date\nevaluation_start_date\nevaluation_deadline\nmoderation_deadline\nresult_publication_date\nauto_generate_seating\nauto_allocate_rooms\nauto_assign_invigilators\nqr_attendance\nbarcode_answer_sheet\nai_evaluation\nmoderation_workflow\nallow_revaluation\nstatus\npublished_at",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_examination_session_eligibility",
+      "type": "rectangle",
+      "x": 920,
+      "y": 652,
+      "width": 231,
+      "height": 191,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_eligibility"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1648725096,
+      "version": 1,
+      "versionNonce": 1648725096,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_51",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_examination_session_eligibility",
+      "type": "line",
+      "x": 920,
+      "y": 674,
+      "width": 231,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          231,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_eligibility"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1118143160,
+      "version": 1,
+      "versionNonce": 1118143160,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_16",
+      "type": "text",
+      "x": 930,
+      "y": 656,
+      "width": 211,
+      "height": 16,
+      "angle": 0,
+      "text": "examination_session_eligibility",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_eligibility"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833719,
+      "version": 1,
+      "versionNonce": 321833719,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_eligibility",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_examination_session_eligibility",
+      "type": "text",
+      "x": 930,
+      "y": 679,
+      "width": 211,
+      "height": 156,
+      "angle": 0,
+      "text": "examination_session_eligibility_id (PK)\nacedmic_year_id\nstudent_id\nexamination_session_id (FK)\nstatus\ntemporary_roll_number\nreview_reason\nremarks\napproved_by\napproved_at\nblocked_by\nblocked_at",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_eligibility"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 526628892,
+      "version": 1,
+      "versionNonce": 526628892,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_eligibility_id (PK)\nacedmic_year_id\nstudent_id\nexamination_session_id (FK)\nstatus\ntemporary_roll_number\nreview_reason\nremarks\napproved_by\napproved_at\nblocked_by\nblocked_at",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_student_hall_ticket",
+      "type": "rectangle",
+      "x": 920,
+      "y": 885,
+      "width": 166,
+      "height": 243,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_hall_ticket"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1864464911,
+      "version": 1,
+      "versionNonce": 1864464911,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_52",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_student_hall_ticket",
+      "type": "line",
+      "x": 920,
+      "y": 907,
+      "width": 166,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          166,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_hall_ticket"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1242003920,
+      "version": 1,
+      "versionNonce": 1242003920,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_17",
+      "type": "text",
+      "x": 930,
+      "y": 889,
+      "width": 146,
+      "height": 16,
+      "angle": 0,
+      "text": "student_hall_ticket",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_hall_ticket"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833720,
+      "version": 1,
+      "versionNonce": 321833720,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_hall_ticket",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_student_hall_ticket",
+      "type": "text",
+      "x": 930,
+      "y": 912,
+      "width": 146,
+      "height": 208,
+      "angle": 0,
+      "text": "id (PK)\nacedmic_year_id\nqr\nexamination_session_id (FK)\nstudent_id\nroll_number\nis_temporary_roll_number\nversion_count\nis_blocked\nis_published\npublished_at\nblocked_at\nprevious_eligibility_status\nmark_as_eligible\nmarked_by\nmarked_at",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_hall_ticket"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1176476112,
+      "version": 1,
+      "versionNonce": 1176476112,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nacedmic_year_id\nqr\nexamination_session_id (FK)\nstudent_id\nroll_number\nis_temporary_roll_number\nversion_count\nis_blocked\nis_published\npublished_at\nblocked_at\nprevious_eligibility_status\nmark_as_eligible\nmarked_by\nmarked_at",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_student_result",
+      "type": "rectangle",
+      "x": 920,
+      "y": 1170,
+      "width": 199,
+      "height": 308,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1006161395,
+      "version": 1,
+      "versionNonce": 1006161395,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_46",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_47",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_53",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_student_result",
+      "type": "line",
+      "x": 920,
+      "y": 1192,
+      "width": 199,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          199,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 823676633,
+      "version": 1,
+      "versionNonce": 823676633,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_18",
+      "type": "text",
+      "x": 930,
+      "y": 1174,
+      "width": 179,
+      "height": 16,
+      "angle": 0,
+      "text": "student_result",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833721,
+      "version": 1,
+      "versionNonce": 321833721,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_result",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_student_result",
+      "type": "text",
+      "x": 930,
+      "y": 1197,
+      "width": 179,
+      "height": 273,
+      "angle": 0,
+      "text": "student_result_id (PK)\nexamination_session_id (FK)\nassessment_plan_component_id (FK)\nstudent_id\ncourse_id\nsession_id\nterm\ntotal_credits\nearned_credits\ntotal_marks\nobtained_marks\npercentage\nsgpa\ncgpa\nz_score\ngrade\ngrade_point\ngrading_id (FK)\nresult_status\npublished_at\npublish_batch_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_result"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1341535729,
+      "version": 1,
+      "versionNonce": 1341535729,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_result_id (PK)\nexamination_session_id (FK)\nassessment_plan_component_id (FK)\nstudent_id\ncourse_id\nsession_id\nterm\ntotal_credits\nearned_credits\ntotal_marks\nobtained_marks\npercentage\nsgpa\ncgpa\nz_score\ngrade\ngrade_point\ngrading_id (FK)\nresult_status\npublished_at\npublish_batch_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_subject_zscore_calculation",
+      "type": "rectangle",
+      "x": 920,
+      "y": 1520,
+      "width": 166,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_subject_zscore_calculation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1290248148,
+      "version": 1,
+      "versionNonce": 1290248148,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_48",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_54",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_61",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_subject_zscore_calculation",
+      "type": "line",
+      "x": 920,
+      "y": 1542,
+      "width": 166,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          166,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_subject_zscore_calculation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 394486035,
+      "version": 1,
+      "versionNonce": 394486035,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_19",
+      "type": "text",
+      "x": 930,
+      "y": 1524,
+      "width": 146,
+      "height": 16,
+      "angle": 0,
+      "text": "subject_zscore_calculation",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_subject_zscore_calculation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833722,
+      "version": 1,
+      "versionNonce": 321833722,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "subject_zscore_calculation",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_subject_zscore_calculation",
+      "type": "text",
+      "x": 930,
+      "y": 1547,
+      "width": 146,
+      "height": 130,
+      "angle": 0,
+      "text": "id (PK)\nexamination_session_id (FK)\nsubject_id\nexam_schedule_id (FK)\nteacher_id\ncalculation_type\nevaluated_students_count\nclass_mean\nstandard_dev\ngrading_id (FK)",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_subject_zscore_calculation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1140673500,
+      "version": 1,
+      "versionNonce": 1140673500,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nexamination_session_id (FK)\nsubject_id\nexam_schedule_id (FK)\nteacher_id\ncalculation_type\nevaluated_students_count\nclass_mean\nstandard_dev\ngrading_id (FK)",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_examination_session_slot",
+      "type": "rectangle",
+      "x": 1316,
+      "y": 95,
+      "width": 193,
+      "height": 113,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_slot"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 386479848,
+      "version": 1,
+      "versionNonce": 386479848,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_56",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_58",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_59",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_62",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_examination_session_slot",
+      "type": "line",
+      "x": 1316,
+      "y": 117,
+      "width": 193,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          193,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_slot"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 803424364,
+      "version": 1,
+      "versionNonce": 803424364,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_20",
+      "type": "text",
+      "x": 1326,
+      "y": 99,
+      "width": 173,
+      "height": 16,
+      "angle": 0,
+      "text": "examination_session_slot",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_slot"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833744,
+      "version": 1,
+      "versionNonce": 321833744,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_slot",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_examination_session_slot",
+      "type": "text",
+      "x": 1326,
+      "y": 122,
+      "width": 173,
+      "height": 78,
+      "angle": 0,
+      "text": "examination_session_slot_id (PK)\nexamination_session_id (FK)\nslot_number\nstart_time\nend_time\nduration_minutes",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_examination_session_slot"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 500290557,
+      "version": 1,
+      "versionNonce": 500290557,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "examination_session_slot_id (PK)\nexamination_session_id (FK)\nslot_number\nstart_time\nend_time\nduration_minutes",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_schedule",
+      "type": "rectangle",
+      "x": 1316,
+      "y": 250,
+      "width": 204,
+      "height": 217,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 971451540,
+      "version": 1,
+      "versionNonce": 971451540,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_57",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_58",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_60",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_61",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_63",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_64",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_65",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_74",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_schedule",
+      "type": "line",
+      "x": 1316,
+      "y": 272,
+      "width": 204,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          204,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1450480597,
+      "version": 1,
+      "versionNonce": 1450480597,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_21",
+      "type": "text",
+      "x": 1326,
+      "y": 254,
+      "width": 184,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_schedule",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833745,
+      "version": 1,
+      "versionNonce": 321833745,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_schedule",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_schedule",
+      "type": "text",
+      "x": 1326,
+      "y": 277,
+      "width": 184,
+      "height": 182,
+      "angle": 0,
+      "text": "exam_schedule_id (PK)\nsubject_id\nsubject_component_mapping_id\nbatch_id\ncurriculum_subject_term_mapping_id\nterm\nexam_date\nexam_time\ntype\nduration\nmaximum_marks\nexamination_session_slot_id (FK)\nexamination_session_id (FK)\npublished",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1190091065,
+      "version": 1,
+      "versionNonce": 1190091065,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_schedule_id (PK)\nsubject_id\nsubject_component_mapping_id\nbatch_id\ncurriculum_subject_term_mapping_id\nterm\nexam_date\nexam_time\ntype\nduration\nmaximum_marks\nexamination_session_slot_id (FK)\nexamination_session_id (FK)\npublished",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_attendance",
+      "type": "rectangle",
+      "x": 1316,
+      "y": 509,
+      "width": 209,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_attendance"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1993780387,
+      "version": 1,
+      "versionNonce": 1993780387,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_60",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_66",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_67",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_attendance",
+      "type": "line",
+      "x": 1316,
+      "y": 531,
+      "width": 209,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          209,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_attendance"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 631720059,
+      "version": 1,
+      "versionNonce": 631720059,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_22",
+      "type": "text",
+      "x": 1326,
+      "y": 513,
+      "width": 189,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_attendance",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_attendance"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833746,
+      "version": 1,
+      "versionNonce": 321833746,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_attendance",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_attendance",
+      "type": "text",
+      "x": 1326,
+      "y": 536,
+      "width": 189,
+      "height": 130,
+      "angle": 0,
+      "text": "exam_attendance_id (PK)\nexam_schedule_id (FK)\nexam_schedule_room_capacity_id (FK)\nstudent_id\nstudent_exam_seat_id (FK)\nattendance_status\nmarked_by\nmarked_at\nremarks\nacademic_year_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_attendance"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1652966506,
+      "version": 1,
+      "versionNonce": 1652966506,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_attendance_id (PK)\nexam_schedule_id (FK)\nexam_schedule_room_capacity_id (FK)\nstudent_id\nstudent_exam_seat_id (FK)\nattendance_status\nmarked_by\nmarked_at\nremarks\nacademic_year_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_invigilator_assignment",
+      "type": "rectangle",
+      "x": 1316,
+      "y": 716,
+      "width": 209,
+      "height": 139,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_invigilator_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1813608820,
+      "version": 1,
+      "versionNonce": 1813608820,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_59",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_invigilator_assignment",
+      "type": "line",
+      "x": 1316,
+      "y": 738,
+      "width": 209,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          209,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_invigilator_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1962270728,
+      "version": 1,
+      "versionNonce": 1962270728,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_23",
+      "type": "text",
+      "x": 1326,
+      "y": 720,
+      "width": 189,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_invigilator_assignment",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_invigilator_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833747,
+      "version": 1,
+      "versionNonce": 321833747,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_invigilator_assignment",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_invigilator_assignment",
+      "type": "text",
+      "x": 1326,
+      "y": 743,
+      "width": 189,
+      "height": 104,
+      "angle": 0,
+      "text": "exam_invigilator_assignment_id (PK)\nacedmic_year_id\nexamination_session_slot_id (FK)\nexam_date\nclass_room_section_id\nuser_id\nrole\nassigned_by",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_invigilator_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1471762026,
+      "version": 1,
+      "versionNonce": 1471762026,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_invigilator_assignment_id (PK)\nacedmic_year_id\nexamination_session_slot_id (FK)\nexam_date\nclass_room_section_id\nuser_id\nrole\nassigned_by",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_room_material_item",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 95,
+      "width": 199,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 346680603,
+      "version": 1,
+      "versionNonce": 346680603,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_68",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_room_material_item",
+      "type": "line",
+      "x": 1690,
+      "y": 117,
+      "width": 199,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          199,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 152309428,
+      "version": 1,
+      "versionNonce": 152309428,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_24",
+      "type": "text",
+      "x": 1700,
+      "y": 99,
+      "width": 179,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_room_material_item",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833748,
+      "version": 1,
+      "versionNonce": 321833748,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_room_material_item",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_room_material_item",
+      "type": "text",
+      "x": 1700,
+      "y": 122,
+      "width": 179,
+      "height": 130,
+      "angle": 0,
+      "text": "exam_room_material_item_id (PK)\nexam_room_material_bundle_id (FK)\nitem_type\nplanned_quantity\nissued_quantity\nused_quantity\nunused_quantity\nreturned_quantity\ndamaged_quantity\nremarks",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_item"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2082193567,
+      "version": 1,
+      "versionNonce": 2082193567,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_room_material_item_id (PK)\nexam_room_material_bundle_id (FK)\nitem_type\nplanned_quantity\nissued_quantity\nused_quantity\nunused_quantity\nreturned_quantity\ndamaged_quantity\nremarks",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_room_material_bundle",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 302,
+      "width": 199,
+      "height": 243,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_bundle"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 100876581,
+      "version": 1,
+      "versionNonce": 100876581,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_62",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_68",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_70",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_room_material_bundle",
+      "type": "line",
+      "x": 1690,
+      "y": 324,
+      "width": 199,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          199,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_bundle"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 141254695,
+      "version": 1,
+      "versionNonce": 141254695,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_25",
+      "type": "text",
+      "x": 1700,
+      "y": 306,
+      "width": 179,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_room_material_bundle",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_bundle"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833749,
+      "version": 1,
+      "versionNonce": 321833749,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_room_material_bundle",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_room_material_bundle",
+      "type": "text",
+      "x": 1700,
+      "y": 329,
+      "width": 179,
+      "height": 208,
+      "angle": 0,
+      "text": "exam_room_material_bundle_id (PK)\nexam_date\nexamination_session_slot_id (FK)\nclass_room_section_id\nbundle_code\nqr_uuid\nstatus\nissued_to\nissued_by\nissued_at\nreceived_by\nreceived_at\nverified_by\nverified_at\nremarks\nacademic_year_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_room_material_bundle"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1481524913,
+      "version": 1,
+      "versionNonce": 1481524913,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_room_material_bundle_id (PK)\nexam_date\nexamination_session_slot_id (FK)\nclass_room_section_id\nbundle_code\nqr_uuid\nstatus\nissued_to\nissued_by\nissued_at\nreceived_by\nreceived_at\nverified_by\nverified_at\nremarks\nacademic_year_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_schedule_room_capacity",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 587,
+      "width": 209,
+      "height": 139,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule_room_capacity"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 40430162,
+      "version": 1,
+      "versionNonce": 40430162,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_63",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_66",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_69",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_70",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_schedule_room_capacity",
+      "type": "line",
+      "x": 1690,
+      "y": 609,
+      "width": 209,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          209,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule_room_capacity"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 189092070,
+      "version": 1,
+      "versionNonce": 189092070,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_26",
+      "type": "text",
+      "x": 1700,
+      "y": 591,
+      "width": 189,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_schedule_room_capacity",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule_room_capacity"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833750,
+      "version": 1,
+      "versionNonce": 321833750,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_schedule_room_capacity",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_schedule_room_capacity",
+      "type": "text",
+      "x": 1700,
+      "y": 614,
+      "width": 189,
+      "height": 104,
+      "angle": 0,
+      "text": "exam_schedule_room_capacity_id (PK)\nacedmic_year_id\nexam_schedule_id (FK)\nclass_room_section_id\ncapacity\ncolumns\norder_key\nstatus",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_schedule_room_capacity"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1846067015,
+      "version": 1,
+      "versionNonce": 1846067015,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_schedule_room_capacity_id (PK)\nacedmic_year_id\nexam_schedule_id (FK)\nclass_room_section_id\ncapacity\ncolumns\norder_key\nstatus",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_student_exam_seat",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 768,
+      "width": 209,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_exam_seat"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1716932565,
+      "version": 1,
+      "versionNonce": 1716932565,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_67",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_69",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_student_exam_seat",
+      "type": "line",
+      "x": 1690,
+      "y": 790,
+      "width": 209,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          209,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_exam_seat"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 594498380,
+      "version": 1,
+      "versionNonce": 594498380,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_27",
+      "type": "text",
+      "x": 1700,
+      "y": 772,
+      "width": 189,
+      "height": 16,
+      "angle": 0,
+      "text": "student_exam_seat",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_exam_seat"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833751,
+      "version": 1,
+      "versionNonce": 321833751,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_exam_seat",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_student_exam_seat",
+      "type": "text",
+      "x": 1700,
+      "y": 795,
+      "width": 189,
+      "height": 65,
+      "angle": 0,
+      "text": "student_exam_seat_id (PK)\nexam_schedule_room_capacity_id (FK)\nstudent_id\nrow\ncolumn",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_student_exam_seat"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 612307268,
+      "version": 1,
+      "versionNonce": 612307268,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "student_exam_seat_id (PK)\nexam_schedule_room_capacity_id (FK)\nstudent_id\nrow\ncolumn",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_teacher_exam_assignment",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 910,
+      "width": 188,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_teacher_exam_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 706409731,
+      "version": 1,
+      "versionNonce": 706409731,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_64",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_teacher_exam_assignment",
+      "type": "line",
+      "x": 1690,
+      "y": 932,
+      "width": 188,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          188,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_teacher_exam_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 512038556,
+      "version": 1,
+      "versionNonce": 512038556,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_28",
+      "type": "text",
+      "x": 1700,
+      "y": 914,
+      "width": 168,
+      "height": 16,
+      "angle": 0,
+      "text": "teacher_exam_assignment",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_teacher_exam_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833752,
+      "version": 1,
+      "versionNonce": 321833752,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "teacher_exam_assignment",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_teacher_exam_assignment",
+      "type": "text",
+      "x": 1700,
+      "y": 937,
+      "width": 168,
+      "height": 65,
+      "angle": 0,
+      "text": "teacher_exam_assignment_id (PK)\nacedmic_year_id\nexam_schedule_id (FK)\nemployee_id\ndeadline",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_teacher_exam_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 294439048,
+      "version": 1,
+      "versionNonce": 294439048,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "teacher_exam_assignment_id (PK)\nacedmic_year_id\nexam_schedule_id (FK)\nemployee_id\ndeadline",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_question_paper",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 1052,
+      "width": 150,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1102979680,
+      "version": 1,
+      "versionNonce": 1102979680,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_65",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_71",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_72",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_question_paper",
+      "type": "line",
+      "x": 1690,
+      "y": 1074,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 920494918,
+      "version": 1,
+      "versionNonce": 920494918,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_29",
+      "type": "text",
+      "x": 1700,
+      "y": 1056,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "question_paper",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833753,
+      "version": 1,
+      "versionNonce": 321833753,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "question_paper",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_question_paper",
+      "type": "text",
+      "x": 1700,
+      "y": 1079,
+      "width": 130,
+      "height": 130,
+      "angle": 0,
+      "text": "id (PK)\nname\nexam_schedule_id (FK)\nblueprint_id (FK)\nparent_id (FK)\nstatus\nfinal_status\nquestion_paper\ntotal_marks\nremarks",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1438354014,
+      "version": 1,
+      "versionNonce": 1438354014,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nname\nexam_schedule_id (FK)\nblueprint_id (FK)\nparent_id (FK)\nstatus\nfinal_status\nquestion_paper\ntotal_marks\nremarks",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_question_paper_blueprint",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 1259,
+      "width": 150,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper_blueprint"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2082172784,
+      "version": 1,
+      "versionNonce": 2082172784,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_71",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_question_paper_blueprint",
+      "type": "line",
+      "x": 1690,
+      "y": 1281,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper_blueprint"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 351633653,
+      "version": 1,
+      "versionNonce": 351633653,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_30",
+      "type": "text",
+      "x": 1700,
+      "y": 1263,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "question_paper_blueprint",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper_blueprint"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833775,
+      "version": 1,
+      "versionNonce": 321833775,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "question_paper_blueprint",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_question_paper_blueprint",
+      "type": "text",
+      "x": 1700,
+      "y": 1286,
+      "width": 130,
+      "height": 65,
+      "angle": 0,
+      "text": "id (PK)\nname\nsubject_id\nblueprint\ntotal_marks",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_paper_blueprint"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 48499846,
+      "version": 1,
+      "versionNonce": 48499846,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nname\nsubject_id\nblueprint\ntotal_marks",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_question_bank",
+      "type": "rectangle",
+      "x": 1690,
+      "y": 1401,
+      "width": 150,
+      "height": 165,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_bank"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 35162856,
+      "version": 1,
+      "versionNonce": 35162856,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_question_bank",
+      "type": "line",
+      "x": 1690,
+      "y": 1423,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_bank"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 514191913,
+      "version": 1,
+      "versionNonce": 514191913,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_31",
+      "type": "text",
+      "x": 1700,
+      "y": 1405,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "question_bank",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_bank"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833776,
+      "version": 1,
+      "versionNonce": 321833776,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "question_bank",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_question_bank",
+      "type": "text",
+      "x": 1700,
+      "y": 1428,
+      "width": 130,
+      "height": 130,
+      "angle": 0,
+      "text": "id (PK)\ntype\ndifficulty\nbloom\nmarks\nquestion\nanswer\ncontent\nsubject_id\nstatus",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_question_bank"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 253802381,
+      "version": 1,
+      "versionNonce": 253802381,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\ntype\ndifficulty\nbloom\nmarks\nquestion\nanswer\ncontent\nsubject_id\nstatus",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_exam_session_answer_sheets",
+      "type": "rectangle",
+      "x": 2064,
+      "y": 95,
+      "width": 166,
+      "height": 74,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_session_answer_sheets"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1010075809,
+      "version": 1,
+      "versionNonce": 1010075809,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_73",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_75",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_exam_session_answer_sheets",
+      "type": "line",
+      "x": 2064,
+      "y": 117,
+      "width": 166,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          166,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_session_answer_sheets"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 114313696,
+      "version": 1,
+      "versionNonce": 114313696,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_32",
+      "type": "text",
+      "x": 2074,
+      "y": 99,
+      "width": 146,
+      "height": 16,
+      "angle": 0,
+      "text": "exam_session_answer_sheets",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_session_answer_sheets"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833777,
+      "version": 1,
+      "versionNonce": 321833777,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "exam_session_answer_sheets",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_exam_session_answer_sheets",
+      "type": "text",
+      "x": 2074,
+      "y": 122,
+      "width": 146,
+      "height": 39,
+      "angle": 0,
+      "text": "id (PK)\nexamination_session_id (FK)\ns3_file_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_exam_session_answer_sheets"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 860501161,
+      "version": 1,
+      "versionNonce": 860501161,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nexamination_session_id (FK)\ns3_file_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_pdf_split_jobs",
+      "type": "rectangle",
+      "x": 2064,
+      "y": 211,
+      "width": 199,
+      "height": 243,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_pdf_split_jobs"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1379731528,
+      "version": 1,
+      "versionNonce": 1379731528,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_75",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_pdf_split_jobs",
+      "type": "line",
+      "x": 2064,
+      "y": 233,
+      "width": 199,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          199,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_pdf_split_jobs"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1197246766,
+      "version": 1,
+      "versionNonce": 1197246766,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_33",
+      "type": "text",
+      "x": 2074,
+      "y": 215,
+      "width": 179,
+      "height": 16,
+      "angle": 0,
+      "text": "pdf_split_jobs",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_pdf_split_jobs"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833778,
+      "version": 1,
+      "versionNonce": 321833778,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "pdf_split_jobs",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_pdf_split_jobs",
+      "type": "text",
+      "x": 2074,
+      "y": 238,
+      "width": 179,
+      "height": 208,
+      "angle": 0,
+      "text": "id (PK)\nbullmq_job_id\nexam_session_answer_sheet_id (FK)\ns3_key\nstatus\nstatus_log\nprogress\ntotal_students\nprocessed_students\ntotal_batches\ncompleted_batches\nfailed_batches\nbatch_job_ids\nerror_message\nerror_details\nresult_summary",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_pdf_split_jobs"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1715105862,
+      "version": 1,
+      "versionNonce": 1715105862,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nbullmq_job_id\nexam_session_answer_sheet_id (FK)\ns3_key\nstatus\nstatus_log\nprogress\ntotal_students\nprocessed_students\ntotal_batches\ncompleted_batches\nfailed_batches\nbatch_job_ids\nerror_message\nerror_details\nresult_summary",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_answersheet_evalution_user_assignment",
+      "type": "rectangle",
+      "x": 2064,
+      "y": 496,
+      "width": 220,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answersheet_evalution_user_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 2035621339,
+      "version": 1,
+      "versionNonce": 2035621339,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_76",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_answersheet_evalution_user_assignment",
+      "type": "line",
+      "x": 2064,
+      "y": 518,
+      "width": 220,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          220,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answersheet_evalution_user_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 239415815,
+      "version": 1,
+      "versionNonce": 239415815,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_34",
+      "type": "text",
+      "x": 2074,
+      "y": 500,
+      "width": 200,
+      "height": 16,
+      "angle": 0,
+      "text": "answersheet_evalution_user_assignment",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answersheet_evalution_user_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833779,
+      "version": 1,
+      "versionNonce": 321833779,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "answersheet_evalution_user_assignment",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_answersheet_evalution_user_assignment",
+      "type": "text",
+      "x": 2074,
+      "y": 523,
+      "width": 200,
+      "height": 65,
+      "angle": 0,
+      "text": "assignment_id (PK)\nacedmic_year_id\nassigned_to_user_id\nnotes\ntimestamp",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answersheet_evalution_user_assignment"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 707045265,
+      "version": 1,
+      "versionNonce": 707045265,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "assignment_id (PK)\nacedmic_year_id\nassigned_to_user_id\nnotes\ntimestamp",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_answer_sheet_qr",
+      "type": "rectangle",
+      "x": 2064,
+      "y": 638,
+      "width": 150,
+      "height": 191,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_qr"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1424366325,
+      "version": 1,
+      "versionNonce": 1424366325,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_74",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_76",
+          "type": "arrow"
+        },
+        {
+          "id": "arr_77",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_answer_sheet_qr",
+      "type": "line",
+      "x": 2064,
+      "y": 660,
+      "width": 150,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          150,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_qr"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 62305997,
+      "version": 1,
+      "versionNonce": 62305997,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_35",
+      "type": "text",
+      "x": 2074,
+      "y": 642,
+      "width": 130,
+      "height": 16,
+      "angle": 0,
+      "text": "answer_sheet_qr",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_qr"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833780,
+      "version": 1,
+      "versionNonce": 321833780,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "answer_sheet_qr",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_answer_sheet_qr",
+      "type": "text",
+      "x": 2074,
+      "y": 665,
+      "width": 130,
+      "height": 156,
+      "angle": 0,
+      "text": "id (PK)\nqr\nrequest_id\nstudent_id\nexam_schedule_id (FK)\nassigned_to_user\ndeadline_date\nassignment_id (FK)\nevaluated_at\nobtained_marks\nmarking_status\nfile_upload_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_qr"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1083552444,
+      "version": 1,
+      "versionNonce": 1083552444,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "id (PK)\nqr\nrequest_id\nstudent_id\nexam_schedule_id (FK)\nassigned_to_user\ndeadline_date\nassignment_id (FK)\nevaluated_at\nobtained_marks\nmarking_status\nfile_upload_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "tbl_answer_sheet_annotation",
+      "type": "rectangle",
+      "x": 2064,
+      "y": 871,
+      "width": 188,
+      "height": 113,
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "#6bf0f0",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_annotation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1717307661,
+      "version": 1,
+      "versionNonce": 1717307661,
+      "isDeleted": false,
+      "boundElements": [
+        {
+          "id": "arr_77",
+          "type": "arrow"
+        }
+      ],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "div_answer_sheet_annotation",
+      "type": "line",
+      "x": 2064,
+      "y": 893,
+      "width": 188,
+      "height": 0,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          188,
+          0
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#0e7490",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_annotation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1522936486,
+      "version": 1,
+      "versionNonce": 1522936486,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false
+    },
+    {
+      "id": "txt_36",
+      "type": "text",
+      "x": 2074,
+      "y": 875,
+      "width": 168,
+      "height": 16,
+      "angle": 0,
+      "text": "answer_sheet_annotation",
+      "fontSize": 11,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_annotation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 321833781,
+      "version": 1,
+      "versionNonce": 321833781,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "answer_sheet_annotation",
+      "lineHeight": 1.25
+    },
+    {
+      "id": "cols_answer_sheet_annotation",
+      "type": "text",
+      "x": 2074,
+      "y": 898,
+      "width": 168,
+      "height": 78,
+      "angle": 0,
+      "text": "answer_sheet_annotation_id (PK)\nanswer_sheet_qr_id (FK)\nannotation_data\nversion\nstatus\nacedmic_year_id",
+      "fontSize": 9.5,
+      "fontFamily": 2,
+      "textAlign": "left",
+      "verticalAlign": "top",
+      "strokeColor": "#0f172a",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 100,
+      "groupIds": [
+        "grp_answer_sheet_annotation"
+      ],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1305336978,
+      "version": 1,
+      "versionNonce": 1305336978,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "containerId": null,
+      "originalText": "answer_sheet_annotation_id (PK)\nanswer_sheet_qr_id (FK)\nannotation_data\nversion\nstatus\nacedmic_year_id",
+      "lineHeight": 1.368
+    },
+    {
+      "id": "arr_37",
+      "type": "arrow",
+      "x": 90,
+      "y": 400.5,
+      "width": 24,
+      "height": 259,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -24,
+          0
+        ],
+        [
+          -24,
+          -259
+        ],
+        [
+          0,
+          -259
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762852,
+      "version": 1,
+      "versionNonce": 1919762852,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_grading",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_grading_grade",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_38",
+      "type": "arrow",
+      "x": 90,
+      "y": 405.5,
+      "width": 36,
+      "height": 319,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -36,
+          0
+        ],
+        [
+          -36,
+          319
+        ],
+        [
+          0,
+          319
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762853,
+      "version": 1,
+      "versionNonce": 1919762853,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_grading",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_assessment_plan",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_39",
+      "type": "arrow",
+      "x": 90,
+      "y": 633.5,
+      "width": 48,
+      "height": 220,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -48,
+          0
+        ],
+        [
+          -48,
+          220
+        ],
+        [
+          0,
+          220
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762854,
+      "version": 1,
+      "versionNonce": 1919762854,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_assessment_plan",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_assessment_plan_subject_mapping",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_40",
+      "type": "arrow",
+      "x": 90,
+      "y": 638.5,
+      "width": 60,
+      "height": 396,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -60,
+          0
+        ],
+        [
+          -60,
+          396
+        ],
+        [
+          0,
+          396
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762876,
+      "version": 1,
+      "versionNonce": 1919762876,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_assessment_plan",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_assessment_plan_component",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_41",
+      "type": "arrow",
+      "x": 486,
+      "y": 568.5,
+      "width": 197,
+      "height": 453,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -149,
+          0
+        ],
+        [
+          -149,
+          453
+        ],
+        [
+          -197,
+          453
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762877,
+      "version": 1,
+      "versionNonce": 1919762877,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_setup_type",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_assessment_plan_component",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_42",
+      "type": "arrow",
+      "x": 486,
+      "y": 573.5,
+      "width": 16,
+      "height": 238,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -16,
+          0
+        ],
+        [
+          -16,
+          -238
+        ],
+        [
+          0,
+          -238
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762878,
+      "version": 1,
+      "versionNonce": 1919762878,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_setup_type",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_internal_assessment",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_43",
+      "type": "arrow",
+      "x": 486,
+      "y": 270.5,
+      "width": 26,
+      "height": 116,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -26,
+          0
+        ],
+        [
+          -26,
+          -116
+        ],
+        [
+          0,
+          -116
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762879,
+      "version": 1,
+      "versionNonce": 1919762879,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_internal_assessment",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_internal_assessment_student_evaluation",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_44",
+      "type": "arrow",
+      "x": 486,
+      "y": 578.5,
+      "width": 36,
+      "height": 171,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -36,
+          0
+        ],
+        [
+          -36,
+          171
+        ],
+        [
+          0,
+          171
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762880,
+      "version": 1,
+      "versionNonce": 1919762880,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_setup_type",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_evalutions",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_45",
+      "type": "arrow",
+      "x": 289,
+      "y": 1008.5,
+      "width": 197,
+      "height": 129,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          58,
+          0
+        ],
+        [
+          58,
+          129
+        ],
+        [
+          197,
+          129
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762881,
+      "version": 1,
+      "versionNonce": 1919762881,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_assessment_plan_component",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_result_item",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_46",
+      "type": "arrow",
+      "x": 289,
+      "y": 1013.5,
+      "width": 631,
+      "height": 695.5,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          68,
+          0
+        ],
+        [
+          68,
+          695.5
+        ],
+        [
+          615,
+          695.5
+        ],
+        [
+          615,
+          216
+        ],
+        [
+          631,
+          216
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762882,
+      "version": 1,
+      "versionNonce": 1919762882,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_assessment_plan_component",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_result",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_47",
+      "type": "arrow",
+      "x": 90,
+      "y": 410.5,
+      "width": 902,
+      "height": 1312.5,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -72,
+          0
+        ],
+        [
+          -72,
+          1312.5
+        ],
+        [
+          804,
+          1312.5
+        ],
+        [
+          804,
+          1014
+        ],
+        [
+          830,
+          1014
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762883,
+      "version": 1,
+      "versionNonce": 1919762883,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_grading",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_result",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_48",
+      "type": "arrow",
+      "x": 90,
+      "y": 415.5,
+      "width": 914,
+      "height": 1321.5,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -84,
+          0
+        ],
+        [
+          -84,
+          1321.5
+        ],
+        [
+          794,
+          1321.5
+        ],
+        [
+          794,
+          1255
+        ],
+        [
+          830,
+          1255
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762884,
+      "version": 1,
+      "versionNonce": 1919762884,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_grading",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_subject_zscore_calculation",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_49",
+      "type": "arrow",
+      "x": 636,
+      "y": 568.5,
+      "width": 284,
+      "height": 246,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          135,
+          0
+        ],
+        [
+          135,
+          -246
+        ],
+        [
+          284,
+          -246
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762885,
+      "version": 1,
+      "versionNonce": 1919762885,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_setup_type",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_50",
+      "type": "arrow",
+      "x": 920,
+      "y": 309.5,
+      "width": 46,
+      "height": 168,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -46,
+          0
+        ],
+        [
+          -46,
+          -168
+        ],
+        [
+          0,
+          -168
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762907,
+      "version": 1,
+      "versionNonce": 1919762907,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_examination_session_term",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_51",
+      "type": "arrow",
+      "x": 920,
+      "y": 314.5,
+      "width": 56,
+      "height": 410,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -56,
+          0
+        ],
+        [
+          -56,
+          410
+        ],
+        [
+          0,
+          410
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762908,
+      "version": 1,
+      "versionNonce": 1919762908,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_examination_session_eligibility",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_52",
+      "type": "arrow",
+      "x": 920,
+      "y": 329.5,
+      "width": 66,
+      "height": 628,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -66,
+          0
+        ],
+        [
+          -66,
+          628
+        ],
+        [
+          0,
+          628
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762909,
+      "version": 1,
+      "versionNonce": 1919762909,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_hall_ticket",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_53",
+      "type": "arrow",
+      "x": 920,
+      "y": 334.5,
+      "width": 76,
+      "height": 882,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -76,
+          0
+        ],
+        [
+          -76,
+          882
+        ],
+        [
+          0,
+          882
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762910,
+      "version": 1,
+      "versionNonce": 1919762910,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_result",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_54",
+      "type": "arrow",
+      "x": 920,
+      "y": 339.5,
+      "width": 86,
+      "height": 1227,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -86,
+          0
+        ],
+        [
+          -86,
+          1227
+        ],
+        [
+          0,
+          1227
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762911,
+      "version": 1,
+      "versionNonce": 1919762911,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_subject_zscore_calculation",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_55",
+      "type": "arrow",
+      "x": 920,
+      "y": 344.5,
+      "width": 230,
+      "height": 806,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -102.5,
+          0
+        ],
+        [
+          -102.5,
+          806
+        ],
+        [
+          -230,
+          806
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762912,
+      "version": 1,
+      "versionNonce": 1919762912,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_result_item",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_56",
+      "type": "arrow",
+      "x": 1086,
+      "y": 309.5,
+      "width": 230,
+      "height": 168,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          81,
+          0
+        ],
+        [
+          81,
+          -168
+        ],
+        [
+          230,
+          -168
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762913,
+      "version": 1,
+      "versionNonce": 1919762913,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_examination_session_slot",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_57",
+      "type": "arrow",
+      "x": 1086,
+      "y": 314.5,
+      "width": 230,
+      "height": 125,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          91,
+          0
+        ],
+        [
+          91,
+          125
+        ],
+        [
+          230,
+          125
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762914,
+      "version": 1,
+      "versionNonce": 1919762914,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_58",
+      "type": "arrow",
+      "x": 1316,
+      "y": 128.5,
+      "width": 16,
+      "height": 298,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -16,
+          0
+        ],
+        [
+          -16,
+          298
+        ],
+        [
+          0,
+          298
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762915,
+      "version": 1,
+      "versionNonce": 1919762915,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session_slot",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_59",
+      "type": "arrow",
+      "x": 1316,
+      "y": 133.5,
+      "width": 26,
+      "height": 642,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -26,
+          0
+        ],
+        [
+          -26,
+          642
+        ],
+        [
+          0,
+          642
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762916,
+      "version": 1,
+      "versionNonce": 1919762916,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session_slot",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_invigilator_assignment",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_60",
+      "type": "arrow",
+      "x": 1316,
+      "y": 283.5,
+      "width": 36,
+      "height": 272,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -36,
+          0
+        ],
+        [
+          -36,
+          272
+        ],
+        [
+          0,
+          272
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762938,
+      "version": 1,
+      "versionNonce": 1919762938,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_attendance",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_61",
+      "type": "arrow",
+      "x": 1316,
+      "y": 288.5,
+      "width": 230,
+      "height": 1304,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -82.5,
+          0
+        ],
+        [
+          -82.5,
+          1304
+        ],
+        [
+          -230,
+          1304
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762939,
+      "version": 1,
+      "versionNonce": 1919762939,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_subject_zscore_calculation",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_62",
+      "type": "arrow",
+      "x": 1509,
+      "y": 128.5,
+      "width": 181,
+      "height": 233,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          32,
+          0
+        ],
+        [
+          32,
+          233
+        ],
+        [
+          181,
+          233
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762940,
+      "version": 1,
+      "versionNonce": 1919762940,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session_slot",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_room_material_bundle",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_63",
+      "type": "arrow",
+      "x": 1520,
+      "y": 283.5,
+      "width": 170,
+      "height": 363,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          31,
+          0
+        ],
+        [
+          31,
+          363
+        ],
+        [
+          170,
+          363
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762941,
+      "version": 1,
+      "versionNonce": 1919762941,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_schedule_room_capacity",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_64",
+      "type": "arrow",
+      "x": 1520,
+      "y": 288.5,
+      "width": 170,
+      "height": 681,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          41,
+          0
+        ],
+        [
+          41,
+          681
+        ],
+        [
+          170,
+          681
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762942,
+      "version": 1,
+      "versionNonce": 1919762942,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_teacher_exam_assignment",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_65",
+      "type": "arrow",
+      "x": 1520,
+      "y": 293.5,
+      "width": 170,
+      "height": 818,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          51,
+          0
+        ],
+        [
+          51,
+          818
+        ],
+        [
+          170,
+          818
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762943,
+      "version": 1,
+      "versionNonce": 1919762943,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_question_paper",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_66",
+      "type": "arrow",
+      "x": 1690,
+      "y": 620.5,
+      "width": 165,
+      "height": 52,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -16,
+          0
+        ],
+        [
+          -16,
+          -52
+        ],
+        [
+          -165,
+          -52
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762944,
+      "version": 1,
+      "versionNonce": 1919762944,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule_room_capacity",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_attendance",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_67",
+      "type": "arrow",
+      "x": 1690,
+      "y": 801.5,
+      "width": 165,
+      "height": 207,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -26,
+          0
+        ],
+        [
+          -26,
+          -207
+        ],
+        [
+          -165,
+          -207
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762945,
+      "version": 1,
+      "versionNonce": 1919762945,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_student_exam_seat",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_attendance",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_68",
+      "type": "arrow",
+      "x": 1690,
+      "y": 335.5,
+      "width": 36,
+      "height": 194,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -36,
+          0
+        ],
+        [
+          -36,
+          -194
+        ],
+        [
+          0,
+          -194
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762946,
+      "version": 1,
+      "versionNonce": 1919762946,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_room_material_bundle",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_room_material_item",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_69",
+      "type": "arrow",
+      "x": 1899,
+      "y": 620.5,
+      "width": 16,
+      "height": 194,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          16,
+          0
+        ],
+        [
+          16,
+          194
+        ],
+        [
+          0,
+          194
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762947,
+      "version": 1,
+      "versionNonce": 1919762947,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule_room_capacity",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_student_exam_seat",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_70",
+      "type": "arrow",
+      "x": 1889,
+      "y": 374.5,
+      "width": 36,
+      "height": 285,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          36,
+          285
+        ],
+        [
+          10,
+          285
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "dashed",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762969,
+      "version": 1,
+      "versionNonce": 1919762969,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_room_material_bundle",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_schedule_room_capacity",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_71",
+      "type": "arrow",
+      "x": 1690,
+      "y": 1292.5,
+      "width": 46,
+      "height": 168,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          -46,
+          0
+        ],
+        [
+          -46,
+          -168
+        ],
+        [
+          0,
+          -168
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762970,
+      "version": 1,
+      "versionNonce": 1919762970,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_question_paper_blueprint",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_question_paper",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_72",
+      "type": "arrow",
+      "x": 1840,
+      "y": 1085.5,
+      "width": 95,
+      "height": 52,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          95,
+          0
+        ],
+        [
+          95,
+          52
+        ],
+        [
+          0,
+          52
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762971,
+      "version": 1,
+      "versionNonce": 1919762971,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_question_paper",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_question_paper",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_73",
+      "type": "arrow",
+      "x": 1086,
+      "y": 319.5,
+      "width": 978,
+      "height": 242.5,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          157.5,
+          0
+        ],
+        [
+          157.5,
+          -242.5
+        ],
+        [
+          962,
+          -242.5
+        ],
+        [
+          962,
+          -178
+        ],
+        [
+          978,
+          -178
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762972,
+      "version": 1,
+      "versionNonce": 1919762972,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_examination_session",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_exam_session_answer_sheets",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_74",
+      "type": "arrow",
+      "x": 1520,
+      "y": 298.5,
+      "width": 544,
+      "height": 576.5,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          87.5,
+          0
+        ],
+        [
+          87.5,
+          576.5
+        ],
+        [
+          518,
+          576.5
+        ],
+        [
+          518,
+          425
+        ],
+        [
+          544,
+          425
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762973,
+      "version": 1,
+      "versionNonce": 1919762973,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_schedule",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_answer_sheet_qr",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_75",
+      "type": "arrow",
+      "x": 2230,
+      "y": 128.5,
+      "width": 78,
+      "height": 142,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          78,
+          0
+        ],
+        [
+          78,
+          142
+        ],
+        [
+          33,
+          142
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762974,
+      "version": 1,
+      "versionNonce": 1919762974,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_exam_session_answer_sheets",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_pdf_split_jobs",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_76",
+      "type": "arrow",
+      "x": 2284,
+      "y": 529.5,
+      "width": 106,
+      "height": 233,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          36,
+          233
+        ],
+        [
+          -70,
+          233
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762975,
+      "version": 1,
+      "versionNonce": 1919762975,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_answersheet_evalution_user_assignment",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_answer_sheet_qr",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    },
+    {
+      "id": "arr_77",
+      "type": "arrow",
+      "x": 2214,
+      "y": 671.5,
+      "width": 118,
+      "height": 246,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          118,
+          0
+        ],
+        [
+          118,
+          246
+        ],
+        [
+          38,
+          246
+        ]
+      ],
+      "angle": 0,
+      "strokeColor": "#64748b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1.15,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "opacity": 90,
+      "groupIds": [],
+      "frameId": null,
+      "roundness": null,
+      "seed": 1919762976,
+      "version": 1,
+      "versionNonce": 1919762976,
+      "isDeleted": false,
+      "boundElements": [],
+      "updated": 1798520000000,
+      "link": null,
+      "locked": false,
+      "lastCommittedPoint": null,
+      "startBinding": {
+        "elementId": "tbl_answer_sheet_qr",
+        "focus": 0,
+        "gap": 3
+      },
+      "endBinding": {
+        "elementId": "tbl_answer_sheet_annotation",
+        "focus": 0,
+        "gap": 3
+      },
+      "startArrowhead": "dot",
+      "endArrowhead": "arrow"
+    }
+  ],
+  "appState": {
+    "gridSize": null,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {}
+}
