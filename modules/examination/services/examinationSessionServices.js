@@ -10,7 +10,7 @@ import {
 } from "../../../utility/studentCount.js";
 import {
   getStudentCountMapByGroups,
-  countStudentsForExamGroup,
+  findStudentsForExamGroup,
 } from "../../../modules/student/services/studentCountServices.js";
 import {
   capacityMapFromRows,
@@ -2640,7 +2640,7 @@ export async function getClassSectionTermsBySetupType(
         (cs) => cs.classSectionTermId,
       );
 
-      const studentCount = await countStudentsForExamGroup(
+      const studentsRaw = await findStudentsForExamGroup(
         group.sessionId,
         group.courseId,
         bucket.term,
@@ -2652,6 +2652,10 @@ export async function getClassSectionTermsBySetupType(
           transaction: options.transaction,
         },
       );
+      const students = (studentsRaw || []).map((s) =>
+        s?.get ? s.get({ plain: true }) : s,
+      );
+      const studentCount = students.length;
 
       termDetails.push({
         term: bucket.term,
@@ -2664,6 +2668,7 @@ export async function getClassSectionTermsBySetupType(
         mappedSubjectCount,
         totalSubjects: toIntegerNumber(bucket.subjectIds.size),
         studentCount,
+        students,
         evaluationPattern: evalPattern,
         academicRegulation: reg
           ? {
