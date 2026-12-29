@@ -5,6 +5,7 @@ import { LOW_STOCK_THRESHOLD } from "../../../constant.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { getDownloadSignedUrl } from "../../../utility/s3Helper.js";
 
 const httpError = (message, statusCode = 400) => {
   const error = new Error(message);
@@ -243,6 +244,20 @@ function mapInventoryCopiesForList(copies) {
   }));
 }
 
+async function enrichS3FileRecord(fileRecord) {
+  if (!fileRecord || typeof fileRecord !== "object") return null;
+  const plain = fileRecord.get ? fileRecord.get({ plain: true }) : { ...fileRecord };
+  if (plain.s3Key && !plain.url) {
+    try {
+      plain.url = await getDownloadSignedUrl(plain.s3Key);
+    } catch (err) {
+      console.warn("Failed to generate download url for s3Key:", plain.s3Key, err.message);
+      plain.url = null;
+    }
+  }
+  return plain;
+}
+
 function mapBooksToAllBookList(enrichedBooks) {
   return enrichedBooks.map((book) => {
     const copies = book.inventoryCopies ?? [];
@@ -258,6 +273,8 @@ function mapBooksToAllBookList(enrichedBooks) {
       libraryCreationId: book.libraryCreationId ?? null,
       title: book.title ?? null,
       author: book.authors ?? null,
+      s3FileId: book.s3FileId ?? null,
+      s3File: book.s3File ?? null,
       categories: book.categories ?? [],
       subjects: book.subjects ?? [],
       accessionNumber,
@@ -740,9 +757,15 @@ export async function getAllBooks(query) {
 
   const enrichedBooks = await enrichBooksWithCategoriesAndSubjects(books);
   const floorFiltered = filterBooksByFloor(enrichedBooks, libraryFloorId);
+  const withS3Urls = await Promise.all(
+    floorFiltered.map(async (book) => ({
+      ...book,
+      s3File: await enrichS3FileRecord(book.s3File),
+    })),
+  );
 
   return {
-    books: mapBooksToAllBookList(floorFiltered),
+    books: mapBooksToAllBookList(withS3Urls),
     pagination,
   };
 }
@@ -756,7 +779,11 @@ export async function getSingleBookDetails(libraryBookId, transaction) {
     return null;
   }
   const enriched = await enrichBooksWithCategoriesAndSubjects([bookRow]);
-  return enriched[0];
+  const book = enriched[0];
+  return {
+    ...book,
+    s3File: await enrichS3FileRecord(book.s3File),
+  };
 }
 
 export async function updateBookFromRequest(body, user) {

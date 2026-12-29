@@ -5,6 +5,7 @@ import { buildScope, scoped } from "../../../utility/scoped.js";
 const studentListAttributes = [
   "studentId",
   "batchId",
+  "studyBatchId",
   "scholarNumber",
   "enrollNumber",
   "admissionNumber",

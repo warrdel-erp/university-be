@@ -26,31 +26,38 @@ const addExamRoomCapacitySchema = z.object({
   classRoomSectionIds: z
     .array(
       z.union([
-        z.number(),
+        z.coerce.number().int().positive(),
         z.object({
-          classRoomSectionId: z.number(),
-          orderKey: z.number().int().positive().optional(),
+          classRoomSectionId: z.coerce.number().int().positive(),
+          orderKey: z.coerce.number().int().positive().optional(),
+          allocatedSeats: z.coerce.number().int().nonnegative().optional(),
         }),
       ]),
     )
     .min(1, "At least one room is required"),
-  examScheduleId: z.number({ required_error: "examScheduleId is required" }),
+  examScheduleId: z.coerce.number({ required_error: "examScheduleId is required" }).int().positive(),
 });
 
-const updateExamRoomCapacitySchema = z.object({
-  examScheduleRoomCapacityId: z.number({
-    required_error: "examScheduleRoomCapacityId is required",
-  }),
-  capacity: z.number(),
-  columns: z.number(),
-});
+const updateExamRoomCapacitySchema = z
+  .object({
+    examScheduleRoomCapacityId: z.coerce.number({
+      required_error: "examScheduleRoomCapacityId is required",
+    }).int().positive(),
+    capacity: z.coerce.number().int().nonnegative().optional(),
+    allocatedSeats: z.coerce.number().int().nonnegative().optional(),
+    columns: z.coerce.number().int().positive().optional(),
+  })
+  .refine(
+    (val) => val.capacity !== undefined || val.allocatedSeats !== undefined,
+    { message: "allocatedSeats or capacity is required" },
+  );
 
 const deleteRoomCapacityParamsSchema = z.object({
   examScheduleRoomCapacityId: z.coerce.number().int().positive(),
 });
 
 const allocateSeatsSchema = z.object({
-  examScheduleId: z.number({ required_error: "examScheduleId is required" }),
+  examScheduleId: z.coerce.number({ required_error: "examScheduleId is required" }).int().positive(),
 });
 
 const availableRoomsQuerySchema = z.object({

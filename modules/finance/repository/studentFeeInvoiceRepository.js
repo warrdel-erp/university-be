@@ -95,6 +95,7 @@ function studentInclude() {
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
       "sessionId",
     ],
@@ -116,6 +117,7 @@ function studentDetailInclude() {
       "enrollNumber",
       "admissionNumber",
       "batchId",
+      "studyBatchId",
       "courseId",
       "sessionId",
     ],
@@ -155,15 +157,15 @@ export async function findFeePlanItemById(feePlanItemId, options = {}) {
 export async function findStudentById(studentId, options = {}) {
   return scoped(model.studentModel).findOne({
     where: { studentId },
-    attributes: options.attributes ?? ["studentId", "instituteId", "batchId"],
+    attributes: options.attributes ?? ["studentId", "instituteId", "batchId", "studyBatchId", "studentStatus"],
     transaction: options.transaction,
   });
 }
 
 export async function findStudentsByBatchId(batchId, options = {}) {
   return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findAll({
-    attributes: ["studentId", "instituteId", "batchId"],
-    where: { batchId: Number(batchId) },
+    attributes: ["studentId", "instituteId", "batchId", "studyBatchId", "studentStatus"],
+    where: { studyBatchId: Number(batchId) },
     transaction: options.transaction,
   });
 }
@@ -171,7 +173,7 @@ export async function findStudentsByBatchId(batchId, options = {}) {
 export async function findStudentsByIds(studentIds, options = {}) {
   if (!studentIds.length) return [];
   return scoped(model.studentModel, { scopeConfig: { academicYear: false } }).findAll({
-    attributes: ["studentId", "instituteId", "batchId"],
+    attributes: ["studentId", "instituteId", "batchId", "studyBatchId", "studentStatus"],
     where: { studentId: { [Op.in]: studentIds } },
     transaction: options.transaction,
   });
@@ -314,8 +316,12 @@ export async function findStudentFeeInvoiceById(studentFeeInvoiceId, options = {
 }
 
 export async function findStudentFeeInvoicesByStudentId(studentId, options = {}) {
+  const where = { studentId };
+  if (options.isDemand !== undefined) {
+    where.isDemand = Boolean(options.isDemand);
+  }
   return scoped(model.studentFeeInvoiceModel).findAll({
-    where: { studentId },
+    where,
     include: [feePlanItemInclude(), billingScheduleItemInclude(), feeInvoiceItemsInclude()],
     order: [["studentFeeInvoiceId", "DESC"]],
     transaction: options.transaction,
@@ -325,6 +331,7 @@ export async function findStudentFeeInvoicesByStudentId(studentId, options = {})
 export async function findStudentFeeInvoicesOverview({
   feePlanItemId,
   status = "all",
+  isDemand,
   search,
   page,
   limit,
@@ -336,12 +343,18 @@ export async function findStudentFeeInvoicesOverview({
     where.feePlanItemId = Number(feePlanItemId);
   }
 
+  if (isDemand !== undefined) {
+    where.isDemand = Boolean(isDemand);
+  }
+
   if (status === "pending" || status === "unpaid") {
     where.paymentStatus = { [Op.in]: ["unpaid", "partial"] };
   } else if (status === "completed" || status === "paid") {
     where.paymentStatus = "paid";
   } else if (status === "partial") {
     where.paymentStatus = "partial";
+  } else if (status === "settled") {
+    where.paymentStatus = "settled";
   }
 
   if (search && search.trim()) {
@@ -395,6 +408,8 @@ export async function findStudentFeeInvoicesOverview({
       "createDate",
       "dueDate",
       "status",
+      "isDemand",
+      "studentDeactiveRequestId",
       "paymentStatus",
       "paidAmount",
     ],
@@ -432,6 +447,9 @@ export async function findStudentFeeInvoicesOverview({
   if (feePlanItemId != null) {
     baseCountWhere.feePlanItemId = Number(feePlanItemId);
   }
+  if (isDemand !== undefined) {
+    baseCountWhere.isDemand = Boolean(isDemand);
+  }
   if (where[Op.and]) {
     baseCountWhere[Op.and] = where[Op.and];
   } else if (where.studentFeeInvoiceId) {
@@ -456,6 +474,7 @@ export async function findStudentFeeInvoicesOverview({
 
   let paidInvoicesCount = 0;
   let pendingInvoicesCount = 0;
+  let settledInvoicesCount = 0;
   let totalInvoices = 0;
 
   for (const sc of statusCounts || []) {
@@ -463,6 +482,8 @@ export async function findStudentFeeInvoicesOverview({
     totalInvoices += cnt;
     if (sc.paymentStatus === "paid") {
       paidInvoicesCount += cnt;
+    } else if (sc.paymentStatus === "settled") {
+      settledInvoicesCount += cnt;
     } else if (sc.paymentStatus === "unpaid" || sc.paymentStatus === "partial") {
       pendingInvoicesCount += cnt;
     }
@@ -480,6 +501,7 @@ export async function findStudentFeeInvoicesOverview({
     rows,
     paidInvoicesCount,
     pendingInvoicesCount,
+    settledInvoicesCount,
     unpaidInvoicesCount: pendingInvoicesCount,
     totalInvoicesCount: totalInvoices,
   };

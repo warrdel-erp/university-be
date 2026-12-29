@@ -272,7 +272,7 @@ export async function findCurriculumElectiveAssignments(query = {}, options = {}
   // Student filtering
   const studentWhere = {};
   if (query.batchId) {
-    studentWhere.batchId = parseInt(query.batchId, 10);
+    studentWhere.studyBatchId = parseInt(query.batchId, 10);
   }
   if (query.courseId || query.programmeId) {
     studentWhere.courseId = parseInt(query.courseId || query.programmeId, 10);

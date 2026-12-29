@@ -422,8 +422,14 @@ export async function mapAnswerSheetQr(qr, studentId, examScheduleId) {
       },
     );
   } catch (error) {
-    if (error instanceof UniqueConstraintError) {
-      {
+    if (error instanceof UniqueConstraintError || error?.name === "SequelizeUniqueConstraintError") {
+      const constraintMsg = `${error.parent?.sqlMessage || ""} ${error.message || ""}`;
+      const fieldKeys = Object.keys(error.fields || {});
+      const isStudentExamPairConflict =
+        constraintMsg.includes("uq_answer_sheet_qr_student_exam") ||
+        (fieldKeys.some((k) => k === "student_id" || k === "studentId") &&
+          fieldKeys.some((k) => k === "exam_schedule_id" || k === "examScheduleId"));
+      if (isStudentExamPairConflict) {
         const err = new Error("This student is already assigned to this exam schedule");
         err.statusCode = 409;
         throw err;
@@ -1181,6 +1187,11 @@ async function syncStudentResultItems(uniqueIds, transaction) {
       assessmentPlanComponentId = componentsByPlan.get(planId);
     }
 
+    const examSessionId =
+      schedule.examinationSessionId != null
+        ? Number(schedule.examinationSessionId)
+        : null;
+
     let existing = null;
     if (assessmentPlanComponentId) {
       existing = await scoped(model.studentResultItemModel).findOne({
@@ -1190,12 +1201,13 @@ async function syncStudentResultItems(uniqueIds, transaction) {
             schedule.curriculumSubjectTermMappingId,
           ),
           assessmentPlanComponentId: Number(assessmentPlanComponentId),
+          ...(examSessionId != null ? { examinationSessionId: examSessionId } : {}),
         },
         transaction,
       });
     }
 
-    if (!existing) {
+    if (!existing && examSessionId == null) {
       existing = await scoped(model.studentResultItemModel).findOne({
         where: {
           studentId: Number(sheet.studentId),
@@ -1242,6 +1254,26 @@ async function syncStudentResultItems(uniqueIds, transaction) {
         },
       );
     } else {
+      const prevAttemptRow = await scoped(model.studentResultItemModel).findOne({
+        where: {
+          studentId: Number(sheet.studentId),
+          curriculumSubjectTermMappingId: Number(
+            schedule.curriculumSubjectTermMappingId,
+          ),
+          assessmentPlanComponentId: Number(assessmentPlanComponentId),
+        },
+        attributes: ["attempt"],
+        order: [
+          ["attempt", "DESC"],
+          ["studentResultItemId", "DESC"],
+        ],
+        raw: true,
+        transaction,
+      });
+      const nextAttempt = prevAttemptRow
+        ? Number(prevAttemptRow.attempt || 1) + 1
+        : 1;
+
       await scoped(model.studentResultItemModel).create(
         {
           studentId: Number(sheet.studentId),
@@ -1249,10 +1281,11 @@ async function syncStudentResultItems(uniqueIds, transaction) {
             schedule.curriculumSubjectTermMappingId,
           ),
           assessmentPlanComponentId: Number(assessmentPlanComponentId),
+          examinationSessionId: examSessionId,
           maximumMarks: maxMarks,
           obtainedMarks: obtMarks,
           creditEarned: 0,
-          attempt: 1,
+          attempt: nextAttempt,
           universityId: sheet.universityId,
           instituteId: sheet.instituteId,
         },

@@ -8,6 +8,65 @@ import {
   ELIGIBILITY_STATUSES,
 } from "../constant.js";
 
+export function normalizeRollNumberValue(value) {
+  if (value === null || value === undefined) return null;
+  const trimmed = String(value).trim();
+  return trimmed === "" ? null : trimmed;
+}
+
+/**
+ * Resolve effective exam roll number with strict permanent > temporary priority.
+ * Once a student's permanent `students.roll_number` exists, any temporary roll number is ignored.
+ */
+export function resolveStudentExamRollNumber(
+  student,
+  eligibilityRecord = null,
+  hallTicketRecord = null,
+) {
+  const permanentRollNumber = normalizeRollNumberValue(student?.rollNumber);
+  if (permanentRollNumber) {
+    return {
+      rollNumber: permanentRollNumber,
+      permanentRollNumber,
+      temporaryRollNumber: null,
+      isTemporaryRollNumber: false,
+      hasRollNumber: true,
+    };
+  }
+
+  const temporaryRollNumber = normalizeRollNumberValue(
+    eligibilityRecord?.temporaryRollNumber,
+  );
+  if (temporaryRollNumber) {
+    return {
+      rollNumber: temporaryRollNumber,
+      permanentRollNumber: null,
+      temporaryRollNumber,
+      isTemporaryRollNumber: true,
+      hasRollNumber: true,
+    };
+  }
+
+  const ticketRollNumber = normalizeRollNumberValue(hallTicketRecord?.rollNumber);
+  if (ticketRollNumber) {
+    return {
+      rollNumber: ticketRollNumber,
+      permanentRollNumber: null,
+      temporaryRollNumber: null,
+      isTemporaryRollNumber: Boolean(hallTicketRecord?.isTemporaryRollNumber),
+      hasRollNumber: true,
+    };
+  }
+
+  return {
+    rollNumber: null,
+    permanentRollNumber: null,
+    temporaryRollNumber: null,
+    isTemporaryRollNumber: false,
+    hasRollNumber: false,
+  };
+}
+
 export function resolveEligibilityStatus(storedStatus, dynamicStatus) {
   if (storedStatus === ELIGIBILITY_STATUS.BLOCKED) return ELIGIBILITY_STATUS.BLOCKED;
   if (storedStatus === ELIGIBILITY_STATUS.APPROVED) return ELIGIBILITY_STATUS.APPROVED;
@@ -40,7 +99,8 @@ export function evaluateReviewConditions(reason = "", reviewReasons = null) {
     return {
       [HALL_TICKET_REVIEW_FILTER.REGISTRATION_PENDING]:
         codes.has(ELIGIBILITY_REVIEW_REASON_CODE.REGISTRATION_PENDING) ||
-        codes.has(ELIGIBILITY_REVIEW_REASON_CODE.MISSING_ENROLLMENT_NUMBER),
+        codes.has(ELIGIBILITY_REVIEW_REASON_CODE.MISSING_ENROLLMENT_NUMBER) ||
+        codes.has(ELIGIBILITY_REVIEW_REASON_CODE.MISSING_ROLL_NUMBER),
       [HALL_TICKET_REVIEW_FILTER.PHOTOGRAPH_PENDING]: codes.has(
         ELIGIBILITY_REVIEW_REASON_CODE.MISSING_PHOTOGRAPH,
       ),

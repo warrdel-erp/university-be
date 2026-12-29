@@ -31,7 +31,7 @@ export async function fetchGeneratedInvoices() {
       {
         model: model.studentModel,
         as: "studentFeeInvoiceStudent",
-        attributes: ["studentId", "campusId", "courseId", "batchId", "sessionId"],
+        attributes: ["studentId", "campusId", "courseId", "batchId", "studyBatchId", "sessionId"],
         required: true,
         include: [
           {
@@ -49,6 +49,12 @@ export async function fetchGeneratedInvoices() {
           {
             model: model.batchModel,
             as: "batch",
+            attributes: ["batchId", "batch"],
+            required: false,
+          },
+          {
+            model: model.batchModel,
+            as: "studyBatch",
             attributes: ["batchId", "batch"],
             required: false,
           },

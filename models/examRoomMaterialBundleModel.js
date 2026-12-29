@@ -36,6 +36,13 @@ const examRoomMaterialBundleModel = sequelize.define(
       allowNull: true,
       field: "bundle_code",
     },
+    qrUuid: {
+      type: DataTypes.UUID,
+      defaultValue: DataTypes.UUIDV4,
+      allowNull: false,
+      unique: true,
+      field: "qr_uuid",
+    },
     status: {
       type: DataTypes.ENUM(
         "PREPARING",

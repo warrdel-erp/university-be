@@ -7806,7 +7806,7 @@
           "id": "98c82b52-a7f5-4980-9371-c0015e2b035d",
           "name": "assign room",
           "request": {
-            "description": "**POST /examSchedule/assignRoom**\n\nAssigns rooms to an exam schedule. `classRoomSectionIds` accepts room IDs or `{ classRoomSectionId, orderKey }` objects (order 1..n, no gaps).\n\nTotal `effectiveExamCapacity` must be >= enrolled student count. Uses a DB transaction for writes.\n\nCall **GET /examSchedule/availableRooms** first to list conflict-free rooms.",
+            "description": "**POST /examSchedule/assignRoom**\n\nAssigns or updates rooms for an exam schedule. `classRoomSectionIds` accepts room IDs or `{ classRoomSectionId, orderKey, allocatedSeats }` objects (order 1..n, no gaps).\n\n- `allocatedSeats` (optional integer >= 0): explicit number of seats to allocate in that room for this exam. Must not exceed the room's available slot capacity (`roomCapacity - usedByOtherExams`), and total `allocatedSeats` across rooms must not exceed total students.\n- Allows incremental/partial room assignment (`totalAllocatedSeats < totalStudents`); auto seat allocation runs once total capacity covers all students.\n- When `allocatedSeats` is omitted, capacities auto-rebalance sequentially up to `totalStudents`.\n\nCall **GET /examSchedule/availableRooms** first to list conflict-free rooms.",
             "url": {
               "path": [
                 "examSchedule",
@@ -7821,7 +7821,7 @@
             "method": "POST",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"examScheduleId\": 45,\n  \"classRoomSectionIds\": [\n    { \"classRoomSectionId\": 101, \"orderKey\": 1 },\n    { \"classRoomSectionId\": 102, \"orderKey\": 2 }\n  ]\n}",
+              "raw": "{\n  \"examScheduleId\": 45,\n  \"classRoomSectionIds\": [\n    { \"classRoomSectionId\": 101, \"orderKey\": 1, \"allocatedSeats\": 30 },\n    { \"classRoomSectionId\": 102, \"orderKey\": 2, \"allocatedSeats\": 30 }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -7970,7 +7970,7 @@
           "id": "e54d3920-c9c0-4205-b6c1-cfcddc1e6004",
           "name": "update assigned room",
           "request": {
-            "description": "**PUT /examSchedule/roomAssignment**\n\nUpdates capacity/columns for an existing room assignment. Uses a DB transaction.",
+            "description": "**PUT /examSchedule/roomAssignment**\n\nUpdates `allocatedSeats` (or `capacity`) and optional `columns` for an existing room assignment. Validates against room's available slot capacity and total students, and re-allocates seats / syncs hall tickets if total capacity covers all students. Uses a DB transaction.",
             "url": {
               "path": [
                 "examSchedule",
@@ -7985,7 +7985,7 @@
             "method": "PUT",
             "body": {
               "mode": "raw",
-              "raw": "{\n    \"examScheduleRoomCapacityId\": 1,\n    \"capacity\": 50,\n    \"columns\": 4\n}",
+              "raw": "{\n    \"examScheduleRoomCapacityId\": 1,\n    \"allocatedSeats\": 30,\n    \"columns\": 4\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8070,7 +8070,7 @@
               "status": "OK",
               "code": 200,
               "header": [],
-              "body": "{\n  \"success\": true,\n  \"message\": \"Exam schedule rooms fetched successfully\",\n  \"data\": [\n    {\n      \"examScheduleRoomCapacityId\": 1,\n      \"examScheduleId\": 45,\n      \"classRoomSectionId\": 101,\n      \"capacity\": 40,\n      \"columns\": 4,\n      \"orderKey\": 1,\n      \"classRoom\": {\n        \"classRoomSectionId\": 101,\n        \"roomNumber\": \"A-101\",\n        \"capacity\": 50,\n        \"examCapacity\": 40,\n        \"examCapacityColumns\": 4\n      }\n    },\n    {\n      \"examScheduleRoomCapacityId\": 2,\n      \"examScheduleId\": 45,\n      \"classRoomSectionId\": 102,\n      \"capacity\": 35,\n      \"columns\": 5,\n      \"orderKey\": 2,\n      \"classRoom\": {\n        \"classRoomSectionId\": 102,\n        \"roomNumber\": \"A-102\",\n        \"capacity\": 45,\n        \"examCapacity\": 35,\n        \"examCapacityColumns\": 5\n      }\n    }\n  ]\n}",
+              "body": "{\n  \"success\": true,\n  \"message\": \"Assigned rooms fetched successfully\",\n  \"data\": [\n    {\n      \"examScheduleRoomCapacityId\": 1,\n      \"examScheduleId\": 45,\n      \"classRoomSectionId\": 101,\n      \"capacity\": 30,\n      \"allocatedSeats\": 30,\n      \"allocatedSeatCount\": 30,\n      \"roomCapacity\": 40,\n      \"availableCapacity\": 40,\n      \"columns\": 4,\n      \"orderKey\": 1,\n      \"classRoom\": {\n        \"classRoomSectionId\": 101,\n        \"roomNumber\": \"A-101\",\n        \"capacity\": 50,\n        \"examCapacity\": 40,\n        \"examCapacityColumns\": 4\n      }\n    },\n    {\n      \"examScheduleRoomCapacityId\": 2,\n      \"examScheduleId\": 45,\n      \"classRoomSectionId\": 102,\n      \"capacity\": 30,\n      \"allocatedSeats\": 30,\n      \"allocatedSeatCount\": 30,\n      \"roomCapacity\": 40,\n      \"availableCapacity\": 40,\n      \"columns\": 5,\n      \"orderKey\": 2,\n      \"classRoom\": {\n        \"classRoomSectionId\": 102,\n        \"roomNumber\": \"A-102\",\n        \"capacity\": 45,\n        \"examCapacity\": 40,\n        \"examCapacityColumns\": 5\n      }\n    }\n  ]\n}",
               "cookie": []
             },
             {

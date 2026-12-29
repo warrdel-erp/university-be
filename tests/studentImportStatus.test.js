@@ -16,6 +16,7 @@ const mockFindClassSectionTermById = jest.fn();
 const mockStudentRegister = jest.fn();
 const mockFindStudentRoleId = jest.fn();
 const mockSessionFindByPk = jest.fn();
+const mockCourseFindOne = jest.fn();
 const mockGetSessionYearSuffix = jest.fn();
 
 await jest.unstable_mockModule("../utility/audit/withAuditEvent.js", () => ({
@@ -68,6 +69,7 @@ await jest.unstable_mockModule("../modules/iam/repository/roleRepository.js", ()
 await jest.unstable_mockModule("../models/index.js", () => ({
   default: {},
   sessionModel: { findByPk: mockSessionFindByPk },
+  courseModel: { findOne: mockCourseFindOne },
 }));
 
 const {
@@ -86,6 +88,7 @@ describe("Student bulk import status normalization", () => {
     mockGetInstituteCode.mockResolvedValue({ get: () => "ENG" });
     mockGetPreviousScholarNumber.mockResolvedValue(null);
     mockSessionFindByPk.mockResolvedValue({ academicYearId: 10 });
+    mockCourseFindOne.mockResolvedValue({ course_levelId: 44 });
     mockGetSessionYearSuffix.mockResolvedValue("24");
     mockFindClassSectionTermById.mockResolvedValue({
       classSectionTermId: 11,
@@ -115,6 +118,7 @@ describe("Student bulk import status normalization", () => {
           sessionId: payload.sessionId,
           firstName: payload.firstName,
           courseId: payload.courseId,
+          courseLevelId: payload.courseLevelId,
           studentStatus: payload.studentStatus,
         },
       };
@@ -147,14 +151,8 @@ describe("Student bulk import status normalization", () => {
       expect(normalizeImportedStudentStatus("left_student", 1)).toBe("Left Student");
       expect(normalizeImportedStudentStatus("Long Absent", 1)).toBe("Long Absent");
       expect(normalizeImportedStudentStatus("non-attendant", 1)).toBe("Non Attendant");
-      expect(normalizeImportedStudentStatus("Admission Cancelled", 1)).toBe("Admission Cancelled");
-      expect(normalizeImportedStudentStatus("withdrawn", 1)).toBe("Withdrawn");
-      expect(normalizeImportedStudentStatus("Discontinued", 1)).toBe("Discontinued");
-      expect(normalizeImportedStudentStatus("transferred_out", 1)).toBe("Transferred Out");
-      expect(normalizeImportedStudentStatus("on academic break", 1)).toBe("On Academic Break");
-      expect(normalizeImportedStudentStatus("suspended", 1)).toBe("Suspended");
-      expect(normalizeImportedStudentStatus("Terminated", 1)).toBe("Terminated");
-      expect(normalizeImportedStudentStatus("deceased", 1)).toBe("Deceased");
+      expect(normalizeImportedStudentStatus("under deactive", 1)).toBe("under_deactive");
+      expect(normalizeImportedStudentStatus("Under_Deactive", 1)).toBe("under_deactive");
     });
 
     it("supports 1-based numeric status codes matching studentRoute", () => {
@@ -335,6 +333,253 @@ describe("Student bulk import status normalization", () => {
         message: expect.stringContaining('Row 1: Invalid studentStatus "expelled"'),
       });
       expect(mockAddStudent).not.toHaveBeenCalled();
+    });
+
+    it("ignores CourseLevel/Program Level columns in Excel and preserves selected courseLevelId", async () => {
+      mockGetEmployeeCodesTypesForStudentImport.mockResolvedValue([
+        {
+          employeeCodeMasterId: 1,
+          codeMasterType: "CourseLevel",
+          codes: [{ employeeCodeMasterTypeId: 999, code: "PG" }],
+        },
+        {
+          employeeCodeMasterId: 2,
+          codeMasterType: "Gender",
+          codes: [{ employeeCodeMasterTypeId: 201, code: "Male" }],
+        },
+      ]);
+
+      const sheet = xlsx.utils.json_to_sheet([
+        {
+          firstName: "Aarav",
+          fatherName: "Raj",
+          email: "AARAV@Example.com",
+          phoneNumber: "9000000001",
+          birthDate: "2004-05-10",
+          CourseLevel: "PG",
+          "Program Level": "PG",
+          Gender: "Male",
+        },
+      ]);
+      const workbook = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(workbook, sheet, "Students");
+      const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
+      const excelData = readExcelFile(buffer);
+
+      await importStudentData(excelData, {
+        campusId: 1,
+        instituteId: 2,
+        sessionId: 3,
+        courseLevelId: 200,
+        courseId: 5,
+        classSectionTermId: 11,
+        universityId: 1,
+        createdBy: 99,
+      });
+
+      expect(mockAddStudent).toHaveBeenCalledTimes(1);
+      const inserted = mockAddStudent.mock.calls[0][0];
+      expect(inserted.courseLevelId).toBe(200);
+      expect(inserted.email).toBe("aarav@example.com");
+      expect(inserted).not.toHaveProperty("CourseLevel");
+      expect(inserted).not.toHaveProperty("Program Level");
+      expect(mockStudentMetaData).toHaveBeenCalledWith(
+        [
+          {
+            studentId: 101,
+            codes: 2,
+            types: 201,
+            createdBy: 99,
+          },
+        ],
+        { id: "mock-tx" },
+      );
+    });
+
+    it("resolves courseLevelId from courseModel when omitted from request payload", async () => {
+      const excelData = [
+        {
+          firstName: "Meera",
+          fatherName: "Suresh",
+          email: "meera@example.com",
+          phoneNumber: "9000000010",
+          birthDate: "2004-06-15",
+        },
+      ];
+
+      await importStudentData(excelData, {
+        campusId: 1,
+        instituteId: 2,
+        sessionId: 3,
+        courseId: 5,
+        classSectionTermId: 11,
+        universityId: 1,
+        createdBy: 99,
+      });
+
+      expect(mockCourseFindOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { courseId: 5 },
+          attributes: ["course_levelId"],
+          transaction: { id: "mock-tx" },
+        }),
+      );
+      expect(mockAddStudent.mock.calls[0][0].courseLevelId).toBe(44);
+    });
+
+    it("generates unique sequential scholarNumbers inside bulk import transaction and skips manual ones", async () => {
+      const excelData = [
+        {
+          firstName: "One",
+          fatherName: "Father1",
+          email: "one@example.com",
+          phoneNumber: "9000000001",
+          birthDate: "2004-05-10",
+        },
+        {
+          firstName: "Two",
+          fatherName: "Father2",
+          email: "two@example.com",
+          phoneNumber: "9000000002",
+          birthDate: "2004-05-11",
+          scholarNumber: "ENG/CSE/2024/100002",
+        },
+        {
+          firstName: "Three",
+          fatherName: "Father3",
+          email: "three@example.com",
+          phoneNumber: "9000000003",
+          birthDate: "2004-05-12",
+        },
+      ];
+
+      const res = await importStudentData(excelData, {
+        campusId: 1,
+        instituteId: 2,
+        sessionId: 3,
+        courseLevelId: 4,
+        courseId: 5,
+        classSectionTermId: 11,
+        universityId: 1,
+        createdBy: 99,
+      });
+
+      expect(mockGetPreviousScholarNumber).toHaveBeenCalledWith(
+        "ENG/CSE/2024",
+        { transaction: { id: "mock-tx" } },
+      );
+      expect(res.students.map((s) => s.scholarNumber)).toEqual([
+        "ENG/CSE/2024/100001",
+        "ENG/CSE/2024/100002",
+        "ENG/CSE/2024/100003",
+      ]);
+    });
+
+    it("does not crash on non-string codeMaster values and validates empty sheets, missing fields, and duplicate emails", async () => {
+      await expect(
+        importStudentData([], {
+          campusId: 1,
+          instituteId: 2,
+          sessionId: 3,
+          courseLevelId: 4,
+          courseId: 5,
+          classSectionTermId: 11,
+          universityId: 1,
+          createdBy: 99,
+        }),
+      ).rejects.toMatchObject({ statusCode: 400 });
+
+      await expect(
+        importStudentData(
+          [
+            {
+              firstName: "Aarav",
+              fatherName: "Raj",
+              email: "aarav@example.com",
+              phoneNumber: "9000000001",
+              birthDate: "not-a-date",
+            },
+          ],
+          {
+            campusId: 1,
+            instituteId: 2,
+            sessionId: 3,
+            courseLevelId: 4,
+            courseId: 5,
+            classSectionTermId: 11,
+            universityId: 1,
+            createdBy: 99,
+          },
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 400,
+        message: expect.stringContaining("Row 1: Invalid or missing birthDate"),
+      });
+
+      await expect(
+        importStudentData(
+          [
+            {
+              firstName: "Aarav",
+              fatherName: "Raj",
+              email: "dup@example.com",
+              phoneNumber: "9000000001",
+              birthDate: "2004-05-10",
+            },
+            {
+              firstName: "Bhavna",
+              fatherName: "Suresh",
+              email: "DUP@example.com",
+              phoneNumber: "9000000002",
+              birthDate: "2004-06-15",
+            },
+          ],
+          {
+            campusId: 1,
+            instituteId: 2,
+            sessionId: 3,
+            courseLevelId: 4,
+            courseId: 5,
+            classSectionTermId: 11,
+            universityId: 1,
+            createdBy: 99,
+          },
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 409,
+        message: expect.stringContaining('Row 2: Duplicate email "dup@example.com"'),
+      });
+
+      mockGetEmployeeCodesTypesForStudentImport.mockResolvedValue([
+        {
+          employeeCodeMasterId: 2,
+          codeMasterType: "Gender",
+          codes: [{ employeeCodeMasterTypeId: 201, code: "1" }],
+        },
+      ]);
+      const res = await importStudentData(
+        [
+          {
+            firstName: "Kiran",
+            fatherName: "Mohan",
+            email: "kiran@example.com",
+            phoneNumber: 9000000099,
+            birthDate: "2004-05-10",
+            Gender: 1,
+          },
+        ],
+        {
+          campusId: 1,
+          instituteId: 2,
+          sessionId: 3,
+          courseLevelId: 4,
+          courseId: 5,
+          classSectionTermId: 11,
+          universityId: 1,
+          createdBy: 99,
+        },
+      );
+      expect(res.insertedCount).toBe(1);
     });
   });
 });

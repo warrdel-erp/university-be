@@ -33,23 +33,26 @@ function scopedFloorJoin(as = "floor", required = true) {
   };
 }
 
-function aisleStructureInclude() {
+function aisleStructureInclude({ compact = false } = {}) {
+  const fullOrCompact = (fields) =>
+    compact ? fields : { exclude: ["createdAt", "updatedAt", "deletedAt"] };
+
   return {
     model: model.libraryAisleModel,
     as: "aisles",
-    attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+    attributes: fullOrCompact(["libraryAisleId", "libraryFloorId", "name", "description"]),
     required: false,
     include: [
       {
         model: model.libraryRackModel,
         as: "racks",
-        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+        attributes: fullOrCompact(["libraryRackId", "libraryAisleId", "name", "description"]),
         required: false,
         include: [
           {
             model: model.libraryRowModel,
             as: "rows",
-            attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+            attributes: fullOrCompact(["libraryRowId", "libraryRackId", "name", "description"]),
             required: false,
           },
         ],
@@ -208,30 +211,15 @@ export async function findFloorStructureById(libraryFloorId) {
   return scoped(model.libraryFloorModel).findOne({
     attributes: ["libraryFloorId", "libraryCreationId", "name", "description"],
     where: { libraryFloorId },
-    include: [
-      {
-        model: model.libraryAisleModel,
-        as: "aisles",
-        attributes: ["libraryAisleId", "libraryFloorId", "name", "description"],
-        required: false,
-        include: [
-          {
-            model: model.libraryRackModel,
-            as: "racks",
-            attributes: ["libraryRackId", "libraryAisleId", "name", "description"],
-            required: false,
-            include: [
-              {
-                model: model.libraryRowModel,
-                as: "rows",
-                attributes: ["libraryRowId", "libraryRackId", "name", "description"],
-                required: false,
-              },
-            ],
-          },
-        ],
-      },
-    ],
+    include: [aisleStructureInclude({ compact: true })],
+  });
+}
+
+export async function findLibraryStructureByLibraryCreationId(libraryCreationId) {
+  return scoped(model.libraryFloorModel).findAll({
+    attributes: ["libraryFloorId", "libraryCreationId", "name", "description"],
+    where: { libraryCreationId },
+    include: [aisleStructureInclude({ compact: true })],
   });
 }
 

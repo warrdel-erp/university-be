@@ -240,6 +240,8 @@ export const AUDIT_EVENTS = Object.freeze({
     HALL_TICKET_REGENERATE                       : "Hall Ticket Regenerate",
     HALL_TICKET_PUBLISH                          : "Hall Ticket Publish",
     HALL_TICKET_BLOCK                            : "Hall Ticket Block",
+    HALL_TICKET_TEMP_ROLL_ASSIGN                 : "Hall Ticket Temporary Roll Assign",
+    HALL_TICKET_TEMP_ROLL_UPDATE                 : "Hall Ticket Temporary Roll Update",
 
     // ─── Result ───────────────────────────────────────────────────────
     RESULT_GENERATE                              : "Result Generate",
@@ -650,7 +652,15 @@ export const AUDIT_EVENTS = Object.freeze({
     // ─── Student Deactive Requests ──────────────────────────────────────────
     STUDENT_DEACTIVE_REQUEST_CREATE              : "Student Deactive Request Create",
     STUDENT_DEACTIVE_APPROVAL_UPDATE             : "Student Deactive Approval Update",
+    STUDENT_DEACTIVE_LIBRARY_BOOK_RETURN         : "Student Deactive Library Book Return",
+    STUDENT_DEACTIVE_PENALTY_CREATE              : "Student Deactive Penalty Create",
+    STUDENT_DEACTIVE_PENALTY_UPDATE              : "Student Deactive Penalty Update",
+    STUDENT_DEACTIVE_PENALTY_WITHDRAW            : "Student Deactive Penalty Withdraw",
     STUDENT_DEACTIVE_PENALTY_DECISION            : "Student Deactive Penalty Decision",
+    STUDENT_DEACTIVE_FINANCE_SAVE                : "Student Deactive Finance Settlement Save",
+    STUDENT_DEACTIVE_DEMAND_GENERATE             : "Student Deactive Demand Invoice Generate",
+    STUDENT_DEACTIVE_DEMAND_PAYMENT              : "Student Deactive Demand Payment Record",
+    STUDENT_DEACTIVE_REFUND_RECORD               : "Student Deactive Refund Payment Record",
     STUDENT_DEACTIVE_FINAL_DECISION              : "Student Deactive Final Decision",
 });
 

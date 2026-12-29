@@ -13,6 +13,20 @@ import {
 const CODE_CONFLICT_MESSAGE =
   "Vendor code already exists. Please use a different full vendor name.";
 
+function httpError(message, statusCode) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+function wrapServiceError(prefix, error) {
+  const err = new Error(`${prefix}: ${error.message}`);
+  if (error.statusCode) {
+    err.statusCode = error.statusCode;
+  }
+  return err;
+}
+
 function updatePayload(body) {
   const { amcVendorId, vendorCode, address, ...rest } = body;
   return Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
@@ -37,7 +51,7 @@ async function resolveVendorCategory(assetCategoryId, transaction) {
     transaction,
   });
   if (!category) {
-    throw new Error("assetCategoryId not found or not in your institute");
+    throw httpError("assetCategoryId not found or not in your institute", 404);
   }
   return category;
 }
@@ -53,8 +67,9 @@ async function assertVendorNameAvailable(vendorName, transaction, excludeAmcVend
   });
 
   if (duplicate) {
-    throw new Error(
-      `Vendor name "${normalizeVendorName(vendorName)}" already exists in your institute`
+    throw httpError(
+      `Vendor name "${normalizeVendorName(vendorName)}" already exists in your institute`,
+      409
     );
   }
 }
@@ -71,7 +86,7 @@ async function resolveUniqueVendorCode(categoryPrefix, vendorName, transaction) 
     }
   }
 
-  throw new Error(CODE_CONFLICT_MESSAGE);
+  throw httpError(CODE_CONFLICT_MESSAGE, 409);
 }
 
 async function resolveVendorCode(vendorName, assetCategoryId, transaction, excludeAmcVendorId) {
@@ -128,7 +143,7 @@ export async function addAmcVendor(body) {
 
     return row;
   } catch (error) {
-    throw new Error(`Failed to create AMC vendor: ${error.message}`);
+    throw wrapServiceError("Failed to create AMC vendor", error);
   }
 }
 
@@ -174,7 +189,7 @@ export async function updateAmcVendor(amcVendorId, body) {
     return await withAuditEvent(AUDIT_EVENTS.AMC_VENDOR_UPDATE, async ({ transaction }) => {
       const existing = await repo.findAmcVendorById(amcVendorId, { transaction });
       if (!existing) {
-        throw new Error("AMC vendor not found or not in your institute");
+        throw httpError("AMC vendor not found or not in your institute", 404);
       }
 
       const payload = updatePayload(body);
@@ -189,12 +204,10 @@ export async function updateAmcVendor(amcVendorId, body) {
       }
 
       if (Object.keys(payload).length) {
-        const affected = await repo.updateAmcVendor(amcVendorId, payload, {
+        // Existence and institute scope are verified above; Sequelize with individualHooks returns 0 when no columns changed.
+        await repo.updateAmcVendor(amcVendorId, payload, {
           transaction,
         });
-        if (!affected) {
-          throw new Error("AMC vendor not found or not in your institute");
-        }
       }
 
       const address = addressPayload(body.address);
@@ -205,7 +218,7 @@ export async function updateAmcVendor(amcVendorId, body) {
       return repo.findAmcVendorById(amcVendorId, { transaction });
     });
   } catch (error) {
-    throw new Error(`Failed to update AMC vendor: ${error.message}`);
+    throw wrapServiceError("Failed to update AMC vendor", error);
   }
 }
 
@@ -214,12 +227,12 @@ export async function deleteAmcVendor(amcVendorId) {
     await withAuditEvent(AUDIT_EVENTS.AMC_VENDOR_DELETE, async ({ transaction }) => {
       const ok = await repo.deleteAmcVendor(amcVendorId, { transaction });
       if (!ok) {
-        throw new Error("AMC vendor not found or not in your institute");
+        throw httpError("AMC vendor not found or not in your institute", 404);
       }
     });
     return true;
   } catch (error) {
-    throw new Error(`Failed to delete AMC vendor: ${error.message}`);
+    throw wrapServiceError("Failed to delete AMC vendor", error);
   }
 }
 
@@ -270,6 +283,6 @@ export async function previewVendorCode(vendorName, assetCategoryId) {
       }
     });
   } catch (error) {
-    throw new Error(`Failed to preview vendor code: ${error.message}`);
+    throw wrapServiceError("Failed to preview vendor code", error);
   }
 }

@@ -180,9 +180,15 @@ const getMyMappedProgressQuerySchema = z.object({
     ),
 });
 
+const jsonDescriptionSchema = z
+    .union([z.record(z.string(), z.any()), z.array(z.any()), z.string()])
+    .nullable()
+    .optional();
+
 const updateLessonBodySchema = z.object({
     name: z.string().min(1).optional(),
-    description: z.string().optional().nullable(),
+    description: jsonDescriptionSchema,
+    s3FileId: z.coerce.number().optional().nullable(),
     subjectId: positiveIntegerId.optional(),
     sessionId: positiveIntegerId.optional(),
     userId: positiveIntegerId.optional(),

@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { validate } from "../../../utility/validation.js";
 import userAuth from "../../../middleware/authUser.js";
+import { LIBRARY_RETURN_CONDITIONS } from "../../../constant.js";
 import {
   createLibraryIssueBookTransaction,
   getLibraryIssueBookTransactions,
@@ -50,6 +51,8 @@ const issueBookTransactionUpdateSchema = z
             libraryBookIssueInventoryItemId: positiveId.optional(),
             inventoryId: positiveId.optional(),
             returnDate: z.string(),
+            returnCondition: z.enum(LIBRARY_RETURN_CONDITIONS).optional().default("GOOD"),
+            returnRemarks: z.string().trim().optional().nullable(),
           })
           .refine((data) => data.libraryBookIssueInventoryItemId || data.inventoryId, {
             message: "libraryBookIssueInventoryItemId or inventoryId is required",

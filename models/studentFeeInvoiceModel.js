@@ -5,10 +5,11 @@ import studentModel from "./studentModel.js";
 import feePlanItemModel from "./feePlanItemModel.js";
 import instituteModel from "./instituteModel.js";
 import billingScheduleItemsModel from "./billingScheduleItemsModel.js";
+import studentDeactiveRequestModel from "./studentDeactiveRequestModel.js";
 
 const studentFeeInvoiceModel = sequelize.define(
   "student_fee_invoice",
-  { 
+  {
     universityId: {
       type: DataTypes.INTEGER,
       allowNull: true,
@@ -55,8 +56,14 @@ const studentFeeInvoiceModel = sequelize.define(
       allowNull: false,
       defaultValue: "non_generated",
     },
+    isDemand: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "is_demand",
+    },
     paymentStatus: {
-      type: DataTypes.ENUM("unpaid", "partial", "paid"),
+      type: DataTypes.ENUM("unpaid", "partial", "paid", "settled"),
       allowNull: false,
       defaultValue: "unpaid",
       field: "payment_status",
@@ -92,6 +99,15 @@ const studentFeeInvoiceModel = sequelize.define(
       references: {
         model: billingScheduleItemsModel,
         key: "billing_schedule_item_id",
+      },
+    },
+    studentDeactiveRequestId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "student_deactive_request_id",
+      references: {
+        model: studentDeactiveRequestModel,
+        key: "id",
       },
     },
     instituteId: {

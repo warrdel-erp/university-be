@@ -11,7 +11,7 @@ export async function addExamRoomCapacity(req, res) {
     if (error instanceof ZodError) {
       return ErrorResponse(res, 400, "Validation Error", error.errors);
     }
-    return ErrorResponse(res, 500, error.message);
+    return ErrorResponse(res, error.statusCode || 500, error.message);
   }
 }
 
@@ -28,7 +28,7 @@ export async function updateExamRoomCapacity(req, res) {
     if (error instanceof ZodError) {
       return ErrorResponse(res, 400, "Validation Error", error.errors);
     }
-    return ErrorResponse(res, 400, error.message);
+    return ErrorResponse(res, error.statusCode || 400, error.message);
   }
 }
 

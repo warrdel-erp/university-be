@@ -72,15 +72,34 @@ const studentFeeInvoiceIdQuerySchema = z.object({
   studentFeeInvoiceId: positiveIntegerId,
 });
 
+const optionalBooleanQuery = z.preprocess((val) => {
+  if (val === "" || val === null || val === undefined) return undefined;
+  if (val === true || val === "true" || val === "1") return true;
+  if (val === false || val === "false" || val === "0") return false;
+  return val;
+}, z.boolean().optional());
+
 const studentIdQuerySchema = z.object({
   studentId: positiveIntegerId,
+  isDemand: optionalBooleanQuery,
 });
+
+const invoiceFilterStatusEnum = z.enum([
+  "all",
+  "pending",
+  "completed",
+  "paid",
+  "unpaid",
+  "partial",
+  "settled",
+]);
 
 const listAllInvoicesQuerySchema = z
   .object({
     feePlanItemId: positiveIntegerId.optional(),
-    status: z.enum(["all", "pending", "completed", "paid", "unpaid", "partial"]).optional(),
-    paymentTab: z.enum(["all", "pending", "completed", "paid", "unpaid", "partial"]).optional(),
+    status: invoiceFilterStatusEnum.optional(),
+    paymentTab: invoiceFilterStatusEnum.optional(),
+    isDemand: optionalBooleanQuery,
     search: z.string().optional(),
     page: positiveIntegerId.optional(),
     limit: positiveIntegerId.optional(),
@@ -88,6 +107,7 @@ const listAllInvoicesQuerySchema = z
   .transform((d) => ({
     feePlanItemId: d.feePlanItemId,
     status: d.status ?? d.paymentTab ?? "all",
+    isDemand: d.isDemand,
     search: d.search ? d.search.trim() : undefined,
     page: d.page,
     limit: d.limit,

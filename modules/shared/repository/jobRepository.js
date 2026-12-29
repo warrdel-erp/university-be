@@ -1,13 +1,46 @@
 import * as model from "../../../models/index.js";
 import { Op, Sequelize } from "sequelize";
-import { scoped } from "../../../utility/scoped.js";
+import { buildScope, sanitizeScopedPayload, scoped } from "../../../utility/scoped.js";
+import { getTenantStore } from "../../../utility/requestContext.js";
 
-const jobEmployeeInclude = {
-  model: model.employeeModel,
-  as: "jobEmployee",
-  attributes: ["employeeCode", "departmentId", "employmentType", "employeeName", "pickColor", "userId"],
-  required: false,
-};
+function scopeWhere(targetModel, options = {}) {
+  const where = buildScope(targetModel, options);
+  return Object.keys(where).length > 0 ? { where } : {};
+}
+
+function buildScopedInclude(targetModel, as, extra = {}) {
+  return {
+    model: targetModel,
+    as,
+    required: false,
+    ...scopeWhere(targetModel),
+    ...extra,
+  };
+}
+
+function buildJobEmployeeInclude() {
+  return buildScopedInclude(model.employeeModel, "jobEmployee", {
+    attributes: ["employeeCode", "departmentId", "employmentType", "employeeName", "pickColor", "userId"],
+  });
+}
+
+function buildFullJobIncludes() {
+  return [
+    buildScopedInclude(model.jobSettingModel, "jobType", {
+      attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+    }),
+    buildJobEmployeeInclude(),
+    buildScopedInclude(model.departmentModel, "departmentJobs", {
+      attributes: ["departmentName", "departmentId", "alternateName", "departmentCode"],
+    }),
+    buildScopedInclude(model.subjectModel, "subjectJobs", {
+      attributes: ["subjectName", "subjectCode", "subjectId"],
+    }),
+    buildScopedInclude(model.courseModel, "courseJobs", {
+      attributes: ["courseId", "courseName", "courseCode"],
+    }),
+  ];
+}
 
 function mapJobUserShape(row) {
   if (!row) {
@@ -45,7 +78,11 @@ function mapJobRowsUserShape(rows) {
 
 export async function addJob(data, options = {}) {
   try {
-    return scoped(model.jobModel).create(data, { transaction: options.transaction });
+    const cleanData = sanitizeScopedPayload(data, {
+      mode: "create",
+      extraBlocked: ["jobId"],
+    });
+    return scoped(model.jobModel).create(cleanData, { transaction: options.transaction });
   } catch (error) {
     console.error("Error in addJob:", error);
     throw new Error("Unable to create job");
@@ -57,29 +94,7 @@ export async function getAllJobs() {
     const rows = await scoped(model.jobModel).findAll({
       where: { deletedAt: null },
       attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-      include: [
-        {
-          model: model.jobSettingModel,
-          as: "jobType",
-          attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-        },
-        jobEmployeeInclude,
-        {
-          model: model.departmentModel,
-          as: "departmentJobs",
-          attributes: ["departmentName", "departmentId", "alternateName", "departmentCode"],
-        },
-        {
-          model: model.subjectModel,
-          as: "subjectJobs",
-          attributes: ["subjectName", "subjectCode", "subjectId"],
-        },
-        {
-          model: model.courseModel,
-          as: "courseJobs",
-          attributes: ["courseId", "courseName", "courseCode"],
-        },
-      ],
+      include: buildFullJobIncludes(),
     });
     return mapJobRowsUserShape(rows);
   } catch (error) {
@@ -94,29 +109,7 @@ export async function getSingleJob(jobId, options = {}) {
       where: { jobId, deletedAt: null },
       attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
       transaction: options.transaction,
-      include: [
-        {
-          model: model.jobSettingModel,
-          as: "jobType",
-          attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-        },
-        jobEmployeeInclude,
-        {
-          model: model.departmentModel,
-          as: "departmentJobs",
-          attributes: ["departmentName", "departmentId", "alternateName", "departmentCode"],
-        },
-        {
-          model: model.subjectModel,
-          as: "subjectJobs",
-          attributes: ["subjectName", "subjectCode", "subjectId"],
-        },
-        {
-          model: model.courseModel,
-          as: "courseJobs",
-          attributes: ["courseId", "courseName", "courseCode"],
-        },
-      ],
+      include: buildFullJobIncludes(),
     });
     return mapJobUserShape(row);
   } catch (error) {
@@ -136,7 +129,11 @@ export async function updateJob(jobId, data, options = {}) {
       throw new Error("Job not found");
     }
 
-    await scoped(model.jobModel).update(data, {
+    const cleanData = sanitizeScopedPayload(data, {
+      mode: "update",
+      extraBlocked: ["jobId"],
+    });
+    await scoped(model.jobModel).update(cleanData, {
       where: { jobId },
       transaction: options.transaction,
       individualHooks: true,
@@ -230,29 +227,7 @@ export async function getCalendarJobs(view, date) {
       jobDate: { [Op.between]: [start, end] },
     },
     attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-    include: [
-      {
-        model: model.jobSettingModel,
-        as: "jobType",
-        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-      },
-      jobEmployeeInclude,
-      {
-        model: model.departmentModel,
-        as: "departmentJobs",
-        attributes: ["departmentName", "departmentId", "alternateName", "departmentCode"],
-      },
-      {
-        model: model.subjectModel,
-        as: "subjectJobs",
-        attributes: ["subjectName", "subjectCode", "subjectId"],
-      },
-      {
-        model: model.courseModel,
-        as: "courseJobs",
-        attributes: ["courseId", "courseName", "courseCode"],
-      },
-    ],
+    include: buildFullJobIncludes(),
     order: [
       ["jobDate", "ASC"],
       ["startTime", "ASC"],
@@ -346,29 +321,7 @@ export async function getFilteredJobs(filters) {
       ["jobDate", "ASC"],
       ["startTime", "ASC"],
     ],
-    include: [
-      {
-        model: model.jobSettingModel,
-        as: "jobType",
-        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-      },
-      jobEmployeeInclude,
-      {
-        model: model.departmentModel,
-        as: "departmentJobs",
-        attributes: ["departmentName", "departmentId", "alternateName", "departmentCode"],
-      },
-      {
-        model: model.subjectModel,
-        as: "subjectJobs",
-        attributes: ["subjectName", "subjectCode", "subjectId"],
-      },
-      {
-        model: model.courseModel,
-        as: "courseJobs",
-        attributes: ["courseId", "courseName", "courseCode"],
-      },
-    ],
+    include: buildFullJobIncludes(),
   });
 
   return {
@@ -388,8 +341,8 @@ export async function getJobData(filters, targetDate) {
       ...(filters.status && { status: filters.status }),
     },
     include: [
-      jobEmployeeInclude,
-      { model: model.departmentModel, as: "departmentJobs" },
+      buildJobEmployeeInclude(),
+      buildScopedInclude(model.departmentModel, "departmentJobs"),
     ],
   });
   return mapJobRowsUserShape(rows);
@@ -413,8 +366,8 @@ export async function fetchJobs(filters, fromDate, toDate) {
   const jobs = await scoped(model.jobModel).findAll({
     where,
     include: [
-      jobEmployeeInclude,
-      { model: model.departmentModel, as: "departmentJobs" },
+      buildJobEmployeeInclude(),
+      buildScopedInclude(model.departmentModel, "departmentJobs"),
     ],
   });
 
@@ -432,7 +385,11 @@ export async function fetchJobs(filters, fromDate, toDate) {
 }
 
 export async function fetchTimetableAsJobs(filters, fromDate, toDate) {
-  const tables = await model.timeTableRoutineModel.findAll({
+  const store = getTenantStore();
+  const timetableScopeOptions = {
+    scopeConfig: { academicYear: store.academicYearId != null },
+  };
+  const tables = await scoped(model.timeTableRoutineModel, timetableScopeOptions).findAll({
     where: {
       isPublish: true,
       ...(fromDate && { endingDate: { [Op.gte]: fromDate } }),
@@ -443,6 +400,7 @@ export async function fetchTimetableAsJobs(filters, fromDate, toDate) {
         model: model.timeTableStructureCourseModel,
         as: 'structureCourseMapping',
         required: true,
+        ...scopeWhere(model.timeTableStructureCourseModel, timetableScopeOptions),
         attributes: ['timeTableNameId'],
       },
     ],
@@ -453,7 +411,10 @@ export async function fetchTimetableAsJobs(filters, fromDate, toDate) {
   for (const table of tables) {
     const timeTableNameId = table.structureCourseMapping.timeTableNameId;
 
-    const config = await model.timeTableStructurePeriodsModel.findOne({
+    const config = await scoped(
+      model.timeTableStructurePeriodsModel,
+      timetableScopeOptions,
+    ).findOne({
       where: { timeTableNameId },
     });
 
@@ -469,13 +430,20 @@ export async function fetchTimetableAsJobs(filters, fromDate, toDate) {
     for (let d = start; d <= end; ) {
       const dayName = new Date(d).toLocaleDateString("en-US", { weekday: "long" });
       if (!weekOff.includes(dayName)) {
-        const lectures = await model.classScheduleModel.findAll({
+        const lectures = await scoped(model.classScheduleModel, timetableScopeOptions).findAll({
           where: {
             timeTableRoutineId: table.timeTableRoutineId,
             day: dayName,
             ...(filters.userId && { userId: filters.userId }),
           },
-          include: [{ model: model.users, as: "user" }],
+          include: [
+            {
+              model: model.users,
+              as: "user",
+              attributes: ["userId", "userName"],
+              required: false,
+            },
+          ],
         });
 
         for (const l of lectures) {

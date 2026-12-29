@@ -15,6 +15,9 @@ import {
   getTeacherCourses,
   getEmployeeSectionDates,
   getTeacherSubjectsFromSchedule,
+  downloadEmployeesQrPdf,
+  getEmployeeByUuid,
+  getEmployeeProfileQr,
 } from "../controllers/employeeController.js";
 import userAuth from "../../../middleware/authUser.js";
 import { checkAccess, checkAccessAny } from "../../../middleware/checkAccess.js";
@@ -387,6 +390,10 @@ router.get(
   validate({ query: getAllEmployeeQuerySchema }),
   getAllEmployee,
 );
+router.get("/qr-pdf", userAuth, downloadEmployeesQrPdf);
+router.get("/by-uuid/:uuid", userAuth, getEmployeeByUuid);
+router.get("/uuid/:uuid", userAuth, getEmployeeByUuid);
+router.get("/:employeeId/qr-code", userAuth, getEmployeeProfileQr);
 router.get(
   "/:id",
   userAuth,

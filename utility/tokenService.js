@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from "uuid";
 
 // Access & Refresh token defaults and environment overrides
 export const ACCESS_TOKEN_TIME = (process.env.ACCESS_TOKEN_TIME || process.env.JWT_ACCESS_EXPIRATION || "15m").trim();
+export const ACCESS_COOKIE_TIME = (process.env.ACCESS_COOKIE_TIME || "20m").trim();
 export const REFRESH_TOKEN_TIME = (process.env.REFRESH_TOKEN_TIME || process.env.JWT_REFRESH_EXPIRATION || "7d").trim();
 
 const BASE_SECRET = process.env.JWT_SECRET || "warrdelUniversityERPWarrdelUniversityERP";
@@ -22,6 +23,7 @@ export function parseDurationToSeconds(duration) {
 }
 
 const ACCESS_EXPIRES_IN_SECONDS = parseDurationToSeconds(ACCESS_TOKEN_TIME);
+const ACCESS_COOKIE_MAX_AGE_MS = parseDurationToSeconds(ACCESS_COOKIE_TIME) * 1000;
 const REFRESH_EXPIRES_IN_SECONDS = parseDurationToSeconds(REFRESH_TOKEN_TIME);
 
 export function getExpirationDate(duration) {
@@ -126,7 +128,7 @@ export function setAuthCookies(res, { accessToken, refreshToken }) {
 
   res.cookie("accessToken", accessToken, {
     ...baseOptions,
-    maxAge: ACCESS_EXPIRES_IN_SECONDS * 1000,
+    maxAge: ACCESS_COOKIE_MAX_AGE_MS,
   });
 
   res.cookie("refreshToken", refreshToken, {

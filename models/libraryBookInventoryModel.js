@@ -116,7 +116,7 @@ const libraryBookInventoryModel = sequelize.define(
       field: "due_date",
     },
     status: {
-      type: DataTypes.ENUM("available", "issued"),
+      type: DataTypes.ENUM("available", "issued", "damaged", "lost"),
       defaultValue: "available",
     },
     condition: {

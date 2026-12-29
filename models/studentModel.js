@@ -127,6 +127,19 @@ const studentModel = sequelize.define(
                 key: 'batch_id',
             },
         },
+        /**
+         * FK to batch — the active studying batch entity.
+         * Starts equal to batchId on admission and updates on cross-batch retention.
+         */
+        studyBatchId: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            field: 'study_batch_id',
+            references: {
+                model: 'batch',
+                key: 'batch_id',
+            },
+        },
         classSectionTermId: {
             type: DataTypes.INTEGER,
             allowNull: true,
@@ -151,6 +164,12 @@ const studentModel = sequelize.define(
             type: DataTypes.STRING(100),
             allowNull: true,
             field: 'admission_number',
+        },
+        rollNumber: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+            unique: true,
+            field: 'roll_number',
         },
         firstName: {
             type: DataTypes.STRING(100),
@@ -249,6 +268,11 @@ const studentModel = sequelize.define(
             type: DataTypes.STRING(100),
             allowNull: true,
             field: 'pan_number'
+        },
+        abcId: {
+            type: DataTypes.STRING(100),
+            allowNull: true,
+            field: 'abc_id'
         },
         AdditionalNotes: {
             type: DataTypes.TEXT,
@@ -375,15 +399,6 @@ const studentModel = sequelize.define(
             allowNull: true,
             field: 'batch_year'
         },
-        /**
-         * FK to batch — the canonical batch entity.
-         * Replaces the raw batchYear integer as the source of truth.
-         */
-        batchId: {
-            type: DataTypes.INTEGER,
-            allowNull: true,
-            field: 'batch_id'
-        },
         createdAt: {
             type: DataTypes.DATE,
             allowNull: false,
@@ -419,6 +434,9 @@ const studentModel = sequelize.define(
 );
 
 studentModel.beforeValidate(async (student, options) => {
+    if (student.studyBatchId == null && student.batchId != null) {
+        student.studyBatchId = student.batchId;
+    }
     if (!student.batchYear && student.classSectionTermId) {
         const cst = await sequelize.models.class_section_term.findByPk(student.classSectionTermId, {
             include: [{ model: sequelize.models.class_sections, as: 'classSection' }],

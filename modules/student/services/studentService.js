@@ -28,6 +28,8 @@ import * as libraryRepository from "../../library/repository/libraryCreationRepo
 import * as timeTableCreateRepository from "../../timetable/repository/timeTablecreateRepository.js";
 import * as model from "../../../models/index.js";
 import { Op } from "sequelize";
+import { syncPermanentRollNumberForStudent } from "../../examination/repository/examinationSessionEligibilityRepository.js";
+import { normalizeRollNumberValue } from "../../../utility/hallTicketEligibility.js";
 import {
   classSectionTermsInclude,
   resolveProgramTerm,
@@ -44,6 +46,7 @@ import {
   resolveSourcePeriodsByDateWiseIds,
 } from "../../../utility/attendancePlacement.js";
 import { parseCustomDate } from "../../../utility/dateFormat.js";
+import { scoped } from "../../../utility/scoped.js";
 import { STUDENT_STATUS_OPTIONS, studentStatus } from "../../../constant.js";
 
 const DEFAULT_IMPORT_STUDENT_STATUS = "active";
@@ -309,6 +312,9 @@ export async function addStudent(
       if (!info.batchId && resolvedBatchId) {
         info.batchId = Number(resolvedBatchId);
       }
+      if (!info.studyBatchId && (info.batchId || resolvedBatchId)) {
+        info.studyBatchId = Number(info.batchId ?? resolvedBatchId);
+      }
       if (!info.sessionId && resolvedSessionId) {
         info.sessionId = Number(resolvedSessionId);
       }
@@ -343,6 +349,7 @@ export async function addStudent(
         info.instituteId,
         sessionId ?? info.sessionId,
         info.admisssionDate ?? info.admissionDate,
+        { transaction },
       );
     }
     info.email = info.email.toLowerCase();
@@ -396,8 +403,19 @@ export async function addStudent(
       await historyRepository.createHistory(
         {
           studentId,
+          universityId: student.dataValues.universityId ?? universityId,
+          instituteId: student.dataValues.instituteId ?? info.instituteId,
+          campusId: student.dataValues.campusId ?? info.campusId ?? null,
+          batchId: student.dataValues.batchId ?? info.batchId ?? null,
+          studyBatchId:
+            student.dataValues.studyBatchId ??
+            info.studyBatchId ??
+            student.dataValues.batchId ??
+            info.batchId ??
+            null,
           classSectionsId: historyClassSectionsId,
           classSectionTermId: studentPayload.classSectionTermId,
+          currentTerm: info.term ?? termPlain.term ?? null,
           status: "current",
           createdBy,
         },
@@ -483,6 +501,7 @@ export async function addStudent(
       scholarNumber: plainStudent.scholarNumber,
       enrollNumber: plainStudent.enrollNumber,
       admissionNumber: plainStudent.admissionNumber,
+      rollNumber: plainStudent.rollNumber ?? null,
       email: plainStudent.email,
       firstName: plainStudent.firstName,
       lastName: plainStudent.lastName,
@@ -490,6 +509,7 @@ export async function addStudent(
       courseId: plainStudent.courseId,
       sessionId: plainStudent.sessionId,
       batchId: plainStudent.batchId,
+      studyBatchId: plainStudent.studyBatchId ?? plainStudent.batchId ?? null,
       academicYearId: mapperAcademicYearId,
       userId,
       student: plainStudent,
@@ -514,6 +534,25 @@ async function assertStudentEnrollNumberAvailable(enrollNumber) {
   }
 }
 
+async function assertStudentRollNumberAvailable(
+  rollNumber,
+  excludeStudentId = null,
+  transaction = null,
+) {
+  const normalized = normalizeRollNumberValue(rollNumber);
+  if (!normalized) return;
+  const existing = await studentRepository.findStudentByRollNumber(
+    normalized,
+    excludeStudentId,
+    transaction,
+  );
+  if (existing) {
+    const err = new Error(`Roll number "${normalized}" already exists`);
+    err.statusCode = 409;
+    throw err;
+  }
+}
+
 async function assertStudentEmailAvailable(email) {
   if (!email) return;
   const existing = await model.userModel.findOne({
@@ -535,6 +574,7 @@ async function resolveStudentRoleId() {
 export async function addStudentWithFeePlanProfile({ info, files, createdBy }) {
   await assertStudentEmailAvailable(info.email);
   await assertStudentEnrollNumberAvailable(info.enrollNumber);
+  await assertStudentRollNumberAvailable(info.rollNumber);
 
   const { universityId, sessionId } = info;
 
@@ -558,7 +598,9 @@ async function generateScholarNumber(
   instituteId,
   sessionId,
   admissionDate,
+  options = {},
 ) {
+  const { transaction, scholarNumberCache, usedScholarNumbers } = options;
   const getCourseCodeDetail = await getCourseCode(courseId);
   const getInstitueCodeDetail = await getInstituteCode(instituteId);
   const courseCode = getCourseCodeDetail?.get("courseCode");
@@ -594,20 +636,42 @@ async function generateScholarNumber(
   }
 
   const scholarNumberPrefix = `${institueCode}/${courseCode}/${admissionYear}`;
-  const getPreviousScholarNumber =
-    await studentRepository.getPreviousScholarNumber(scholarNumberPrefix);
-  const previousScholarNumber = getPreviousScholarNumber
-    ? getPreviousScholarNumber.get("scholarNumber")
-    : null;
+  let previousScholarNumber = scholarNumberCache?.get(scholarNumberPrefix) ?? null;
 
+  if (!previousScholarNumber) {
+    const getPreviousScholarNumber =
+      await studentRepository.getPreviousScholarNumber(
+        scholarNumberPrefix,
+        transaction ? { transaction } : undefined,
+      );
+    previousScholarNumber = getPreviousScholarNumber
+      ? getPreviousScholarNumber.get("scholarNumber")
+      : null;
+  }
+
+  let nextScholarNumber;
   if (previousScholarNumber) {
     const scholarNumberParts = previousScholarNumber.split("/");
     const lastPart = scholarNumberParts[scholarNumberParts.length - 1];
-    const nextCounter = parseInt(lastPart, 10) + 1;
-    return `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+    const parsedCounter = parseInt(lastPart, 10);
+    const nextCounter = Number.isFinite(parsedCounter) ? parsedCounter + 1 : 100001;
+    nextScholarNumber = `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+  } else {
+    nextScholarNumber = `${scholarNumberPrefix}/100001`;
   }
 
-  return `${scholarNumberPrefix}/100001`;
+  while (usedScholarNumbers?.has(nextScholarNumber)) {
+    const parts = nextScholarNumber.split("/");
+    const lastPart = parts[parts.length - 1];
+    const nextCounter = parseInt(lastPart, 10) + 1;
+    nextScholarNumber = `${scholarNumberPrefix}/${String(nextCounter).padStart(lastPart.length, "0")}`;
+  }
+
+  if (scholarNumberCache) {
+    scholarNumberCache.set(scholarNumberPrefix, nextScholarNumber);
+  }
+
+  return nextScholarNumber;
 }
 
 export async function getAllStudents(payload) {
@@ -734,99 +798,263 @@ async function resolveImportRoleId(roleId) {
   return resolveStudentRoleId();
 }
 
-export async function importStudentData(excelData, data) {
+const PROGRAM_LEVEL_EXCEL_KEYS = new Set([
+  "courselevel",
+  "courselevelid",
+  "programlevel",
+  "programlevelid",
+]);
+
+const PROTECTED_IMPORT_EXCEL_KEYS = new Set([
+  "studentid",
+  "uuid",
+  "userid",
+  "createdat",
+  "updatedat",
+  "deletedat",
+  "createdby",
+]);
+
+function createHttpError(message, statusCode = 400) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+function isEmptyImportRow(row) {
+  if (!row || typeof row !== "object") return true;
+  for (const val of Object.values(row)) {
+    if (val !== undefined && val !== null && String(val).trim() !== "") {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Strips redundant program/course-level headers, system-managed fields, and blank cells
+ * so empty Excel cells do not trigger strict SQL errors on nullable INT/DATE/ENUM columns.
+ */
+function stripProgramLevelKeys(rawRow = {}) {
+  const cleaned = {};
+  for (const key of Object.keys(rawRow)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (
+      PROGRAM_LEVEL_EXCEL_KEYS.has(normalizedKey) ||
+      PROTECTED_IMPORT_EXCEL_KEYS.has(normalizedKey)
+    ) {
+      continue;
+    }
+    const val = rawRow[key];
+    if (val === undefined || val === null || String(val).trim() === "") {
+      continue;
+    }
+    cleaned[key] = val;
+  }
+  return cleaned;
+}
+
+/** Uses the selected `courseLevelId` from the request, or falls back to the course's level. */
+async function resolveImportCourseLevelId(data, transaction) {
+  if (data.courseLevelId != null && data.courseLevelId !== "") {
+    const parsed = Number(data.courseLevelId);
+    if (Number.isInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+
+  if (data.courseId && model.courseModel?.findOne) {
+    const courseRecord = await scoped(model.courseModel).findOne({
+      where: { courseId: Number(data.courseId) },
+      attributes: ["course_levelId"],
+      transaction,
+    });
+    if (courseRecord?.course_levelId) {
+      return Number(courseRecord.course_levelId);
+    }
+  }
+
+  throw createHttpError("courseLevelId is required for import", 400);
+}
+
+function matchStudentCodeMasterEntries(studentRow, codeMasterLookup) {
+  const matchedPairs = [];
+
+  for (const key of Object.keys(studentRow)) {
+    const normalizedKey = normalizeStatusHeaderKey(key);
+    if (
+      normalizedKey === "studentstatus" ||
+      normalizedKey === "status" ||
+      PROGRAM_LEVEL_EXCEL_KEYS.has(normalizedKey)
+    ) {
+      continue;
+    }
+
+    const matchedCodeMaster = codeMasterLookup[key.trim().toLowerCase()];
+    if (!matchedCodeMaster) continue;
+
+    const rawValue = studentRow[key];
+    if (rawValue === undefined || rawValue === null) continue;
+    const cellToken = String(rawValue).trim().toLowerCase();
+    if (!cellToken) continue;
+
+    for (const codeObj of matchedCodeMaster.codes || []) {
+      const codeToken = String(codeObj?.code ?? "").trim().toLowerCase();
+      if (codeToken && codeToken === cellToken) {
+        matchedPairs.push({
+          dataId: matchedCodeMaster.employeeCodeMasterId,
+          codeId: codeObj.employeeCodeMasterTypeId,
+        });
+      }
+    }
+  }
+
+  return matchedPairs;
+}
+
+function validateAndNormalizeImportRow(convertedData, rowNumber, seenEmails) {
+  const firstName = String(convertedData.firstName ?? "").trim();
+  if (!firstName) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: firstName`, 400);
+  }
+
+  const fatherName = String(convertedData.fatherName ?? "").trim();
+  if (!fatherName) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: fatherName`, 400);
+  }
+
+  const email = String(convertedData.email ?? "").trim().toLowerCase();
+  if (!email) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: email`, 400);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw createHttpError(`Row ${rowNumber}: Invalid email "${email}"`, 400);
+  }
+  if (seenEmails.has(email)) {
+    throw createHttpError(
+      `Row ${rowNumber}: Duplicate email "${email}" (already present in row ${seenEmails.get(email)})`,
+      409,
+    );
+  }
+  seenEmails.set(email, rowNumber);
+
+  const phoneNumber = String(convertedData.phoneNumber ?? "").trim();
+  if (!phoneNumber) {
+    throw createHttpError(`Row ${rowNumber}: Missing required field: phoneNumber`, 400);
+  }
+
+  const birthDate = parseCustomDate(convertedData.birthDate);
+  if (!birthDate) {
+    throw createHttpError(`Row ${rowNumber}: Invalid or missing birthDate`, 400);
+  }
+
+  const enrollDate = parseCustomDate(convertedData.enrollDate);
+  const admissionDate = parseCustomDate(
+    convertedData.admissionDate ?? convertedData.admisssionDate,
+  );
+
+  convertedData.firstName = firstName;
+  convertedData.fatherName = fatherName;
+  convertedData.email = email;
+  convertedData.phoneNumber = phoneNumber;
+  convertedData.birthDate = birthDate;
+  convertedData.enrollDate = enrollDate;
+  convertedData.admisssionDate = admissionDate;
+}
+
+export async function importStudentData(excelData, data = {}) {
+  if (!Array.isArray(excelData) || excelData.length === 0) {
+    throw createHttpError("Excel file contains no student records", 400);
+  }
+
+  const nonEmptyRows = [];
+  for (const [index, student] of excelData.entries()) {
+    if (!isEmptyImportRow(student)) {
+      nonEmptyRows.push({ rowNumber: index + 1, student });
+    }
+  }
+  if (nonEmptyRows.length === 0) {
+    throw createHttpError("Excel file contains no student records", 400);
+  }
+
   return withAuditEvent(AUDIT_EVENTS.STUDENT_IMPORT, async ({ transaction }) => {
     const studentMapping = [];
     const results = [];
     const importRoleId = await resolveImportRoleId(data.roleId);
+    const resolvedCourseLevelId = await resolveImportCourseLevelId(data, transaction);
+
+    const classSectionTermId = Number(data.classSectionTermId);
+    if (!classSectionTermId) {
+      throw createHttpError("classSectionTermId is required for import", 400);
+    }
+    const placement = await resolveClassSectionPlacementFromTermId(
+      classSectionTermId,
+      { transaction },
+    );
+    if (!placement) {
+      throw createHttpError("classSectionTermId not found", 404);
+    }
+
+    const mapperAcademicYearId = await resolveAcademicYearIdForClassMapping({
+      academicYearId: data.academicYearId,
+      sessionId: data.sessionId,
+    });
 
     // Step 1: Fetch all employee code master data
     const codeAndType = await getEmployeeCodesTypesForStudentImport();
 
     // Step 2: Create a lookup map for quick access
-    const codeMasterLookup = codeAndType.reduce((acc, item) => {
-      acc[item.codeMasterType.toLowerCase()] = item;
-      return acc;
-    }, {});
+    const codeMasterLookup = {};
+    for (const item of codeAndType) {
+      codeMasterLookup[item.codeMasterType.toLowerCase()] = item;
+    }
 
-    for (const [index, student] of excelData.entries()) {
-      // Step 3: Merge excel student row with additional payload
-      const convertedData = { ...student, ...data };
-      applyImportedStudentStatus(convertedData, index + 1);
-      const matchedPairs = [];
+    const seenEmails = new Map();
+    const scholarNumberCache = new Map();
+    const usedScholarNumbers = new Set();
 
-      // Step 4: Match student data to code master entries
-      for (const key in convertedData) {
-        if (key === "studentStatus") continue;
-        const matchedCodeMaster = codeMasterLookup[key.toLowerCase()];
-        if (matchedCodeMaster) {
-          const matchingCodes = matchedCodeMaster.codes.filter(
-            (codeObj) =>
-              codeObj.code.toLowerCase() === convertedData[key].toLowerCase(),
-          );
-
-          for (const matchedCode of matchingCodes) {
-            matchedPairs.push({
-              dataId: matchedCodeMaster.employeeCodeMasterId,
-              codeId: matchedCode.employeeCodeMasterTypeId,
-            });
-
-            if (key.toLowerCase() === "courselevel") {
-              convertedData["courseLevelId"] =
-                matchedCode.employeeCodeMasterTypeId;
-              delete convertedData["CourseLevel"];
-            }
-          }
-        }
-      }
-
-      // Step 5: Add default annual income
-      convertedData.annualIncome = 0;
-
-      //  Step 6: Generate scholar number BEFORE inserting the student
-      const scholarNumberData = await generateScholarNumber(
-        convertedData.courseId,
-        convertedData.instituteId,
-        convertedData.sessionId,
-        convertedData.admissionDate ?? convertedData.admisssionDate,
-      );
-      // convertedData.scholarNumber = scholarNumber;
-      const number = convertedData.scholarNumber
-        ? convertedData.scholarNumber
-        : scholarNumberData;
-      convertedData.scholarNumber = number;
-
-      const formatDob = await parseCustomDate(convertedData.birthDate);
-
-      const formatEnrollDate = await parseCustomDate(convertedData.enrollDate);
-
-      const formatAdmissionDate = await parseCustomDate(
-        convertedData.admissionDate,
-      );
-
-      convertedData.birthDate = formatDob;
-      convertedData.enrollDate = formatEnrollDate;
-      convertedData.admisssionDate = formatAdmissionDate;
-
-      const mapperAcademicYearId = await resolveAcademicYearIdForClassMapping({
-        academicYearId: convertedData.academicYearId,
-        sessionId: convertedData.sessionId,
-      });
+    for (const { rowNumber, student } of nonEmptyRows) {
+      const cleanedExcelRow = stripProgramLevelKeys(student);
+      // Step 3: Merge excel row with selected payload; form courseLevelId always takes precedence
+      const convertedData = {
+        ...cleanedExcelRow,
+        ...data,
+        courseLevelId: resolvedCourseLevelId,
+        classSectionTermId: placement.classSectionTermId,
+      };
       delete convertedData.academicYearId;
 
-      //  Step 7: Insert student with scholar number
-      const classSectionTermId = Number(convertedData.classSectionTermId);
-      if (!classSectionTermId) {
-        throw new Error("classSectionTermId is required for import");
-      }
-      const placement = await resolveClassSectionPlacementFromTermId(
-        classSectionTermId,
-        { transaction },
+      applyImportedStudentStatus(convertedData, rowNumber);
+      validateAndNormalizeImportRow(convertedData, rowNumber, seenEmails);
+
+      // Step 4: Match Excel dropdown columns (excluding status/program level) to code master entries
+      const matchedPairs = matchStudentCodeMasterEntries(
+        cleanedExcelRow,
+        codeMasterLookup,
       );
-      if (!placement) {
-        throw new Error("classSectionTermId not found");
+
+      // Step 5: Add default annual income
+      const rawIncome = convertedData.annualIncome;
+      convertedData.annualIncome =
+        rawIncome !== undefined && rawIncome !== "" && Number.isFinite(Number(rawIncome))
+          ? Number(rawIncome)
+          : 0;
+
+      // Step 6: Preserve manual scholar number or generate sequentially inside transaction
+      const manualScholarNumber = String(convertedData.scholarNumber ?? "").trim();
+      if (manualScholarNumber) {
+        convertedData.scholarNumber = manualScholarNumber;
+      } else {
+        convertedData.scholarNumber = await generateScholarNumber(
+          convertedData.courseId,
+          convertedData.instituteId,
+          convertedData.sessionId,
+          convertedData.admisssionDate,
+          { transaction, scholarNumberCache, usedScholarNumbers },
+        );
       }
-      convertedData.classSectionTermId = placement.classSectionTermId;
+      usedScholarNumbers.add(convertedData.scholarNumber);
+
       if (!convertedData.batchId) {
         const resolvedBatchId =
           placement.classSection?.batchId ??
@@ -836,6 +1064,13 @@ export async function importStudentData(excelData, data) {
           convertedData.batchId = Number(resolvedBatchId);
         }
       }
+      if (!convertedData.studyBatchId && convertedData.batchId) {
+        convertedData.studyBatchId = Number(convertedData.batchId);
+      }
+
+      convertedData.affiliatedUniversityId = normalizeAffiliatedUniversityId(
+        convertedData.affiliatedUniversityId,
+      );
 
       const studentPayload = buildStudentRowPayload({
         ...convertedData,
@@ -880,20 +1115,33 @@ export async function importStudentData(excelData, data) {
       // Step 8: Prepare student-class mapping
       studentMapping.push({
         studentId: result.dataValues.studentId,
+        universityId: result.dataValues.universityId,
+        instituteId: result.dataValues.instituteId,
+        campusId: result.dataValues.campusId ?? convertedData.campusId ?? null,
+        batchId: result.dataValues.batchId ?? convertedData.batchId ?? null,
+        studyBatchId:
+          result.dataValues.studyBatchId ??
+          convertedData.studyBatchId ??
+          result.dataValues.batchId ??
+          convertedData.batchId ??
+          null,
         createdBy: result.dataValues.createdBy,
         academicYearId: mapperAcademicYearId,
         classSectionTermId: result.dataValues.classSectionTermId,
         classSectionsId: placement.classSectionsId,
+        currentTerm: placement.term ?? null,
         sessionId: result.dataValues.sessionId,
       });
 
-      // Optional metadata (uncomment if needed)
-      const metaDataEntries = matchedPairs.map((pair) => ({
-        studentId: result.dataValues.studentId,
-        codes: pair.dataId,
-        types: pair.codeId,
-        createdBy: result.dataValues.createdBy,
-      }));
+      const metaDataEntries = [];
+      for (const pair of matchedPairs) {
+        metaDataEntries.push({
+          studentId: result.dataValues.studentId,
+          codes: pair.dataId,
+          types: pair.codeId,
+          createdBy: result.dataValues.createdBy,
+        });
+      }
       if (metaDataEntries.length > 0) {
         await studentRepository.studentMetaData(metaDataEntries, transaction);
       }
@@ -910,25 +1158,39 @@ export async function importStudentData(excelData, data) {
       );
 
       // Bulk record in history
-      const historyEntries = studentMapping.map((mapping) => ({
-        studentId: mapping.studentId,
-        classSectionsId: mapping.classSectionsId,
-        classSectionTermId: mapping.classSectionTermId,
-        status: "current",
-        createdBy: mapping.createdBy,
-      }));
+      const historyEntries = [];
+      for (const mapping of studentMapping) {
+        historyEntries.push({
+          studentId: mapping.studentId,
+          universityId: mapping.universityId,
+          instituteId: mapping.instituteId,
+          campusId: mapping.campusId ?? null,
+          batchId: mapping.batchId ?? null,
+          studyBatchId: mapping.studyBatchId ?? mapping.batchId ?? null,
+          classSectionsId: mapping.classSectionsId,
+          classSectionTermId: mapping.classSectionTermId,
+          currentTerm: mapping.currentTerm ?? null,
+          status: "current",
+          createdBy: mapping.createdBy,
+        });
+      }
       await historyRepository.bulkCreateHistory(historyEntries, transaction);
     }
 
-    return {
-      insertedCount: results.length,
-      students: results.map((student) => ({
+    const importedStudents = [];
+    for (const student of results) {
+      importedStudents.push({
         studentId: student.dataValues.studentId,
         scholarNumber: student.dataValues.scholarNumber,
         name: student.dataValues.firstName,
         courseId: student.dataValues.courseId,
         studentStatus: student.dataValues.studentStatus,
-      })),
+      });
+    }
+
+    return {
+      insertedCount: results.length,
+      students: importedStudents,
     };
   });
 }
@@ -1103,9 +1365,11 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
   "sessionId",
   "classSectionTermId",
   "batchId",
+  "studyBatchId",
   "scholarNumber",
   "enrollNumber",
   "admissionNumber",
+  "rollNumber",
   "firstName",
   "middleName",
   "lastName",
@@ -1126,6 +1390,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
   "parentNumber",
   "aadharNumber",
   "panNumber",
+  "abcId",
   "AdditionalNotes",
   "bankName",
   "accountNumber",
@@ -1154,6 +1419,7 @@ const STUDENT_SCALAR_UPDATE_FIELDS = new Set([
 const STUDENT_UPDATE_OPTIONAL_FK_KEYS = new Set([
   "specializationId",
   "batchId",
+  "studyBatchId",
 ]);
 
 const STUDENT_UPDATE_NUMERIC_FIELDS = new Set([
@@ -1180,7 +1446,8 @@ function pickStudentUpdatePayload(info) {
       continue;
     }
     const shouldCoerceNumber =
-      (key.endsWith("Id") || STUDENT_UPDATE_NUMERIC_FIELDS.has(key)) &&
+      ((key.endsWith("Id") && key !== "abcId") ||
+        STUDENT_UPDATE_NUMERIC_FIELDS.has(key)) &&
       value !== null &&
       typeof value === "string" &&
       /^\d+$/.test(value);
@@ -1253,12 +1520,30 @@ export async function updateStudentDetails(StudentId, info, files, createdBy) {
 
     const studentPayload = pickStudentUpdatePayload(info);
 
+    if (studentPayload.rollNumber) {
+      studentPayload.rollNumber = normalizeRollNumberValue(studentPayload.rollNumber);
+      await assertStudentRollNumberAvailable(
+        studentPayload.rollNumber,
+        StudentId,
+        transaction,
+      );
+    }
+
     let rowsUpdated = 0;
     if (Object.keys(studentPayload).length > 0) {
       [rowsUpdated] = await studentRepository.updateStudentDetails(
         StudentId,
         studentPayload,
         transaction,
+      );
+    }
+
+    if (studentPayload.rollNumber) {
+      await syncPermanentRollNumberForStudent(
+        StudentId,
+        studentPayload.rollNumber,
+        createdBy,
+        { transaction },
       );
     }
 
@@ -1449,12 +1734,16 @@ export async function sectionStudentMapping(data, createdBy) {
 
       const placement = await resolveClassSectionPlacementFromTermId(
         entryData.classSectionTermId,
+        { transaction },
       );
       if (placement?.classSectionsId) {
+        const sectionBatchId = placement.classSection?.batchId;
         await historyRepository.createHistory({
           studentId: id,
           classSectionsId: placement.classSectionsId,
           classSectionTermId: entryData.classSectionTermId,
+          currentTerm: placement.term ?? null,
+          ...(sectionBatchId != null ? { studyBatchId: Number(sectionBatchId) } : {}),
           status: "current",
           createdBy,
         }, transaction);
@@ -1462,6 +1751,9 @@ export async function sectionStudentMapping(data, createdBy) {
 
       await studentRepository.updateStudentDetails(id, {
         classSectionTermId: entryData.classSectionTermId,
+        ...(placement?.classSection?.batchId != null
+          ? { studyBatchId: Number(placement.classSection.batchId) }
+          : {}),
       }, transaction);
 
       results.push(result);
@@ -1475,7 +1767,7 @@ export async function getSectionStudentMapping(
   classSectionTermId,
   academicYearId,
   term,
-  { page = 1, limit = 10, search } = {},
+  { page = 1, limit = 10, search, batchId } = {},
 ) {
   const data = await studentRepository.getSectionStudentMapping(
     classSectionTermId,
@@ -1614,6 +1906,7 @@ function calculateNextPromotionTerm(currentTerm, termsPerYear, totalTerms) {
   return {
     nextTerm,
     crossYear: nextYearGroup > currentYearGroup,
+    repeatFirstTerm: (currentYearGroup - 1) * termsPerYear + 1,
   };
 }
 
@@ -1996,59 +2289,75 @@ export async function promoteStudent(data) {
     totalTerms,
   );
 
-  if (!promotionStep || currentTerm >= totalTerms) {
+  const targetTerm = Number(targetTermPlain.term);
+  const currentYearGroup = termsPerYear > 0 ? Math.ceil(currentTerm / termsPerYear) : 1;
+  const finalTermRepeatFirstTerm = (currentYearGroup - 1) * (termsPerYear || 1) + 1;
+  const isYearRepeatTarget =
+    (promotionStep?.crossYear && targetTerm === promotionStep.repeatFirstTerm) ||
+    (Boolean(data.isYearRepeat) && targetTerm === finalTermRepeatFirstTerm);
+
+  if ((!promotionStep || currentTerm >= totalTerms) && !isYearRepeatTarget) {
     throw new Error("Student has already reached the final term");
   }
 
-  const targetTerm = Number(targetTermPlain.term);
-  if (targetTerm !== promotionStep.nextTerm) {
+  if (
+    !isYearRepeatTarget &&
+    (!promotionStep || targetTerm !== promotionStep.nextTerm)
+  ) {
     throw new Error(
       "Target classSectionTermId must be the next term after the student's current term",
     );
   }
+  if (isYearRepeatTarget) {
+    const curAyId = currentSection?.academicYearId ?? null;
+    const tgtAyId = targetSection.academicYearId ?? null;
+    const sameBatch =
+      currentSection?.batchId == null ||
+      targetSection.batchId == null ||
+      Number(targetSection.batchId) === Number(currentSection.batchId);
+    if (sameBatch && curAyId && tgtAyId && Number(tgtAyId) === Number(curAyId)) {
+      throw new Error("Repeat first-term section must belong to the next academic year");
+    }
+  }
 
   const currentClassSectionTermId = Number(studentPlain.classSectionTermId);
-  const currentAcademicYearId =
-    currentSection?.academicYearId ??
-    studentPlain.studentClassSectionTerm?.classSection?.academicYearId ??
-    studentPlain.studentSession?.academicYearId;
-
   const nextSessionId = targetSection.sessionId;
   const targetClassSectionsId = targetSection.classSectionsId;
   const oldClassSectionId =
     currentSection?.classSectionsId ?? currentTermRow.classSectionsId ?? null;
   const createdBy = data.createdBy ?? null;
+  const historyStatus = data.previousHistoryStatus === "failed" ? "failed" : "passed";
 
-  return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
+  const runPromotion = async (transaction) => {
+    const resolvedNextStudyBatchId =
+      targetSection.batchId != null
+        ? Number(targetSection.batchId)
+        : (studentPlain.studyBatchId ?? studentPlain.batchId ?? null);
+
     const result = await studentRepository.promoteStudent(
       data.studentId,
       {
         classSectionTermId: targetClassSectionTermId,
         sessionId: nextSessionId,
+        ...(resolvedNextStudyBatchId != null && { studyBatchId: Number(resolvedNextStudyBatchId) }),
       },
       transaction,
     );
 
-    if (oldClassSectionId) {
-      await historyRepository.createHistory(
-        {
-          studentId: data.studentId,
-          classSectionsId: oldClassSectionId,
-          classSectionTermId: currentClassSectionTermId,
-          status: "passed",
-          createdBy,
-        },
-        transaction,
-      );
-    }
-
-    await historyRepository.createHistory(
+    await historyRepository.transitionCurrentHistory(
       {
         studentId: data.studentId,
-        classSectionsId: targetClassSectionsId,
-        classSectionTermId: targetClassSectionTermId,
-        status: "current",
+        previousClassSectionsId: oldClassSectionId,
+        previousClassSectionTermId: currentClassSectionTermId,
+        previousCurrentTerm: currentTerm,
+        previousStatus: historyStatus,
+        nextClassSectionsId: targetClassSectionsId,
+        nextClassSectionTermId: targetClassSectionTermId,
+        nextCurrentTerm: targetTerm,
+        nextBatchId: studentPlain.batchId,
+        nextStudyBatchId: resolvedNextStudyBatchId,
         createdBy,
+        decision: data.decision ?? null,
       },
       transaction,
     );
@@ -2062,17 +2371,27 @@ export async function promoteStudent(data) {
           classSectionsId: oldClassSectionId,
           sessionId: studentPlain.sessionId,
           batchId: studentPlain.batchId,
+          studyBatchId: studentPlain.studyBatchId ?? studentPlain.batchId ?? null,
         },
         current: {
           classSectionTermId: targetClassSectionTermId,
           classSectionsId: targetClassSectionsId,
           sessionId: nextSessionId,
-          batchId: targetSection.batchId || studentPlain.batchId,
+          batchId: studentPlain.batchId,
+          studyBatchId: resolvedNextStudyBatchId,
           year: targetSection.year,
           activeYear: targetSection.activeYear,
         },
       },
     };
+  };
+
+  if (data.transaction) {
+    return runPromotion(data.transaction);
+  }
+
+  return withAuditEvent(AUDIT_EVENTS.STUDENT_PROMOTE, async ({ transaction }) => {
+    return runPromotion(transaction);
   });
 }
 

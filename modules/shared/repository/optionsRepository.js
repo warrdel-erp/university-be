@@ -3,6 +3,7 @@ import { Op, Sequelize } from 'sequelize';
 import { scoped, buildScope } from '../../../utility/scoped.js';
 import { ROLES } from '../../../const/roles.js';
 import { classSectionTermsInclude } from '../../../utility/classSectionIncludes.js';
+import { parseJsonColumnValue } from '../../../utility/jsonColumn.js';
 
 export async function getAffiliatedUniversityOptions() {
     return await scoped(model.affiliatedIniversityModel).findAll({
@@ -627,7 +628,7 @@ export async function getLectureWindowOptionDetail(lectureWindowId, userId) {
         where.userId = Number(userId);
     }
 
-    return scoped(model.lectureWindowModel, { scopeConfig: { academicYear: false } }).findOne({
+    const row = await scoped(model.lectureWindowModel, { scopeConfig: { academicYear: false } }).findOne({
         raw: true,
         nest: true,
         attributes: lectureWindowOptionAttributes,
@@ -650,6 +651,11 @@ export async function getLectureWindowOptionDetail(lectureWindowId, userId) {
             },
         ],
     });
+    if (!row) return row;
+    return {
+        ...row,
+        description: parseJsonColumnValue(row.description),
+    };
 }
 
 export async function getLessonOptionRows(filters) {
@@ -677,7 +683,7 @@ export async function getLessonOptionDetail(lessonId, userId) {
         where.userId = Number(userId);
     }
 
-    return scoped(model.lessonModel, { scopeConfig: { academicYear: false } }).findOne({
+    const row = await scoped(model.lessonModel, { scopeConfig: { academicYear: false } }).findOne({
         raw: true,
         nest: true,
         attributes: lessonOptionAttributes,
@@ -695,6 +701,19 @@ export async function getLessonOptionDetail(lessonId, userId) {
             },
         ],
     });
+    if (!row) return row;
+    return {
+        ...row,
+        description: parseJsonColumnValue(row.description),
+        ...(row.lectureWindow
+            ? {
+                lectureWindow: {
+                    ...row.lectureWindow,
+                    description: parseJsonColumnValue(row.lectureWindow.description),
+                },
+            }
+            : {}),
+    };
 }
 
 export async function getTopicOptionRows(lessonId) {

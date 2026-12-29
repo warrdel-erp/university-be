@@ -3,6 +3,7 @@ import { DataTypes } from "sequelize";
 import libraryIssueBookTransactionModel from "./libraryIssueBookTransactionModel.js";
 import libraryBookInventoryModel from "./libraryBookInventoryModel.js";
 import libraryReturnBookTransactionModel from "./libraryReturnBookTransactionModel.js";
+import { LIBRARY_RETURN_CONDITIONS } from "../constant.js";
 
 const libraryBookIssueInventoryItemModel = sequelize.define(
   "library_book_issue_inventory_item",
@@ -39,6 +40,16 @@ const libraryBookIssueInventoryItemModel = sequelize.define(
         model: libraryReturnBookTransactionModel,
         key: "library_return_book_transaction_id",
       },
+    },
+    returnCondition: {
+      type: DataTypes.ENUM(...LIBRARY_RETURN_CONDITIONS),
+      allowNull: true,
+      field: "return_condition",
+    },
+    returnRemarks: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+      field: "return_remarks",
     },
     createdAt: {
       type: DataTypes.DATE,

@@ -96,7 +96,7 @@ export async function countTermCohortStudents(group, options = {}) {
     classSectionTermId: { [Op.in]: classSectionTermIds },
   };
   if (group.batchId != null && !isNaN(Number(group.batchId))) {
-    where.batchId = Number(group.batchId);
+    where.studyBatchId = Number(group.batchId);
   }
 
   return scoped(model.studentModel).count({
@@ -122,7 +122,7 @@ export async function findTermCohortStudents(group, options = {}) {
     classSectionTermId: { [Op.in]: classSectionTermIds },
   };
   if (group.batchId != null && !isNaN(Number(group.batchId))) {
-    where.batchId = Number(group.batchId);
+    where.studyBatchId = Number(group.batchId);
   }
   if (options.search) {
     const like = `%${options.search}%`;
@@ -149,6 +149,7 @@ export async function findTermCohortStudents(group, options = {}) {
       "fatherName",
       "classSectionTermId",
       "batchId",
+      "studyBatchId",
     ],
     where,
     include: [

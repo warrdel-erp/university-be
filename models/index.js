@@ -219,6 +219,9 @@ import eventLogModel from "./eventLogModel.js";
 import subjectZScoreCalculationModel from "./subjectZScoreCalculationModel.js";
 import studentDeactiveRequestModel from "./studentDeactiveRequestModel.js";
 import studentDeactiveRequestApprovalModel from "./studentDeactiveRequestApprovalModel.js";
+import studentPenaltyModel from "./studentPenaltyModel.js";
+import studentDeactiveFinanceSettlementModel from "./studentDeactiveFinanceSettlementModel.js";
+import studentDeactiveFinanceAdjustmentLineModel from "./studentDeactiveFinanceAdjustmentLineModel.js";
 
 // Student Result Item associations
 studentResultItemModel.belongsTo(studentModel, { foreignKey: "studentId", as: "student" });
@@ -229,6 +232,9 @@ curriculumSubjectTermMappingModel.hasMany(studentResultItemModel, { foreignKey: 
 
 studentResultItemModel.belongsTo(assessmentPlanComponentModel, { foreignKey: "assessmentPlanComponentId", as: "assessmentPlanComponent" });
 assessmentPlanComponentModel.hasMany(studentResultItemModel, { foreignKey: "assessmentPlanComponentId", as: "resultItems" });
+
+studentResultItemModel.belongsTo(examinationSessionModel, { foreignKey: "examinationSessionId", as: "examinationSession" });
+examinationSessionModel.hasMany(studentResultItemModel, { foreignKey: "examinationSessionId", as: "resultItems" });
 
 studentResultItemModel.belongsTo(universityModel, { foreignKey: "universityId", as: "university" });
 studentResultItemModel.belongsTo(instituteModel, { foreignKey: "instituteId", as: "institute" });
@@ -600,6 +606,18 @@ studentClassSectionsHistoryModel.belongsTo(classSectionTermModel, {
 classSectionTermModel.hasMany(studentClassSectionsHistoryModel, {
   foreignKey: "class_section_term_id",
   as: "sectionHistoryTerms",
+});
+studentClassSectionsHistoryModel.belongsTo(batchModel, {
+  foreignKey: "batchId",
+  as: "batch",
+});
+studentClassSectionsHistoryModel.belongsTo(batchModel, {
+  foreignKey: "studyBatchId",
+  as: "studyBatch",
+});
+studentClassSectionsHistoryModel.belongsTo(classSectionTermModel, {
+  foreignKey: "target_class_section_term_id",
+  as: "targetClassSectionTerm",
 });
 
 studentMetaData.belongsTo(employeeCodeMasterType, {
@@ -3039,6 +3057,24 @@ lessonModel.belongsTo(lectureWindowModel, {
   as: "lectureWindow",
 });
 
+lectureWindowModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(lectureWindowModel, {
+  foreignKey: "s3FileId",
+  as: "lectureWindows",
+});
+
+lessonModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(lessonModel, {
+  foreignKey: "s3FileId",
+  as: "lessons",
+});
+
 lessonModel.belongsTo(semesterModel, {
   foreignKey: "subjectId",
   as: "lessionSemester",
@@ -3456,6 +3492,14 @@ libraryCategoryModel.hasMany(libraryBookCategoryMappingModel, {
 libraryBookModel.hasMany(libraryBookSubjectMappingModel, {
   foreignKey: "library_book_id",
   as: "subjectMappings",
+});
+libraryBookModel.belongsTo(s3FileModel, {
+  foreignKey: "s3FileId",
+  as: "s3File",
+});
+s3FileModel.hasMany(libraryBookModel, {
+  foreignKey: "s3FileId",
+  as: "libraryBooks",
 });
 libraryBookSubjectMappingModel.belongsTo(libraryBookModel, {
   foreignKey: "library_book_id",
@@ -4576,6 +4620,9 @@ export {
   refreshTokenModel,
   studentDeactiveRequestModel,
   studentDeactiveRequestApprovalModel,
+  studentPenaltyModel,
+  studentDeactiveFinanceSettlementModel,
+  studentDeactiveFinanceAdjustmentLineModel,
   sequelize,
 };
 
@@ -4593,9 +4640,11 @@ batchModel.hasMany(classSectionModel, { foreignKey: 'batch_id', as: 'classSectio
 curriculumBatchMappingModel.belongsTo(batchModel, { foreignKey: 'batch_id', as: 'batch' });
 batchModel.hasMany(curriculumBatchMappingModel, { foreignKey: 'batch_id', as: 'curriculumMappings' });
 
-// Student to Session Batch Mapping (batch_id FK)
-studentModel.belongsTo(batchModel, { foreignKey: 'batch_id', as: 'batch' });
-batchModel.hasMany(studentModel, { foreignKey: 'batch_id', as: 'students' });
+// Student to Session Batch Mapping (batch_id = admission batch, study_batch_id = active studying batch)
+studentModel.belongsTo(batchModel, { foreignKey: 'batchId', as: 'batch' });
+batchModel.hasMany(studentModel, { foreignKey: 'batchId', as: 'students' });
+studentModel.belongsTo(batchModel, { foreignKey: 'studyBatchId', as: 'studyBatch' });
+batchModel.hasMany(studentModel, { foreignKey: 'studyBatchId', as: 'studyingStudents' });
 
 // Fee Policy Associations
 feePolicyModel.belongsTo(instituteModel, { foreignKey: 'institute_id', as: 'institute' });
@@ -4834,6 +4883,180 @@ studentDeactiveRequestApprovalModel.belongsTo(userModel, {
 studentDeactiveRequestApprovalModel.belongsTo(userModel, {
   foreignKey: "updatedBy",
   as: "updater",
+});
+
+// Student Penalties Associations
+studentDeactiveRequestModel.hasMany(studentPenaltyModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "penalties",
+});
+studentPenaltyModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+
+studentDeactiveRequestApprovalModel.hasMany(studentPenaltyModel, {
+  foreignKey: "approvalId",
+  as: "penalties",
+});
+studentPenaltyModel.belongsTo(studentDeactiveRequestApprovalModel, {
+  foreignKey: "approvalId",
+  as: "approval",
+});
+
+studentPenaltyModel.belongsTo(studentModel, {
+  foreignKey: "studentId",
+  as: "student",
+});
+studentModel.hasMany(studentPenaltyModel, {
+  foreignKey: "studentId",
+  as: "penalties",
+});
+
+studentPenaltyModel.belongsTo(libraryBookIssueInventoryItemModel, {
+  foreignKey: "libraryBookIssueInventoryItemId",
+  as: "libraryIssueItem",
+});
+libraryBookIssueInventoryItemModel.hasMany(studentPenaltyModel, {
+  foreignKey: "libraryBookIssueInventoryItemId",
+  as: "penalties",
+});
+
+studentPenaltyModel.belongsTo(libraryBookInventoryModel, {
+  foreignKey: "inventoryId",
+  as: "inventoryCopy",
+});
+studentPenaltyModel.belongsTo(universityModel, {
+  foreignKey: "universityId",
+  as: "university",
+});
+studentPenaltyModel.belongsTo(instituteModel, {
+  foreignKey: "instituteId",
+  as: "institute",
+});
+studentPenaltyModel.belongsTo(campusModel, {
+  foreignKey: "campusId",
+  as: "campus",
+});
+studentPenaltyModel.belongsTo(userModel, {
+  foreignKey: "proposedBy",
+  as: "proposer",
+});
+studentPenaltyModel.belongsTo(userModel, {
+  foreignKey: "decidedBy",
+  as: "decider",
+});
+studentPenaltyModel.belongsTo(userModel, {
+  foreignKey: "createdBy",
+  as: "creator",
+});
+studentPenaltyModel.belongsTo(userModel, {
+  foreignKey: "updatedBy",
+  as: "updater",
+});
+
+// Finance Settlement & Adjustment Line Associations
+studentDeactiveRequestModel.hasOne(studentDeactiveFinanceSettlementModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "financeSettlement",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+
+studentDeactiveRequestApprovalModel.hasOne(studentDeactiveFinanceSettlementModel, {
+  foreignKey: "approvalId",
+  as: "financeSettlement",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(studentDeactiveRequestApprovalModel, {
+  foreignKey: "approvalId",
+  as: "approval",
+});
+
+studentDeactiveFinanceSettlementModel.belongsTo(studentModel, {
+  foreignKey: "studentId",
+  as: "student",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(feePolicyModel, {
+  foreignKey: "feePolicyId",
+  as: "feePolicy",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(universityModel, {
+  foreignKey: "universityId",
+  as: "university",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(instituteModel, {
+  foreignKey: "instituteId",
+  as: "institute",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(campusModel, {
+  foreignKey: "campusId",
+  as: "campus",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(userModel, {
+  foreignKey: "submittedBy",
+  as: "submitter",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(userModel, {
+  foreignKey: "refundRecordedBy",
+  as: "refundRecorder",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(userModel, {
+  foreignKey: "createdBy",
+  as: "creator",
+});
+studentDeactiveFinanceSettlementModel.belongsTo(userModel, {
+  foreignKey: "updatedBy",
+  as: "updater",
+});
+
+studentDeactiveFinanceSettlementModel.hasMany(studentDeactiveFinanceAdjustmentLineModel, {
+  foreignKey: "financeSettlementId",
+  as: "adjustmentLines",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(studentDeactiveFinanceSettlementModel, {
+  foreignKey: "financeSettlementId",
+  as: "financeSettlement",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(studentFeeInvoiceModel, {
+  foreignKey: "studentFeeInvoiceId",
+  as: "feeInvoice",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(studentFeeInvoiceItemsModel, {
+  foreignKey: "studentFeeInvoiceItemId",
+  as: "feeInvoiceItem",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(feeTypeCatalogModel, {
+  foreignKey: "feeTypeCatalogId",
+  as: "feeTypeCatalog",
+});
+studentDeactiveFinanceAdjustmentLineModel.belongsTo(feePolicyModel, {
+  foreignKey: "feePolicyId",
+  as: "feePolicy",
+});
+
+studentFeeInvoiceModel.belongsTo(studentDeactiveRequestModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveRequest",
+});
+studentDeactiveRequestModel.hasMany(studentFeeInvoiceModel, {
+  foreignKey: "studentDeactiveRequestId",
+  as: "deactiveInvoices",
+});
+
+studentDeactiveFinanceSettlementModel.belongsTo(studentFeeInvoiceModel, {
+  foreignKey: "finalDemandInvoiceId",
+  as: "finalDemandInvoice",
+});
+
+studentFeeInvoiceModel.hasOne(studentDeactiveFinanceSettlementModel, {
+  foreignKey: "finalDemandInvoiceId",
+  as: "demandSettlement",
 });
 
 import { registerAuditedModels } from "../utility/audit/registerAuditHooks.js";

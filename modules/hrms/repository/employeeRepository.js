@@ -81,6 +81,7 @@ const CORS_ADDRESS_ATTRIBUTES = [
 
 const EMPLOYEE_SCALAR_ATTRIBUTES = [
     'employeeId',
+    'uuid',
     'userId',
     'universityId',
     'campusId',
@@ -912,4 +913,114 @@ export async function getTeacherSubjectsFromSchedule(userId) {
         console.error('Error in getTeacherSubjectsFromSchedule repository:', error);
         throw error;
     }
+}
+
+/**
+ * Fetch scoped employees for Staff QR PDF / single QR generation.
+ * @param {object} filters
+ * @returns {Promise<Array<object>>}
+ */
+export async function getEmployeesForQrPdf(filters = {}) {
+    const { employeeId, employeeIds, departmentId, search, limit } = filters;
+    const whereClause = {};
+
+    if (employeeId) {
+        whereClause.employeeId = Number(employeeId);
+    } else if (Array.isArray(employeeIds) && employeeIds.length > 0) {
+        whereClause.employeeId = { [Op.in]: employeeIds.map(Number).filter(Boolean) };
+    } else if (typeof employeeIds === 'string' && employeeIds.trim()) {
+        const parsedIds = employeeIds.split(',').map((id) => Number(id.trim())).filter(Boolean);
+        if (parsedIds.length > 0) {
+            whereClause.employeeId = { [Op.in]: parsedIds };
+        }
+    }
+
+    if (departmentId) {
+        whereClause.departmentId = Number(departmentId);
+    }
+
+    if (search && String(search).trim()) {
+        const term = `%${String(search).trim()}%`;
+        whereClause[Op.or] = [
+            { employeeName: { [Op.like]: term } },
+            { employeeCode: { [Op.like]: term } },
+        ];
+    }
+
+    const parsedLimit = Number(limit);
+    const queryOptions = {
+        attributes: EMPLOYEE_SCALAR_ATTRIBUTES,
+        where: whereClause,
+        include: [
+            buildEmployeeOfficeInclude(),
+            {
+                model: model.departmentModel.unscoped(),
+                as: 'employeeDepartment',
+                attributes: ['departmentId', 'departmentName'],
+                required: false,
+            },
+            {
+                model: model.userModel.unscoped(),
+                as: 'user',
+                attributes: ['userId', 'email'],
+                required: false,
+                include: [
+                    {
+                        model: model.roleModel.unscoped(),
+                        as: 'defaultRoleRef',
+                        attributes: ['roleId', 'role'],
+                        required: false,
+                    },
+                ],
+            },
+        ],
+        order: [['employeeId', 'ASC']],
+    };
+
+    if (parsedLimit > 0) {
+        queryOptions.limit = Math.min(parsedLimit, 2000);
+    }
+
+    const rows = await scoped(model.employeeModel).findAll(queryOptions);
+    return rows.map((row) => (typeof row?.get === 'function' ? row.get({ plain: true }) : row));
+}
+
+/**
+ * Fetch single scoped employee details by UUID (scanned from Staff QR).
+ * @param {string} uuid
+ * @returns {Promise<object|null>}
+ */
+export async function getEmployeeByUuid(uuid) {
+    if (!uuid) return null;
+
+    const row = await scoped(model.employeeModel).findOne({
+        attributes: EMPLOYEE_SCALAR_ATTRIBUTES,
+        where: { uuid: String(uuid).trim() },
+        include: [
+            buildEmployeeOfficeInclude(),
+            {
+                model: model.departmentModel.unscoped(),
+                as: 'employeeDepartment',
+                attributes: ['departmentId', 'departmentName'],
+                required: false,
+            },
+            {
+                model: model.userModel.unscoped(),
+                as: 'user',
+                attributes: ['userId', 'email'],
+                required: false,
+                include: [
+                    {
+                        model: model.roleModel.unscoped(),
+                        as: 'defaultRoleRef',
+                        attributes: ['roleId', 'role'],
+                        required: false,
+                    },
+                ],
+            },
+        ],
+    });
+
+    if (!row) return null;
+    return typeof row.get === 'function' ? row.get({ plain: true }) : row;
 }

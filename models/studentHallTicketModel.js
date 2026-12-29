@@ -47,6 +47,23 @@ const studentHallTicketModel = sequelize.define(
         key: "student_id",
       },
     },
+    rollNumber: {
+      type: DataTypes.STRING(100),
+      allowNull: true,
+      field: "roll_number",
+    },
+    isTemporaryRollNumber: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "is_temporary_roll_number",
+    },
+    versionCount: {
+      type: DataTypes.INTEGER,
+      allowNull: false,
+      defaultValue: 1,
+      field: "version_count",
+    },
     instituteId: {
       type: DataTypes.INTEGER,
       allowNull: false,
@@ -132,6 +149,11 @@ const studentHallTicketModel = sequelize.define(
       {
         unique: true,
         fields: ["examination_session_id", "student_id"],
+      },
+      {
+        name: "uq_hall_ticket_session_roll",
+        unique: true,
+        fields: ["examination_session_id", "roll_number"],
       },
       /** Scope hall-ticket counts/lists by institute. */
       {

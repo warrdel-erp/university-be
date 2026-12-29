@@ -42,6 +42,15 @@ const studentResultItemModel = sequelize.define(
         key: 'assessment_plan_component_id',
       },
     },
+    examinationSessionId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+      field: 'examination_session_id',
+      references: {
+        model: 'examination_session',
+        key: 'examination_session_id',
+      },
+    },
     maximumMarks: {
       type: DataTypes.DECIMAL(6, 2),
       allowNull: false,
@@ -109,6 +118,18 @@ const studentResultItemModel = sequelize.define(
     tableName: 'student_result_item',
     timestamps: true,
     paranoid: true,
+    indexes: [
+      {
+        unique: true,
+        fields: [
+          'student_id',
+          'curriculum_subject_term_mapping_id',
+          'assessment_plan_component_id',
+          'attempt',
+        ],
+        name: 'unique_student_cstm_ap_comp_attempt',
+      },
+    ],
   }
 );
 

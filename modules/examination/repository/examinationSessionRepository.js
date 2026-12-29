@@ -1549,38 +1549,53 @@ export async function countStudentsAndHallTicketsForScheduleSessionIds(
     }
   }
 
-  const [eligibilityStudentCount, studentCount, hallTicketsGenerated, hallTicketsPublished] =
-    await Promise.all([
-      scoped(model.examinationSessionEligibilityModel).count({
-        where: { examinationSessionId: Number(examinationSessionId) },
+  const [
+    eligibilityStudentCount,
+    studentCount,
+    hallTicketsGenerated,
+    hallTicketsPublished,
+    hallTicketsIssued,
+  ] = await Promise.all([
+    scoped(model.examinationSessionEligibilityModel).count({
+      where: { examinationSessionId: Number(examinationSessionId) },
+      distinct: true,
+      col: "student_id",
+      transaction: options.transaction,
+    }),
+    uniqueSessionIds.length
+      ? scoped(model.studentModel).count({
+        where: { sessionId: { [Op.in]: uniqueSessionIds } },
         distinct: true,
         col: "student_id",
         transaction: options.transaction,
-      }),
-      uniqueSessionIds.length
-        ? scoped(model.studentModel).count({
-          where: { sessionId: { [Op.in]: uniqueSessionIds } },
-          distinct: true,
-          col: "student_id",
-          transaction: options.transaction,
-        })
-        : 0,
-      scoped(model.studentHallTicketModel).count({
-        where: { examinationSessionId: Number(examinationSessionId) },
-        distinct: true,
-        col: "id",
-        transaction: options.transaction,
-      }),
-      scoped(model.studentHallTicketModel).count({
-        where: {
-          examinationSessionId: Number(examinationSessionId),
-          isPublished: true,
-        },
-        distinct: true,
-        col: "id",
-        transaction: options.transaction,
-      }),
-    ]);
+      })
+      : 0,
+    scoped(model.studentHallTicketModel).count({
+      where: { examinationSessionId: Number(examinationSessionId) },
+      distinct: true,
+      col: "student_id",
+      transaction: options.transaction,
+    }),
+    scoped(model.studentHallTicketModel).count({
+      where: {
+        examinationSessionId: Number(examinationSessionId),
+        isPublished: true,
+      },
+      distinct: true,
+      col: "student_id",
+      transaction: options.transaction,
+    }),
+    scoped(model.studentHallTicketModel).count({
+      where: {
+        examinationSessionId: Number(examinationSessionId),
+        isPublished: true,
+        isBlocked: false,
+      },
+      distinct: true,
+      col: "student_id",
+      transaction: options.transaction,
+    }),
+  ]);
 
   const students =
     eligibilityStudentCount > 0 ? eligibilityStudentCount : studentCount;
@@ -1589,7 +1604,34 @@ export async function countStudentsAndHallTicketsForScheduleSessionIds(
     students: Number(students) || 0,
     hallTicketsGenerated: Number(hallTicketsGenerated) || 0,
     hallTicketsPublished: Number(hallTicketsPublished) || 0,
+    hallTicketsIssued: Number(hallTicketsIssued) || 0,
   };
+}
+
+export async function countDistinctSeatedStudentsByExamScheduleIds(
+  examScheduleIds,
+  options = {},
+) {
+  if (!examScheduleIds || !examScheduleIds.length) {
+    return 0;
+  }
+
+  const count = await model.studentExamSeatModel.count({
+    distinct: true,
+    col: "student_id",
+    include: [
+      {
+        model: model.examScheduleRoomCapacityModel,
+        as: "roomCapacity",
+        required: true,
+        attributes: [],
+        where: { examScheduleId: { [Op.in]: examScheduleIds } },
+      },
+    ],
+    transaction: options.transaction,
+  });
+
+  return Number(count) || 0;
 }
 
 /**

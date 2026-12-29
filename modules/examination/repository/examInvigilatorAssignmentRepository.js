@@ -658,7 +658,6 @@ export async function getAssignmentsByUserId(
           model: model.classRoomModel,
           as: "classRoom",
           attributes: ["classRoomSectionId", "roomNumber"],
-          where: buildScope(model.classRoomModel),
           required: false,
         },
         {
@@ -674,12 +673,57 @@ export async function getAssignmentsByUserId(
 
   if (!userVal) return null;
 
+  let filteredAssignments = assignments;
+  if (options.requireActiveBundle && assignments.length > 0) {
+    const examDates = [
+      ...new Set(assignments.map((a) => formatDateKey(a.examDate)).filter(Boolean)),
+    ];
+    const slotIds = [
+      ...new Set(assignments.map((a) => Number(a.examinationSessionSlotId))),
+    ];
+    const roomIds = [
+      ...new Set(assignments.map((a) => Number(a.classRoomSectionId))),
+    ];
+
+    const bundles =
+      examDates.length && slotIds.length && roomIds.length
+        ? await scoped(model.examRoomMaterialBundleModel).findAll({
+            where: {
+              examDate: { [Op.in]: examDates },
+              examinationSessionSlotId: { [Op.in]: slotIds },
+              classRoomSectionId: { [Op.in]: roomIds },
+              status: { [Op.notIn]: ["PREPARING", "CLOSED"] },
+            },
+            attributes: [
+              "examDate",
+              "examinationSessionSlotId",
+              "classRoomSectionId",
+            ],
+            raw: true,
+            transaction: options.transaction,
+          })
+        : [];
+
+    const activeBundleKeys = new Set(
+      bundles.map(
+        (b) =>
+          `${formatDateKey(b.examDate)}_${Number(b.examinationSessionSlotId)}_${Number(b.classRoomSectionId)}`,
+      ),
+    );
+
+    filteredAssignments = assignments.filter((a) =>
+      activeBundleKeys.has(
+        `${formatDateKey(a.examDate)}_${Number(a.examinationSessionSlotId)}_${Number(a.classRoomSectionId)}`,
+      ),
+    );
+  }
+
   return {
     userId: userVal.userId,
     userName: userVal.userName,
     email: userVal.email,
-    totalAssignedRooms: assignments.length,
-    assignments,
+    totalAssignedRooms: filteredAssignments.length,
+    assignments: filteredAssignments,
   };
 }
 
@@ -1095,6 +1139,167 @@ export async function getRoomCapacitiesByRoom(
         where: buildScope(model.classRoomModel),
       },
     ],
+    transaction: options.transaction,
+  });
+}
+
+export async function getMyAssignmentWithContext(
+  examInvigilatorAssignmentId,
+  options = {},
+) {
+  return scoped(model.examInvigilatorAssignmentModel).findOne({
+    where: {
+      examInvigilatorAssignmentId: Number(examInvigilatorAssignmentId),
+    },
+    attributes: [
+      "examInvigilatorAssignmentId",
+      "examinationSessionSlotId",
+      "examDate",
+      "classRoomSectionId",
+      "userId",
+    ],
+    include: [
+      {
+        model: model.examinationSessionSlotModel,
+        as: "examinationSessionSlot",
+        attributes: [
+          "examinationSessionSlotId",
+          "slotNumber",
+          "startTime",
+          "endTime",
+          "examinationSessionId",
+        ],
+        where: buildScope(model.examinationSessionSlotModel),
+        required: true,
+        include: [
+          {
+            model: model.examinationSessionModel,
+            as: "examinationSession",
+            attributes: ["examinationSessionId", "sessionName", "status"],
+            where: buildScope(model.examinationSessionModel),
+            required: true,
+          },
+        ],
+      },
+      {
+        model: model.classRoomModel,
+        as: "classRoom",
+        attributes: ["classRoomSectionId", "roomNumber"],
+        required: false,
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function getRoomCapacitiesForAssignment(
+  {
+    classRoomSectionId,
+    examinationSessionId,
+    examDate,
+    examinationSessionSlotId,
+  },
+  options = {},
+) {
+  const normalizedExamDate = formatDateKey(examDate) || examDate;
+  return model.examScheduleRoomCapacityModel.findAll({
+    where: { classRoomSectionId: Number(classRoomSectionId) },
+    attributes: [
+      "examScheduleRoomCapacityId",
+      "examScheduleId",
+      "classRoomSectionId",
+    ],
+    include: [
+      {
+        model: model.examScheduleModel,
+        as: "examSchedule",
+        where: {
+          examinationSessionId: Number(examinationSessionId),
+          examDate: normalizedExamDate,
+          examinationSessionSlotId: Number(examinationSessionSlotId),
+        },
+        required: true,
+        attributes: ["examScheduleId", "subjectId"],
+        include: [
+          {
+            model: model.subjectModel,
+            as: "subjectSchedule",
+            attributes: ["subjectId", "subjectName", "subjectCode"],
+            required: false,
+          },
+        ],
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function getStudentSeatsByCapacityIds(capacityIds, options = {}) {
+  if (!capacityIds || capacityIds.length === 0) return [];
+  return model.studentExamSeatModel.findAll({
+    where: { examScheduleRoomCapacityId: { [Op.in]: capacityIds.map(Number) } },
+    attributes: [
+      "studentExamSeatId",
+      "examScheduleRoomCapacityId",
+      "studentId",
+      "row",
+      "column",
+    ],
+    include: [
+      {
+        model: model.studentModel,
+        as: "student",
+        attributes: [
+          "studentId",
+          "firstName",
+          "middleName",
+          "lastName",
+          "scholarNumber",
+          "enrollNumber",
+          "rollNumber",
+          "admissionNumber",
+        ],
+      },
+    ],
+    order: [
+      ["row", "ASC"],
+      ["column", "ASC"],
+      ["studentExamSeatId", "ASC"],
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function getEligibilitiesForSessionStudents(
+  examinationSessionId,
+  studentIds,
+  options = {},
+) {
+  if (!studentIds || studentIds.length === 0) return [];
+  return scoped(model.examinationSessionEligibilityModel).findAll({
+    where: {
+      examinationSessionId: Number(examinationSessionId),
+      studentId: { [Op.in]: studentIds.map(Number) },
+    },
+    attributes: ["studentId", "temporaryRollNumber"],
+    raw: true,
+    transaction: options.transaction,
+  });
+}
+
+export async function getMappedAnswerSheetQrsForStudentsAndSchedules(
+  studentIds,
+  examScheduleIds,
+  options = {},
+) {
+  if (!studentIds?.length || !examScheduleIds?.length) return [];
+  return scoped(model.answerSheetQrModel).findAll({
+    where: {
+      studentId: { [Op.in]: studentIds.map(Number) },
+      examScheduleId: { [Op.in]: examScheduleIds.map(Number) },
+    },
+    attributes: ["id", "qr", "studentId", "examScheduleId"],
+    raw: true,
     transaction: options.transaction,
   });
 }

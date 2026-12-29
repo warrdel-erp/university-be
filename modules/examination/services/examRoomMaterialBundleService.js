@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from "uuid";
 import * as repo from "../repository/examRoomMaterialBundleRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { getTenantStore } from "../../../utility/requestContext.js";
@@ -9,6 +10,106 @@ import { getStudentCountMapByGroups } from "../../../modules/student/services/st
 import { toIntegerNumber, decimalAdd } from "../../../utility/decimalMoney.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+
+const RETURN_PHASE_BUNDLE_STATUSES = new Set([
+  "RECEIVED",
+  "VERIFIED",
+  "CLOSED",
+]);
+
+function toNonNegativeInt(value, fallback = 0) {
+  if (value === undefined || value === null) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+/**
+ * Computes derived bundle item quantities server-side:
+ *  - unusedQuantity = issuedQuantity - usedQuantity
+ *  - damagedQuantity = unusedQuantity - returnedQuantity (only in return phase or when returnedQuantity > 0)
+ */
+function computeDerivedBundleItemQuantities({
+  itemType,
+  issuedQuantity,
+  usedQuantity,
+  returnedQuantity,
+  effectiveStatus,
+}) {
+  const issued = toNonNegativeInt(issuedQuantity, 0);
+  const used = toNonNegativeInt(usedQuantity, 0);
+  const returned = toNonNegativeInt(returnedQuantity, 0);
+
+  if (used > issued) {
+    const error = new Error(
+      `Used quantity (${used}) cannot exceed issued quantity (${issued}) for ${itemType}`,
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const unused = issued - used;
+
+  if (returned > unused) {
+    const error = new Error(
+      `Returned quantity (${returned}) cannot exceed unused quantity (${unused}) for ${itemType}`,
+    );
+    error.statusCode = 400;
+    throw error;
+  }
+
+  const isReturnPhase =
+    RETURN_PHASE_BUNDLE_STATUSES.has(effectiveStatus) || returned > 0;
+  const damaged = isReturnPhase ? unused - returned : 0;
+
+  return {
+    unusedQuantity: unused,
+    damagedQuantity: damaged,
+  };
+}
+
+function collectSyncedExistingItems({
+  bundleId,
+  existingItems,
+  skipTypes,
+  effectiveStatus,
+  userId,
+  now,
+}) {
+  const synced = [];
+  for (const existing of existingItems) {
+    if (skipTypes && skipTypes.has(existing.itemType)) {
+      continue;
+    }
+
+    const derived = computeDerivedBundleItemQuantities({
+      itemType: existing.itemType,
+      issuedQuantity: existing.issuedQuantity,
+      usedQuantity: existing.usedQuantity,
+      returnedQuantity: existing.returnedQuantity,
+      effectiveStatus,
+    });
+
+    const currentUnused = toNonNegativeInt(existing.unusedQuantity, 0);
+    const currentDamaged = toNonNegativeInt(existing.damagedQuantity, 0);
+
+    if (
+      derived.unusedQuantity !== currentUnused ||
+      derived.damagedQuantity !== currentDamaged
+    ) {
+      synced.push({
+        examRoomMaterialBundleId: bundleId,
+        examRoomMaterialItemId: existing.examRoomMaterialItemId,
+        itemType: existing.itemType,
+        unusedQuantity: derived.unusedQuantity,
+        damagedQuantity: derived.damagedQuantity,
+        updatedBy: userId,
+        updatedAt: now,
+        createdBy: userId,
+      });
+    }
+  }
+  return synced;
+}
 
 function generateBundleCode(roomNumber, seqId) {
   const cleanRoom = String(roomNumber || "000")
@@ -96,6 +197,7 @@ export async function getBundleList(filters, pagination) {
       roomObj.bundle = {
         examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
         bundleCode: bundle.bundleCode,
+        qrUuid: bundle.qrUuid,
         status: bundle.status,
         materialQuantities: quantities,
         issuedTo: bundle.recipientUser
@@ -229,6 +331,59 @@ export async function getBundleList(filters, pagination) {
   };
 }
 
+export async function getBundleByQrId(qrId) {
+  const fullBundle = await repo.getBundleByQrUuid(qrId);
+  if (!fullBundle) {
+    const error = new Error("Bundle not found for the given qrId");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const plainBundle = fullBundle.get ? fullBundle.get({ plain: true }) : fullBundle;
+  const items = (plainBundle.items || []).map((item) => {
+    const plainItem = item.get ? item.get({ plain: true }) : item;
+    const planned = plainItem.plannedQuantity || 0;
+    const issued = plainItem.issuedQuantity || 0;
+    return {
+      ...plainItem,
+      pendingQuantity: Math.max(planned - issued, 0),
+    };
+  });
+
+  let totalPlannedQuantity = 0;
+  let totalIssuedQuantity = 0;
+  for (const item of items) {
+    totalPlannedQuantity += item.plannedQuantity || 0;
+    totalIssuedQuantity += item.issuedQuantity || 0;
+  }
+
+  const slot = plainBundle.examinationSessionSlot || null;
+  return {
+    examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
+    bundleCode: plainBundle.bundleCode,
+    qrUuid: plainBundle.qrUuid,
+    status: plainBundle.status,
+    examDate: plainBundle.examDate,
+    examinationSessionSlotId: plainBundle.examinationSessionSlotId,
+    examinationSessionId: slot?.examinationSessionId ?? null,
+    classRoomSectionId: plainBundle.classRoomSectionId,
+    classRoom: plainBundle.classRoom || null,
+    examinationSessionSlot: slot,
+    items,
+    materialTypes: items.length,
+    totalPlannedQuantity,
+    totalIssuedQuantity,
+    issuedToUser: plainBundle.recipientUser || null,
+    issuedByUser: plainBundle.issuerUser || null,
+    issuedAt: plainBundle.issuedAt,
+    receivedByUser: plainBundle.receiverUser || null,
+    receivedAt: plainBundle.receivedAt,
+    verifiedByUser: plainBundle.verifierUser || null,
+    verifiedAt: plainBundle.verifiedAt,
+    remarks: plainBundle.remarks,
+  };
+}
+
 export async function getBundleByRoomDetails(
   classRoomSectionId,
   examDate,
@@ -299,6 +454,7 @@ export async function getBundleByRoomDetails(
       bundleDetails = {
         examRoomMaterialBundleId: plainBundle.examRoomMaterialBundleId,
         bundleCode: plainBundle.bundleCode,
+        qrUuid: plainBundle.qrUuid,
         status: plainBundle.status,
         items,
         issuedToUser: plainBundle.recipientUser,
@@ -384,6 +540,12 @@ export async function createBundle(payload, user) {
     );
 
     if (existing) {
+      if (existing.status === "CLOSED") {
+        const error = new Error("Cannot update a closed bundle");
+        error.statusCode = 400;
+        throw error;
+      }
+
       if (issuedTo) {
         const invigilators = await repo.getActiveInvigilatorsForRoomSlot(
           classRoomSectionId,
@@ -505,6 +667,7 @@ export async function createBundle(payload, user) {
       examinationSessionSlotId,
       classRoomSectionId,
       bundleCode,
+      qrUuid: uuidv4(),
       status: issuedTo ? "ISSUED" : "PREPARING",
       issuedTo: issuedTo || null,
       issuedBy: issuedTo ? user.userId : null,
@@ -627,6 +790,7 @@ export async function updateBundleItems(bundleId, payload, user) {
       throw error;
     }
 
+    const effectiveStatus = status || bundle.status;
     const bundleUpdateFields = {};
     if (status) {
       bundleUpdateFields.status = status;
@@ -662,37 +826,6 @@ export async function updateBundleItems(bundleId, payload, user) {
         bundleUpdateFields.issuedTo = issuedTo;
         bundleUpdateFields.issuedBy = user.userId;
         bundleUpdateFields.issuedAt = new Date();
-      } else if (status === "READY") {
-        const existingItems = await repo.getBundleItemsByBundleId(bundleId, {
-          transaction,
-        });
-        const itemTypes = new Set();
-        for (const item of existingItems) {
-          itemTypes.add(item.itemType);
-        }
-        if (items && items.length > 0) {
-          for (const item of items) {
-            itemTypes.add(item.itemType);
-          }
-        }
-
-        const requiredTypes = [
-          "QUESTION_PAPER",
-          "ANSWER_SHEET",
-          "ATTENDANCE_SHEET",
-        ];
-        const missingTypes = [];
-        for (const type of requiredTypes) {
-          if (!itemTypes.has(type)) missingTypes.push(type);
-        }
-
-        if (missingTypes.length > 0) {
-          const error = new Error(
-            `Cannot set bundle to READY status. Missing required material items: ${missingTypes.join(", ")}`,
-          );
-          error.statusCode = 400;
-          throw error;
-        }
       } else if (status === "RECEIVED") {
         bundleUpdateFields.receivedBy = user.userId;
         bundleUpdateFields.receivedAt = new Date();
@@ -704,13 +837,9 @@ export async function updateBundleItems(bundleId, payload, user) {
     if (remarks !== undefined) {
       bundleUpdateFields.remarks = remarks;
     }
-    if (Object.keys(bundleUpdateFields).length > 0) {
-      bundleUpdateFields.updatedBy = user.userId;
-      await repo.updateBundle(bundleId, bundleUpdateFields, { transaction });
-    }
 
+    const seenTypes = new Set();
     if (items && items.length > 0) {
-      const seenTypes = new Set();
       for (const item of items) {
         if (seenTypes.has(item.itemType)) {
           const error = new Error("Duplicate material types are not allowed");
@@ -719,40 +848,99 @@ export async function updateBundleItems(bundleId, payload, user) {
         }
         seenTypes.add(item.itemType);
       }
+    }
 
-      const existingItems = await repo.getBundleItemsByBundleId(bundleId, {
-        transaction,
-      });
-      const existingItemMap = new Map();
-      for (const existing of existingItems) {
-        existingItemMap.set(
-          existing.itemType,
-          existing.examRoomMaterialItemId,
-        );
+    const existingItems = await repo.getBundleItemsByBundleId(bundleId, {
+      transaction,
+    });
+
+    if (status === "READY") {
+      const itemTypes = new Set();
+      for (const item of existingItems) {
+        itemTypes.add(item.itemType);
+      }
+      if (items && items.length > 0) {
+        for (const item of items) {
+          itemTypes.add(item.itemType);
+        }
       }
 
-      const itemsToUpsert = [];
+      const requiredTypes = [
+        "QUESTION_PAPER",
+        "ANSWER_SHEET",
+        "ATTENDANCE_SHEET",
+      ];
+      const missingTypes = [];
+      for (const type of requiredTypes) {
+        if (!itemTypes.has(type)) missingTypes.push(type);
+      }
+
+      if (missingTypes.length > 0) {
+        const error = new Error(
+          `Cannot set bundle to READY status. Missing required material items: ${missingTypes.join(", ")}`,
+        );
+        error.statusCode = 400;
+        throw error;
+      }
+    }
+
+    const existingItemMap = new Map();
+    for (const existing of existingItems) {
+      existingItemMap.set(existing.itemType, existing);
+    }
+
+    const now = new Date();
+    const itemsToUpsert = [];
+    if (items && items.length > 0) {
       for (const item of items) {
+        const existingItem = existingItemMap.get(item.itemType);
+        const derived = computeDerivedBundleItemQuantities({
+          itemType: item.itemType,
+          issuedQuantity: item.issuedQuantity ?? existingItem?.issuedQuantity,
+          usedQuantity: item.usedQuantity ?? existingItem?.usedQuantity,
+          returnedQuantity:
+            item.returnedQuantity ?? existingItem?.returnedQuantity,
+          effectiveStatus,
+        });
+
+        // unusedQuantity and damagedQuantity are always derived server-side
         const data = {
           examRoomMaterialBundleId: bundleId,
           itemType: item.itemType,
           plannedQuantity: item.plannedQuantity,
           issuedQuantity: item.issuedQuantity,
           usedQuantity: item.usedQuantity,
-          unusedQuantity: item.unusedQuantity,
+          unusedQuantity: derived.unusedQuantity,
           returnedQuantity: item.returnedQuantity,
-          damagedQuantity: item.damagedQuantity,
+          damagedQuantity: derived.damagedQuantity,
           remarks: item.remarks,
           updatedBy: user.userId,
-          updatedAt: new Date(),
+          updatedAt: now,
           createdBy: user.userId,
         };
-        if (existingItemMap.has(item.itemType)) {
-          data.examRoomMaterialItemId = existingItemMap.get(item.itemType);
+        if (existingItem) {
+          data.examRoomMaterialItemId = existingItem.examRoomMaterialItemId;
         }
         itemsToUpsert.push(data);
       }
+    }
 
+    const syncedExisting = collectSyncedExistingItems({
+      bundleId,
+      existingItems,
+      skipTypes: seenTypes,
+      effectiveStatus,
+      userId: user.userId,
+      now,
+    });
+    itemsToUpsert.push(...syncedExisting);
+
+    if (Object.keys(bundleUpdateFields).length > 0) {
+      bundleUpdateFields.updatedBy = user.userId;
+      await repo.updateBundle(bundleId, bundleUpdateFields, { transaction });
+    }
+
+    if (itemsToUpsert.length > 0) {
       await repo.updateBundleItems(bundleId, itemsToUpsert, transaction);
     }
 
@@ -859,8 +1047,24 @@ export async function updateBundleStatus(bundleId, status, user) {
       throw error;
     }
 
+    const existingItems = await repo.getBundleItemsByBundleId(bundleId, {
+      transaction,
+    });
+    const itemsToSync = collectSyncedExistingItems({
+      bundleId,
+      existingItems,
+      skipTypes: null,
+      effectiveStatus: status,
+      userId: user.userId,
+      now: new Date(),
+    });
+
     bundleUpdateFields.updatedBy = user.userId;
     await repo.updateBundle(bundleId, bundleUpdateFields, { transaction });
+
+    if (itemsToSync.length > 0) {
+      await repo.updateBundleItems(bundleId, itemsToSync, transaction);
+    }
 
     return getBundleByRoomDetails(
       bundle.classRoomSectionId,
@@ -905,6 +1109,7 @@ export async function getReadyBundleList(filters, pagination) {
     formattedRows.push({
       examRoomMaterialBundleId: bundle.examRoomMaterialBundleId,
       bundleCode: bundle.bundleCode,
+      qrUuid: bundle.qrUuid,
       status: bundle.status,
       examDate: bundle.examDate,
       examinationSessionSlotId: bundle.examinationSessionSlotId,
@@ -959,6 +1164,7 @@ function buildReceivedRoomGroup(plain) {
     totalStudentCount: 0,
     examRoomMaterialBundleId: bundle.examRoomMaterialBundleId || null,
     bundleCode: bundle.bundleCode || null,
+    qrUuid: bundle.qrUuid || null,
     status: bundle.status || null,
     answerSheetCount: answerSheet ? answerSheet.plannedQuantity || 0 : 0,
     usedAnswerSheets: answerSheet ? answerSheet.usedQuantity || 0 : 0,

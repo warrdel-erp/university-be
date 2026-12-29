@@ -1,4 +1,5 @@
 import * as employee from "../services/employeeServices.js";
+import * as employeeQrPdfService from "../services/employeeQrPdfService.js";
 import * as fileHandler from "../../../utility/fileHandler.js";
 import * as AttendanceCreation from "../../timetable/services/attendanceServices.js";
 
@@ -40,11 +41,11 @@ export const addEmployee = async (req, res) => {
 };
 
 export const getAllEmployee = async (req, res) => {
-     const { search, page, limit,userId } = req.query;
-   const {defaultRole:role, instituteId, campusId,} = getTenantStore();
+  const { search, page, limit, userId } = req.query;
+  const { defaultRole: role, instituteId, campusId, } = getTenantStore();
   try {
-    const result = await employee.getAllEmployee({campusId, instituteId,role,userId,search, page, limit});
-    return SuccessResponse(res,200,"Employee fetched successfully",result.data,result.pagination);
+    const result = await employee.getAllEmployee({ campusId, instituteId, role, userId, search, page, limit });
+    return SuccessResponse(res, 200, "Employee fetched successfully", result.data, result.pagination);
   } catch (error) {
     console.error("Error in getting all employee:", error);
     const message = error?.message || "Internal Server Error";
@@ -408,7 +409,7 @@ export const getSectionCounts = async (req, res) => {
       return ErrorResponse(res, 400, "userId is required");
     }
 
-    
+
 
     const currentDate = date ? new Date(date) : new Date();
     const formattedDate = formatQueryDate(date);
@@ -665,7 +666,7 @@ export const getMySectionCounts = async (req, res) => {
     }
     const { userId } = validation;
     const { date } = req.query;
-    
+
 
     const currentDate = date ? new Date(date) : new Date();
     const formattedDate = formatQueryDate(date);
@@ -731,6 +732,57 @@ export const getMyEmployeeDetails = async (req, res) => {
   } catch (error) {
     console.error("Error in getMyEmployeeDetails:", error);
     return res.status(500).send("Internal Server Error");
+  }
+};
+
+export const downloadEmployeesQrPdf = async (req, res) => {
+  try {
+    const filters = {
+      employeeId: req.query.employeeId,
+      employeeIds: req.query.employeeIds,
+      departmentId: req.query.departmentId,
+      search: req.query.search,
+      limit: req.query.limit,
+    };
+
+    const { pdfBuffer, count } =
+      await employeeQrPdfService.generateEmployeesQrPdf(filters);
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="staff_qr_cards_${count}.pdf"`,
+    );
+    res.setHeader("Content-Length", pdfBuffer.length);
+    return res.status(200).send(pdfBuffer);
+  } catch (error) {
+    console.error("Error generating staff QR PDF:", error);
+    const { status, message } = getErrorMessageAndStatus(error);
+    return ErrorResponse(res, status, message);
+  }
+};
+
+export const getEmployeeByUuid = async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    const result = await employeeQrPdfService.getEmployeeDetailsByUuid(uuid);
+    return SuccessResponse(res, 200, "Staff details fetched successfully", result);
+  } catch (error) {
+    console.error("Error fetching staff details by UUID:", error);
+    const { status, message } = getErrorMessageAndStatus(error);
+    return ErrorResponse(res, status, message);
+  }
+};
+
+export const getEmployeeProfileQr = async (req, res) => {
+  try {
+    const employeeId = req.params.employeeId ?? req.query.employeeId;
+    const result = await employeeQrPdfService.getEmployeeProfileQrCode(employeeId);
+    return SuccessResponse(res, 200, "Staff QR fetched successfully", result);
+  } catch (error) {
+    console.error("Error fetching staff profile QR:", error);
+    const { status, message } = getErrorMessageAndStatus(error);
+    return ErrorResponse(res, status, message);
   }
 };
 

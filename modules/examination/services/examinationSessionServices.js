@@ -3612,6 +3612,20 @@ export async function publishExaminationSession(examinationSessionId, userId, op
   });
 }
 
+function extractScheduleSessionIds(schedules) {
+  const sessionIds = [];
+  const seen = new Set();
+  for (const schedule of schedules || []) {
+    const sessionId = Number(schedule.sessionId || schedule.batch?.sessionId);
+    if (!sessionId || seen.has(sessionId)) {
+      continue;
+    }
+    seen.add(sessionId);
+    sessionIds.push(sessionId);
+  }
+  return sessionIds;
+}
+
 export async function getSessionSkuStats(examinationSessionId, options = {}) {
   const parsedSessionId = Number(examinationSessionId);
   if (Number.isNaN(parsedSessionId)) {
@@ -3684,16 +3698,7 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
     approvedQuestionPapers = qpCounts.approved;
   }
 
-  const scheduleSessionIds = [];
-  const seenSessionIds = new Set();
-  for (const schedule of schedules) {
-    const sessionId = Number(schedule.sessionId || schedule.batch?.sessionId);
-    if (!sessionId || seenSessionIds.has(sessionId)) {
-      continue;
-    }
-    seenSessionIds.add(sessionId);
-    scheduleSessionIds.push(sessionId);
-  }
+  const scheduleSessionIds = extractScheduleSessionIds(schedules);
 
   const [hallTicketStats, answerSheetScan] = await Promise.all([
     examinationSessionRepository.countStudentsAndHallTicketsForScheduleSessionIds(
@@ -4125,8 +4130,9 @@ export async function getProgressMetrics(examinationSessionId) {
   for (const schedule of schedules) {
     examScheduleIds.push(schedule.examScheduleId);
   }
+  const scheduleSessionIds = extractScheduleSessionIds(schedules);
 
-  const [roomBundleMap, answerSheetBySchedule, hallTicketBySchedule] =
+  const [roomBundleMap, answerSheetBySchedule, hallTicketSessionStats] =
     await Promise.all([
       examinationSessionRepository.countRoomBundleReadyByExamScheduleIds(
         examScheduleIds,
@@ -4134,16 +4140,14 @@ export async function getProgressMetrics(examinationSessionId) {
       examinationSessionRepository.countAnswerSheetStatsByExamScheduleIds(
         examScheduleIds,
       ),
-      examinationSessionRepository.countHallTicketCoverageByExamScheduleIds(
+      examinationSessionRepository.countStudentsAndHallTicketsForScheduleSessionIds(
         parsedSessionId,
-        examScheduleIds,
+        scheduleSessionIds,
       ),
     ]);
 
   let totalRooms = 0;
   let totalBundlesReady = 0;
-  let totalSeatStudents = 0;
-  let totalHallTicketsGenerated = 0;
   let totalStudents = 0;
   let totalScanned = 0;
   let totalMarked = 0;
@@ -4160,41 +4164,37 @@ export async function getProgressMetrics(examinationSessionId) {
       scanned: 0,
       marked: 0,
     };
-    const hallTicketStats = hallTicketBySchedule.get(
-      Number(schedule.examScheduleId),
-    ) || {
-      students: 0,
-      generated: 0,
-    };
 
     totalRooms += roomStats.rooms;
     totalBundlesReady += roomStats.bundlesReady;
-    totalSeatStudents += hallTicketStats.students;
-    totalHallTicketsGenerated += hallTicketStats.generated;
     totalStudents += sheetStats.students;
     totalScanned += sheetStats.scanned;
     totalMarked += sheetStats.marked;
   }
 
+  let distinctStudents = hallTicketSessionStats.students;
+  if (!distinctStudents && examScheduleIds.length > 0) {
+    distinctStudents =
+      await examinationSessionRepository.countDistinctSeatedStudentsByExamScheduleIds(
+        examScheduleIds,
+      );
+  }
+  const issuedHallTickets =
+    hallTicketSessionStats.hallTicketsIssued ??
+    hallTicketSessionStats.hallTicketsPublished;
+
   const scheduledBundlePct = percentOf(totalBundlesReady, totalRooms);
-  const scheduledHallTicketPct = percentOf(
-    totalHallTicketsGenerated,
-    totalSeatStudents,
-  );
+  const hallTicketsPct = percentOf(issuedHallTickets, distinctStudents);
   const scheduledOperationsPercentage =
-    totalRooms > 0 && totalSeatStudents > 0
-      ? percentOf(scheduledBundlePct + scheduledHallTicketPct, 200)
+    totalRooms > 0 && distinctStudents > 0
+      ? percentOf(scheduledBundlePct + hallTicketsPct, 200)
       : totalRooms > 0
         ? scheduledBundlePct
-        : scheduledHallTicketPct;
+        : hallTicketsPct;
 
   // Scale scheduled-subject progress against total mapped subjects.
   const sessionOperationsPercentage = percentOf(
     decimalMultiply(scheduledOperationsPercentage, scheduledExams),
-    decimalMultiply(100, totalSubjects),
-  );
-  const sessionHallTicketPct = percentOf(
-    decimalMultiply(scheduledHallTicketPct, scheduledExams),
     decimalMultiply(100, totalSubjects),
   );
   const digitizationPct = percentOf(
@@ -4211,9 +4211,9 @@ export async function getProgressMetrics(examinationSessionId) {
       rooms: totalRooms,
       bundlesReady: totalBundlesReady,
       hallTickets: {
-        percentage: sessionHallTicketPct,
-        generated: totalHallTicketsGenerated,
-        students: totalSeatStudents,
+        percentage: hallTicketsPct,
+        generated: issuedHallTickets,
+        students: distinctStudents,
       },
     },
     digitization: {
@@ -4528,7 +4528,7 @@ export async function getExaminationSessionSubjectStudents(
     ...buildScope(model.studentModel),
   };
   if (batchId) {
-    studentWhere.batchId = Number(batchId);
+    studentWhere.studyBatchId = Number(batchId);
   } else if (courseId) {
     studentWhere.courseId = Number(courseId);
   }
@@ -4757,6 +4757,7 @@ export async function getExaminationSessionSubjectStudents(
         attributes: ["studentId", "status"],
         where: {
           curriculumSubjectTermMappingId,
+          examinationSessionId,
           ...(assessmentPlanComponentId ? { assessmentPlanComponentId } : {}),
         },
         include: [
@@ -4851,6 +4852,7 @@ export async function getExaminationSessionSubjectStudents(
       "fatherName",
       "email",
       "batchId",
+      "studyBatchId",
       "courseId",
       "classSectionTermId",
     ],
@@ -4887,6 +4889,7 @@ export async function getExaminationSessionSubjectStudents(
             where: {
               studentId: { [Op.in]: studentIds },
               curriculumSubjectTermMappingId,
+              examinationSessionId,
               ...(assessmentPlanComponentId
                 ? { assessmentPlanComponentId }
                 : {}),
@@ -4940,7 +4943,9 @@ export async function getExaminationSessionSubjectStudents(
       admissionNumber: s.admissionNumber || null,
       fatherName: s.fatherName || null,
       email: s.email || null,
-      batchId: s.batchId ? Number(s.batchId) : null,
+      batchId: s.studyBatchId ? Number(s.studyBatchId) : (s.batchId ? Number(s.batchId) : null),
+      admissionBatchId: s.batchId ? Number(s.batchId) : null,
+      studyBatchId: s.studyBatchId ? Number(s.studyBatchId) : (s.batchId ? Number(s.batchId) : null),
       courseId: s.courseId ? Number(s.courseId) : null,
       classSectionTermId: s.classSectionTermId
         ? Number(s.classSectionTermId)
@@ -5328,6 +5333,7 @@ export async function saveExaminationSessionSubjectMarks(
             curriculumSubjectTermMappingId,
           ),
           assessmentPlanComponentId: Number(assessmentPlanComponentId),
+          examinationSessionId,
         },
         raw: true,
         transaction,
@@ -5390,11 +5396,33 @@ export async function saveExaminationSessionSubjectMarks(
           isLocked: itemStatus === "SUBMITTED",
         });
       } else {
-        const student = await scoped(model.studentModel).findByPk(sId, {
-          attributes: ["studentId", "universityId", "instituteId"],
-          raw: true,
-          transaction,
-        });
+        const [student, latestAttemptRow] = await Promise.all([
+          scoped(model.studentModel).findByPk(sId, {
+            attributes: ["studentId", "universityId", "instituteId"],
+            raw: true,
+            transaction,
+          }),
+          scoped(model.studentResultItemModel).findOne({
+            where: {
+              studentId: sId,
+              curriculumSubjectTermMappingId: Number(
+                curriculumSubjectTermMappingId,
+              ),
+              assessmentPlanComponentId: Number(assessmentPlanComponentId),
+            },
+            attributes: ["attempt"],
+            order: [
+              ["attempt", "DESC"],
+              ["studentResultItemId", "DESC"],
+            ],
+            raw: true,
+            transaction,
+          }),
+        ]);
+
+        const nextAttempt = latestAttemptRow
+          ? Number(latestAttemptRow.attempt || 1) + 1
+          : 1;
 
         const created = await scoped(model.studentResultItemModel).create(
           {
@@ -5403,11 +5431,12 @@ export async function saveExaminationSessionSubjectMarks(
               curriculumSubjectTermMappingId,
             ),
             assessmentPlanComponentId: Number(assessmentPlanComponentId),
+            examinationSessionId,
             maximumMarks: maxMarks,
             obtainedMarks: obtMarks,
             status: itemStatus,
             creditEarned: 0,
-            attempt: 1,
+            attempt: nextAttempt,
             universityId: student?.universityId || sessionRecord.universityId,
             instituteId: student?.instituteId || sessionRecord.instituteId,
           },
@@ -5579,6 +5608,7 @@ export async function updateExaminationSessionSubjectMarksStatus(
     // 5. Build Where Clause
     const itemWhere = {
       curriculumSubjectTermMappingId: Number(curriculumSubjectTermMappingId),
+      examinationSessionId,
     };
     if (assessmentPlanComponentId) {
       itemWhere.assessmentPlanComponentId = Number(assessmentPlanComponentId);
@@ -5598,7 +5628,7 @@ export async function updateExaminationSessionSubjectMarksStatus(
     } else if (rawBatchId) {
       const batchStudents = await scoped(model.studentModel).findAll({
         where: {
-          batchId: Number(rawBatchId),
+          studyBatchId: Number(rawBatchId),
           ...buildScope(model.studentModel),
         },
         attributes: ["studentId"],

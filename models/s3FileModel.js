@@ -16,7 +16,10 @@ const s3FileModel = sequelize.define(
         "employee_document",
         "EXAM_SESSION_PDF_UPLOAD",
         "answer_sheet",
-        "student"
+        "student",
+        "lecture",
+        "lesson",
+        "library_book"
       ),
       allowNull: false,
       field: "entity_type",

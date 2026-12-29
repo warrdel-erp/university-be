@@ -4,12 +4,22 @@ import { scoped } from "../../../utility/scoped.js";
 
 const excludeMeta = ["createdAt", "updatedAt", "createdBy", "updatedBy"];
 
-function buildLectureWindowIncludes(filters = {}) {
+function s3FileInclude() {
+  return {
+    model: model.s3FileModel,
+    as: "s3File",
+    attributes: ["id", "entityType", "entityId", "size", "mime", "status", "s3Key", "originalName"],
+    required: false,
+  };
+}
+
+function buildLectureWindowIncludes(filters = {}, { includeS3 = false } = {}) {
   const lessonWhere = filters.lessonId != null
     ? { lessonId: Number(filters.lessonId) }
     : undefined;
 
   return [
+    ...(includeS3 ? [s3FileInclude()] : []),
     {
       model: model.subjectModel,
       as: "lectureWindowSubject",
@@ -33,6 +43,7 @@ function buildLectureWindowIncludes(filters = {}) {
       required: filters.lessonId != null,
       where: lessonWhere,
       include: [
+        ...(includeS3 ? [s3FileInclude()] : []),
         {
           model: model.topicModel,
           as: "topicSession",
@@ -69,7 +80,7 @@ export async function getLectureWindows(filters = {}) {
   return scoped(model.lectureWindowModel).findAll({
     attributes: { exclude: excludeMeta },
     where,
-    include: buildLectureWindowIncludes(filters),
+    include: buildLectureWindowIncludes(filters, { includeS3: true }),
     order: [
       ["startDate", "DESC"],
       ["lectureWindowId", "DESC"],
@@ -78,19 +89,59 @@ export async function getLectureWindows(filters = {}) {
   });
 }
 
-export async function getLectureWindowById(lectureWindowId, academicYearId, userId) {
-  const where = {
-    lectureWindowId: Number(lectureWindowId),
-    academicYearId: Number(academicYearId),
-  };
-  if (userId != null) {
-    where.userId = Number(userId);
+function parsePositiveInt(value) {
+  if (value == null || value === "") {
+    return null;
   }
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+function extractTransaction(options = {}) {
+  return options?.transaction ?? (options && options.commit ? options : undefined);
+}
+
+export async function getLectureWindowById(lectureWindowId, academicYearId, userId, options = {}) {
+  let resolvedUserId = userId;
+  let resolvedOptions = options;
+  if (userId != null && typeof userId === "object") {
+    resolvedOptions = userId;
+    resolvedUserId = null;
+  }
+
+  const parsedWindowId = parsePositiveInt(lectureWindowId);
+  if (parsedWindowId == null) {
+    return null;
+  }
+
+  const where = {
+    lectureWindowId: parsedWindowId,
+  };
+
+  if (academicYearId != null && academicYearId !== "") {
+    const parsedAcademicYearId = parsePositiveInt(academicYearId);
+    if (parsedAcademicYearId == null) {
+      return null;
+    }
+    where.academicYearId = parsedAcademicYearId;
+  }
+
+  if (resolvedUserId != null && resolvedUserId !== "") {
+    const parsedUserId = parsePositiveInt(resolvedUserId);
+    if (parsedUserId == null) {
+      return null;
+    }
+    where.userId = parsedUserId;
+  }
+
+  const transaction = extractTransaction(resolvedOptions);
+
   return scoped(model.lectureWindowModel).findOne({
     attributes: { exclude: excludeMeta },
     where,
     include: buildLectureWindowIncludes(),
     order: [[{ model: model.lessonModel, as: "lessons" }, "lessonId", "ASC"]],
+    transaction,
   });
 }
 
@@ -119,7 +170,7 @@ export async function updateLectureWindow(lectureWindowId, data, academicYearId,
     individualHooks: true,
   });
 
-  return getLectureWindowById(lectureWindowId, academicYearId, userId);
+  return getLectureWindowById(lectureWindowId, academicYearId, userId, { transaction });
 }
 
 export async function deleteLectureWindow(lectureWindowId, academicYearId, userId, options = {}) {

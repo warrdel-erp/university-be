@@ -13,6 +13,7 @@ import {
 import { getStudentCountMapByGroups } from "../../../modules/student/services/studentCountServices.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { resolveStudentExamRollNumber } from "../../../utility/hallTicketEligibility.js";
 
 function createBadRequestError(message) {
   const error = new Error(message);
@@ -278,6 +279,215 @@ export async function getAssignmentsByUserId(
     examinationSessionId,
     options,
   );
+}
+
+export async function getMyAssignmentStudents(
+  examInvigilatorAssignmentId,
+  { search } = {},
+  options = {},
+) {
+  const assignment =
+    await examInvigilatorAssignmentRepository.getMyAssignmentWithContext(
+      examInvigilatorAssignmentId,
+      options,
+    );
+
+  if (!assignment) {
+    const error = new Error("Invigilator assignment not found");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const slot = assignment.examinationSessionSlot;
+  const session = slot?.examinationSession || null;
+  const room = assignment.classRoom || null;
+
+  const capacities =
+    await examInvigilatorAssignmentRepository.getRoomCapacitiesForAssignment(
+      {
+        classRoomSectionId: assignment.classRoomSectionId,
+        examinationSessionId: slot.examinationSessionId,
+        examDate: assignment.examDate,
+        examinationSessionSlotId: assignment.examinationSessionSlotId,
+      },
+      options,
+    );
+
+  const capacityMap = new Map();
+  const capacityIds = [];
+  const examScheduleIdsSet = new Set();
+  const subjectsById = new Map();
+  for (const rc of capacities) {
+    const capId = Number(rc.examScheduleRoomCapacityId);
+    capacityMap.set(capId, rc);
+    capacityIds.push(capId);
+    const scheduleId = Number(rc.examSchedule?.examScheduleId);
+    if (Number.isInteger(scheduleId) && scheduleId > 0) {
+      examScheduleIdsSet.add(scheduleId);
+    }
+    const subject = rc.examSchedule?.subjectSchedule;
+    if (subject && subject.subjectId != null && !subjectsById.has(Number(subject.subjectId))) {
+      subjectsById.set(Number(subject.subjectId), {
+        subjectId: subject.subjectId,
+        subjectName: subject.subjectName,
+        subjectCode: subject.subjectCode,
+      });
+    }
+  }
+  const subjects = Array.from(subjectsById.values())?.[0] || [];
+  const examScheduleIds = [...examScheduleIdsSet];
+
+  const seats = capacityIds.length
+    ? await examInvigilatorAssignmentRepository.getStudentSeatsByCapacityIds(
+        capacityIds,
+        options,
+      )
+    : [];
+
+  const studentIds = [...new Set(seats.map((seat) => Number(seat.studentId)))];
+  const [eligibilities, mappedAnswerSheets] = await Promise.all([
+    studentIds.length
+      ? examInvigilatorAssignmentRepository.getEligibilitiesForSessionStudents(
+          slot.examinationSessionId,
+          studentIds,
+          options,
+        )
+      : [],
+    studentIds.length && examScheduleIds.length
+      ? examInvigilatorAssignmentRepository.getMappedAnswerSheetQrsForStudentsAndSchedules(
+          studentIds,
+          examScheduleIds,
+          options,
+        )
+      : [],
+  ]);
+
+  const eligibilityByStudentId = new Map();
+  for (const elig of eligibilities) {
+    eligibilityByStudentId.set(Number(elig.studentId), elig);
+  }
+
+  const mappedAnswerSheetByPair = new Map();
+  for (const qrRow of mappedAnswerSheets) {
+    if (qrRow.studentId == null || qrRow.examScheduleId == null) continue;
+    mappedAnswerSheetByPair.set(
+      `${Number(qrRow.studentId)}_${Number(qrRow.examScheduleId)}`,
+      qrRow,
+    );
+  }
+
+  const normalizedSearch = search?.trim().toLowerCase();
+  const allStudents = [];
+  const students = [];
+  let mappedStudentsCount = 0;
+
+  for (const seat of seats) {
+    const student = seat.student || {};
+    const rowVal = Number(seat.row) || 0;
+    const colVal = Number(seat.column) || 0;
+    const rowChar = rowVal ? String.fromCharCode(64 + rowVal) : "";
+    const seatNumber = rowChar ? `${rowChar}${colVal}` : null;
+
+    const rc = capacityMap.get(Number(seat.examScheduleRoomCapacityId));
+    const schedule = rc?.examSchedule || null;
+    const subject = schedule?.subjectSchedule || null;
+    const rollInfo = resolveStudentExamRollNumber(
+      student,
+      eligibilityByStudentId.get(Number(seat.studentId)) || null,
+    );
+    const studentName = [
+      student.firstName,
+      student.middleName,
+      student.lastName,
+    ]
+      .filter((part) => typeof part === "string" && part.trim())
+      .map((part) => part.trim())
+      .join(" ");
+
+    const examScheduleId = schedule?.examScheduleId ?? null;
+    const mappedPairKey =
+      examScheduleId != null
+        ? `${Number(seat.studentId)}_${Number(examScheduleId)}`
+        : null;
+    const mappedAnswerSheet = mappedPairKey
+      ? mappedAnswerSheetByPair.get(mappedPairKey) || null
+      : null;
+    const isAnswerSheetMapped = Boolean(mappedAnswerSheet);
+    if (isAnswerSheetMapped) {
+      mappedStudentsCount += 1;
+    }
+
+    const item = {
+      studentExamSeatId: seat.studentExamSeatId,
+      studentId: seat.studentId,
+      row: rowVal,
+      column: colVal,
+      seatNumber,
+      enrollmentNumber: student.enrollNumber || student.scholarNumber || null,
+      enrollNumber: student.enrollNumber || null,
+      scholarNumber: student.scholarNumber || null,
+      rollNumber: rollInfo.rollNumber || null,
+      isTemporaryRollNumber: rollInfo.isTemporaryRollNumber,
+      studentName: studentName || null,
+      examScheduleId,
+      examScheduleRoomCapacityId: seat.examScheduleRoomCapacityId,
+      isAnswerSheetMapped,
+      isMapped: isAnswerSheetMapped,
+      answerSheetQrId: mappedAnswerSheet ? mappedAnswerSheet.id : null,
+      answerSheetQr: mappedAnswerSheet ? mappedAnswerSheet.qr : null,
+    };
+
+    allStudents.push(item);
+
+    if (
+      !normalizedSearch ||
+      [
+        item.seatNumber,
+        item.enrollmentNumber,
+        item.enrollNumber,
+        item.scholarNumber,
+        item.rollNumber,
+        item.studentName,
+        subject?.subjectName,
+        subject?.subjectCode,
+      ].some((val) =>
+        String(val ?? "")
+          .toLowerCase()
+          .includes(normalizedSearch),
+      )
+    ) {
+      students.push(item);
+    }
+  }
+
+  return {
+    examInvigilatorAssignmentId: assignment.examInvigilatorAssignmentId,
+    examDate: assignment.examDate,
+    examinationSession: session
+      ? {
+          examinationSessionId: session.examinationSessionId,
+          sessionName: session.sessionName,
+          status: session.status,
+        }
+      : null,
+    room: {
+      classRoomSectionId: assignment.classRoomSectionId,
+      roomNumber: room?.roomNumber ?? null,
+    },
+    slot: slot
+      ? {
+          examinationSessionSlotId: slot.examinationSessionSlotId,
+          slotNumber: slot.slotNumber,
+          startTime: slot.startTime,
+          endTime: slot.endTime,
+        }
+      : null,
+    subjects,
+    totalStudents: allStudents.length,
+    mappedStudentsCount,
+    unmappedStudentsCount: allStudents.length - mappedStudentsCount,
+    students,
+  };
 }
 
 export async function getAssignmentsByRoom(
