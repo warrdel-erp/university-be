@@ -140,6 +140,7 @@ jest.unstable_mockModule("../utility/studentCount.js", () => ({
 jest.unstable_mockModule("../modules/student/services/studentCountServices.js", () => ({
   getStudentCountMapByGroups: jest.fn(async () => new Map()),
   countStudentsForExamGroup: jest.fn(async () => 0),
+  findStudentsForExamGroup: jest.fn(async () => []),
 }));
 
 jest.unstable_mockModule("../utility/roomCapacity.js", () => ({
