@@ -27,11 +27,12 @@ async function assertScopedRoomCapacity(examScheduleRoomCapacityId, transaction)
 
 export async function getExamSchedules(filters = {}) {
     try {
-        const { subjectId, examSetupTypeTermId, courseId, term, sessionId, batchId, scheduledStatus, includeAll } = filters;
+        const { subjectId, examSetupTypeTermId, examinationSessionId, courseId, term, sessionId, batchId, scheduledStatus, includeAll } = filters;
 
         const result = await scoped(model.examScheduleModel).findAll({
             where: {
                 ...(subjectId && { subjectId }),
+                ...(examinationSessionId != null && { examinationSessionId: Number(examinationSessionId) }),
                 ...(term && { term: Number(term) }),
                 ...(examSetupTypeTermId && { examSetupTypeTermId }),
                 ...(batchId && { batchId: Number(batchId) }),
@@ -103,7 +104,7 @@ export async function getExamSchedules(filters = {}) {
                         {
                             model: model.examSetupTypeModel,
                             as: "assessmentType",
-                            attributes: ["examSetupTypeId", "examType", "examName"],
+                            attributes: ["examSetupTypeId", "examName", "examCode", "examCategory", "managedBy"],
                         }
                     ]
                 },

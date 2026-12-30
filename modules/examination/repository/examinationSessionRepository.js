@@ -712,9 +712,22 @@ export async function findAssessmentPlanComponentsByPlanIdsAndSetupType(
 }
 
 export async function findAssessmentPlanComponentDurationBySetupTypeId(examSetupTypeId, options = {}) {
+  const withDuration = await scoped(model.assessmentPlanComponentModel).findOne({
+    where: {
+      examSetupTypeId: Number(examSetupTypeId),
+      duration: { [Op.ne]: null },
+    },
+    attributes: ["assessmentPlanComponentId", "duration", "weightagePercentage"],
+    order: [["assessmentPlanComponentId", "DESC"]],
+    raw: true,
+    transaction: options.transaction,
+  });
+  if (withDuration) return withDuration;
+
   return scoped(model.assessmentPlanComponentModel).findOne({
     where: { examSetupTypeId: Number(examSetupTypeId) },
-    attributes: ["duration", "weightagePercentage"],
+    attributes: ["assessmentPlanComponentId", "duration", "weightagePercentage"],
+    order: [["assessmentPlanComponentId", "DESC"]],
     raw: true,
     transaction: options.transaction,
   });
@@ -881,11 +894,11 @@ export async function findCurriculumSubjectsByCourseAndTerm(
 
 
 /**
- * SubjectIds that have assessment_plan_subject_mapping for courseId + sessionId.
+ * SubjectIds that have assessment_plan_subject_mapping for courseId + sessionId (+ assessmentPlanIds).
  * Term is already enforced by the curriculum subject list passed in.
  */
 export async function findMappedSubjectIdsForCourseSessionTerm(
-  { courseId, sessionId, batchId, subjectIds },
+  { courseId, sessionId, batchId, subjectIds, assessmentPlanIds },
   options = {},
 ) {
   if (!subjectIds.length) {
@@ -897,6 +910,13 @@ export async function findMappedSubjectIdsForCourseSessionTerm(
   };
   if (batchId != null) {
     where.batchId = Number(batchId);
+  }
+  if (Array.isArray(assessmentPlanIds)) {
+    const planIds = assessmentPlanIds.map(Number).filter(Boolean);
+    if (!planIds.length) {
+      return [];
+    }
+    where.assessmentPlanId = { [Op.in]: planIds };
   }
 
   const rows = await scoped(model.assessmentPlanSubjectMappingModel).findAll({

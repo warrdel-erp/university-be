@@ -8,21 +8,43 @@ export const getExamSchedules = async (req, res) => {
     const {
       subjectId,
       examSetupTypeTermId,
+      examinationSessionId,
       courseId,
       term,
       sessionId,
+      batchId,
       scheduledStatus,
       includeAll,
     } = req.query;
 
+    const parseOptionalInt = (val) => {
+      if (val == null) return undefined;
+      const trimmed = String(val).trim();
+      if (!trimmed) return undefined;
+      const parsed = Number(trimmed);
+      return Number.isInteger(parsed) ? parsed : undefined;
+    };
+
+    const parsedSubjectId = parseOptionalInt(subjectId);
+    const parsedExamSetupTypeTermId = parseOptionalInt(examSetupTypeTermId);
+    const parsedExaminationSessionId = parseOptionalInt(examinationSessionId);
+    const parsedCourseId = parseOptionalInt(courseId);
+    const parsedTerm = parseOptionalInt(term);
+    const parsedSessionId = parseOptionalInt(sessionId);
+    const parsedBatchId = parseOptionalInt(batchId);
+
     const filters = {
-      ...(subjectId && { subjectId: parseInt(subjectId, 10) }),
-      ...(examSetupTypeTermId && {
-        examSetupTypeTermId: parseInt(examSetupTypeTermId, 10),
+      ...(parsedSubjectId !== undefined && { subjectId: parsedSubjectId }),
+      ...(parsedExamSetupTypeTermId !== undefined && {
+        examSetupTypeTermId: parsedExamSetupTypeTermId,
       }),
-      ...(courseId && { courseId: parseInt(courseId, 10) }),
-      ...(term && { term: parseInt(term, 10) }),
-      ...(sessionId && { sessionId: parseInt(sessionId, 10) }),
+      ...(parsedExaminationSessionId !== undefined && {
+        examinationSessionId: parsedExaminationSessionId,
+      }),
+      ...(parsedCourseId !== undefined && { courseId: parsedCourseId }),
+      ...(parsedTerm !== undefined && { term: parsedTerm }),
+      ...(parsedSessionId !== undefined && { sessionId: parsedSessionId }),
+      ...(parsedBatchId !== undefined && { batchId: parsedBatchId }),
       ...(scheduledStatus && { scheduledStatus }),
       ...(includeAll === "true" && { includeAll: true }),
     };

@@ -311,7 +311,10 @@ const mockExamSessionRepo = {
     return 1;
   }),
   hasExamSchedulesForTerm: jest.fn(async () => false),
-  findAssessmentPlanComponentsBySetupTypeId: jest.fn(async () => []),
+  findAssessmentPlanComponentsBySetupTypeId: jest.fn(async () => [
+    { assessmentPlanId: 1 },
+  ]),
+  findAssessmentPlanSubjectMappings: jest.fn(async () => []),
   findExaminationSessionAssessmentTypeById: jest.fn(
     async (id) => sessionState.sessions.get(Number(id)) || null,
   ),

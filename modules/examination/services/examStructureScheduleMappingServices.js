@@ -39,24 +39,92 @@ const studentListFields = [
 ];
 
 async function resolveSlotDetails(examDetail, options = {}) {
-  if (examDetail.examinationSessionSlotId) {
-    const slot = await scoped(model.examinationSessionSlotModel).findOne({
-      where: {
-        examinationSessionSlotId: Number(examDetail.examinationSessionSlotId),
-      },
-      attributes: ["startTime", "durationMinutes", "examinationSessionId"],
-      raw: true,
-      transaction: options.transaction,
+  if (!examDetail.examinationSessionSlotId) {
+    return { durationMinutes: null };
+  }
+
+  const slot = await scoped(model.examinationSessionSlotModel).findOne({
+    where: {
+      examinationSessionSlotId: Number(examDetail.examinationSessionSlotId),
+    },
+    attributes: ["startTime", "endTime", "durationMinutes", "examinationSessionId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+  if (!slot) {
+    return { durationMinutes: null };
+  }
+
+  if (!examDetail.examTime && slot.startTime) {
+    examDetail.examTime = slot.startTime;
+  }
+  if (!examDetail.examinationSessionId && slot.examinationSessionId) {
+    examDetail.examinationSessionId = slot.examinationSessionId;
+  }
+
+  let durationMinutes =
+    slot.durationMinutes != null && Number(slot.durationMinutes) > 0
+      ? Number(slot.durationMinutes)
+      : null;
+  if (durationMinutes == null && slot.startTime && slot.endTime) {
+    const range = getTimeSlotRange({
+      startTime: slot.startTime,
+      endTime: slot.endTime,
     });
-    if (slot) {
-      if (!examDetail.examTime && slot.startTime) {
-        examDetail.examTime = slot.startTime;
-      }
-      if (!examDetail.examinationSessionId && slot.examinationSessionId) {
-        examDetail.examinationSessionId = slot.examinationSessionId;
-      }
+    if (range) {
+      durationMinutes = range.endMinutes - range.startMinutes;
     }
   }
+
+  return { durationMinutes };
+}
+
+async function findPlanMappings(where, options = {}) {
+  const scopedMapping = scoped(model.assessmentPlanSubjectMappingModel);
+  const query = {
+    where,
+    attributes: [
+      "assessmentPlanSubjectMappingId",
+      "assessmentPlanId",
+      "batchId",
+      "curriculumSubjectTermMappingId",
+      "subjectId",
+    ],
+    raw: true,
+    transaction: options.transaction,
+  };
+  if (typeof scopedMapping.findAll === "function") {
+    return scopedMapping.findAll(query);
+  }
+  const single = await scopedMapping.findOne(query);
+  return single ? [single] : [];
+}
+
+async function findComponentForPlans(planIds, examSetupTypeId, options = {}) {
+  if (!planIds.length) return null;
+  const scopedComponent = scoped(model.assessmentPlanComponentModel);
+  const query = {
+    where: {
+      assessmentPlanId: planIds.length === 1 ? planIds[0] : { [Op.in]: planIds },
+      examSetupTypeId,
+    },
+    attributes: [
+      "assessmentPlanComponentId",
+      "assessmentPlanId",
+      "duration",
+      "weightagePercentage",
+    ],
+    raw: true,
+    transaction: options.transaction,
+  };
+  if (typeof scopedComponent.findAll === "function") {
+    const rows = await scopedComponent.findAll(query);
+    if (!rows || !rows.length) return null;
+    return (
+      rows.find((c) => c.duration != null && Number(c.duration) > 0) || rows[0]
+    );
+  }
+  return scopedComponent.findOne(query);
 }
 
 async function resolveDurationFromAssessmentPlan(examDetail, options = {}) {
@@ -87,58 +155,81 @@ async function resolveDurationFromAssessmentPlan(examDetail, options = {}) {
   let component = null;
 
   // 2. Fetch assessment plan component via assessmentPlanSubjectMappingModel
-  // Using subject batchId + curriculumSubjectTermMappingId
-  const mappingWhere = {};
-  if (examDetail.batchId) {
-    mappingWhere.batchId = Number(examDetail.batchId);
-  }
-  if (examDetail.curriculumSubjectTermMappingId) {
-    mappingWhere.curriculumSubjectTermMappingId = Number(
-      examDetail.curriculumSubjectTermMappingId,
+  // Prefer explicit assessmentPlanSubjectMappingId if already available
+  if (examDetail.assessmentPlanSubjectMappingId) {
+    const directMappings = await findPlanMappings(
+      {
+        assessmentPlanSubjectMappingId: Number(
+          examDetail.assessmentPlanSubjectMappingId,
+        ),
+      },
+      options,
     );
-  } else if (examDetail.subjectId) {
-    mappingWhere.subjectId = Number(examDetail.subjectId);
-  }
-
-  if (Object.keys(mappingWhere).length > 0) {
-    const planMapping = await scoped(
-      model.assessmentPlanSubjectMappingModel,
-    ).findOne({
-      where: mappingWhere,
-      attributes: [
-        "assessmentPlanSubjectMappingId",
-        "assessmentPlanId",
-        "batchId",
-        "curriculumSubjectTermMappingId",
-        "subjectId",
-      ],
-      transaction: options.transaction,
-    });
-
-    if (planMapping?.assessmentPlanSubjectMappingId && !examDetail.assessmentPlanSubjectMappingId) {
-      examDetail.assessmentPlanSubjectMappingId = Number(
-        planMapping.assessmentPlanSubjectMappingId,
+    const directPlanIds = [
+      ...new Set(
+        directMappings
+          .map((m) => (m.assessmentPlanId != null ? Number(m.assessmentPlanId) : null))
+          .filter(Boolean),
+      ),
+    ];
+    if (directPlanIds.length > 0) {
+      component = await findComponentForPlans(
+        directPlanIds,
+        examSetupTypeId,
+        options,
       );
     }
+  }
 
-    if (planMapping?.assessmentPlanId) {
-      component = await scoped(model.assessmentPlanComponentModel).findOne({
-        where: {
-          assessmentPlanId: Number(planMapping.assessmentPlanId),
+  // Otherwise resolve via batchId + curriculumSubjectTermMappingId (or subjectId)
+  if (!component) {
+    const mappingWhere = {};
+    if (examDetail.batchId) {
+      mappingWhere.batchId = Number(examDetail.batchId);
+    }
+    if (examDetail.curriculumSubjectTermMappingId) {
+      mappingWhere.curriculumSubjectTermMappingId = Number(
+        examDetail.curriculumSubjectTermMappingId,
+      );
+    } else if (examDetail.subjectId) {
+      mappingWhere.subjectId = Number(examDetail.subjectId);
+    }
+
+    if (Object.keys(mappingWhere).length > 0) {
+      const planMappings = await findPlanMappings(mappingWhere, options);
+      const planIds = [
+        ...new Set(
+          planMappings
+            .map((m) => (m.assessmentPlanId != null ? Number(m.assessmentPlanId) : null))
+            .filter(Boolean),
+        ),
+      ];
+
+      if (planIds.length > 0) {
+        component = await findComponentForPlans(
+          planIds,
           examSetupTypeId,
-        },
-        attributes: [
-          "assessmentPlanComponentId",
-          "duration",
-          "weightagePercentage",
-        ],
-        raw: true,
-        transaction: options.transaction,
-      });
+          options,
+        );
+      }
+
+      if (!examDetail.assessmentPlanSubjectMappingId && planMappings.length > 0) {
+        const matchedMapping =
+          (component?.assessmentPlanId != null &&
+            planMappings.find(
+              (m) => Number(m.assessmentPlanId) === Number(component.assessmentPlanId),
+            )) ||
+          planMappings[0];
+        if (matchedMapping?.assessmentPlanSubjectMappingId) {
+          examDetail.assessmentPlanSubjectMappingId = Number(
+            matchedMapping.assessmentPlanSubjectMappingId,
+          );
+        }
+      }
     }
   }
 
-  // Fallback: If not found by batch + CSTM mapping, try directly by examSetupTypeId
+  // Fallback: If not found by mapping, try directly by examSetupTypeId
   if (!component) {
     component =
       await examinationSessionRepository.findAssessmentPlanComponentDurationBySetupTypeId(
@@ -155,7 +246,21 @@ async function resolveDurationFromAssessmentPlan(examDetail, options = {}) {
     throw err;
   }
 
-  if (component.duration == null) {
+  const componentDuration =
+    component.duration != null && Number(component.duration) > 0
+      ? Number(component.duration)
+      : null;
+  const slotDuration =
+    options.slotDurationMinutes != null && Number(options.slotDurationMinutes) > 0
+      ? Number(options.slotDurationMinutes)
+      : null;
+  const fallbackDuration =
+    options.fallbackDuration != null && Number(options.fallbackDuration) > 0
+      ? Number(options.fallbackDuration)
+      : null;
+  const resolvedDuration = componentDuration ?? slotDuration ?? fallbackDuration;
+
+  if (resolvedDuration == null) {
     const err = new Error(
       "Duration is not configured in the assessment plan component.",
     );
@@ -164,7 +269,7 @@ async function resolveDurationFromAssessmentPlan(examDetail, options = {}) {
   }
 
   // 3. Copy duration and maximumMarks as snapshot values
-  examDetail.duration = String(component.duration);
+  examDetail.duration = String(resolvedDuration);
   if (
     component.weightagePercentage !== undefined &&
     component.weightagePercentage !== null
@@ -937,10 +1042,13 @@ export async function addExamSchedule(examDetail, createdBy, updatedBy) {
     examDetail.examSetupTypeTermId = null;
 
     await resolveBatchAndCurriculumSubjectTerm(examDetail, { transaction });
-    await resolveSlotDetails(examDetail, { transaction });
+    const slotDetails = await resolveSlotDetails(examDetail, { transaction });
 
-    // Resolve duration and maximumMarks from assessment plan
-    await resolveDurationFromAssessmentPlan(examDetail, { transaction });
+    // Resolve duration and maximumMarks from assessment plan (with slot duration fallback)
+    await resolveDurationFromAssessmentPlan(examDetail, {
+      transaction,
+      slotDurationMinutes: slotDetails.durationMinutes,
+    });
 
     delete examDetail.semesterId;
 
@@ -1121,8 +1229,12 @@ export async function updateExamSchedule(
     delete examDetail.duration;
 
     await resolveBatchAndCurriculumSubjectTerm(examDetail, { transaction });
-    await resolveSlotDetails(examDetail, { transaction });
-    await resolveDurationFromAssessmentPlan(examDetail, { transaction });
+    const slotDetails = await resolveSlotDetails(examDetail, { transaction });
+    await resolveDurationFromAssessmentPlan(examDetail, {
+      transaction,
+      slotDurationMinutes: slotDetails.durationMinutes,
+      fallbackDuration: existing.duration ?? null,
+    });
 
     delete examDetail.semesterId;
 

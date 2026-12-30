@@ -1,0 +1,321 @@
+================================================================================
+FRONTEND INTEGRATION GUIDE - EXAMINATION MODULE API UPDATES
+================================================================================
+
+Yeh document Frontend (FE) team ke liye hai. Isme sirf unhi APIs aur UI flow changes ki details hain jo naye examination changes (pre-populated schedules, schedule lifecycle status, active/additional student tracking, aur student-wise subject mapping) ke baad FE me integrate ya update karne honge.
+
+
+--------------------------------------------------------------------------------
+1. NEW APIs (FE ME INTEGRATE KARNI HONGI)
+--------------------------------------------------------------------------------
+
+1.1 Student ke Mapped Subjects Fetch Karna
+------------------------------------------
+Method & URL:
+  GET /examinationSession/students/subjects?examinationSessionId={id}&studentId={id}
+
+Query Params:
+  - examinationSessionId (number, required)
+  - studentId            (number, required)
+
+Response Data (data object):
+  {
+    "examinationSessionId": 50,
+    "studentId": 101,
+    "examinationSessionStudentId": 10,
+    "examinationSessionTermId": 5,
+    "isActive": true,
+    "isAddedAdditionally": false,
+    "status": "READY",
+    "student": {
+      "studentId": 101,
+      "scholarNumber": "SCH-101",
+      "enrollNumber": "ENR-101",
+      "firstName": "Aarav",
+      "middleName": null,
+      "lastName": "Sharma",
+      "courseId": 1,
+      "sessionId": 2,
+      "batchId": 11,
+      "studyBatchId": 11
+    },
+    "subjects": [
+      {
+        "id": 90,
+        "examinationSessionStudentId": 10,
+        "examScheduleId": 501,
+        "isActive": true,
+        "createdAt": "2026-12-29T10:00:00.000Z",
+        "updatedAt": "2026-12-29T10:00:00.000Z",
+        "subjectId": 1001,
+        "batchId": 11,
+        "term": 1,
+        "examDate": "2026-12-30",
+        "examTime": "09:00:00",
+        "duration": "180",
+        "maximumMarks": 100,
+        "type": "Theory",
+        "scheduledStatus": "scheduled",
+        "subject": {
+          "subjectId": 1001,
+          "subjectName": "Algorithms",
+          "subjectCode": "CS101",
+          "shortName": "ALGO",
+          "subjectType": "Core",
+          "subjectCategory": "Theory",
+          "courseId": 1
+        },
+        "batch": { "batchId": 11, "batch": 2025, "sessionId": 2 },
+        "examinationSessionSlot": {
+          "examinationSessionSlotId": 4,
+          "slotNumber": 1,
+          "startTime": "09:00:00",
+          "endTime": "12:00:00"
+        }
+      }
+    ]
+  }
+
+FE Use Case:
+  - Session Student List me har student row par "View / Manage Subjects" button/drawer dikhane ke liye.
+
+
+1.2 Student ko Subjects Map Karna (Aur Backlog / Additional Student Add Karna)
+------------------------------------------------------------------------------
+Method & URL:
+  POST /examinationSession/students/subjects
+
+Request Body:
+  {
+    "examinationSessionId": 50,          // required
+    "studentId": 999,                    // required
+    "examScheduleIds": [502, 505],       // required (min 1)
+    "isAddedAdditionally": true,         // optional (default false)
+    "examinationSessionTermId": 5,       // optional
+    "academicYearId": 6                  // optional
+  }
+
+Response Data:
+  {
+    "examinationSessionId": 50,
+    "studentId": 999,
+    "examinationSessionStudentId": 20,
+    "isAddedAdditionally": true,
+    "createdCount": 2,
+    "reactivatedCount": 0,
+    "alreadyActiveCount": 0,
+    "examScheduleIds": [502, 505]
+  }
+
+FE Use Case & Behavior:
+  - Backlog / Ex-student / Repeat student add karte waqt `isAddedAdditionally: true` ke saath sirf wahi `examScheduleIds` bhejein jinme student exam dega (poora semester auto-map nahi hoga).
+  - Pehle se enrolled student me koi extra subject add karne ya pehle se deactivated (`isActive: false`) subject reactivate karne ke liye bhi yahi API call karein.
+  - Agar student inactive (`isActive: false`) hai to backend 400 error bhejega (pehle student ko activate karna hoga).
+
+
+1.3 Student ke Subject(s) Active / Inactive (Drop / Debar) Karna
+----------------------------------------------------------------
+Method & URL:
+  PATCH /examinationSession/students/subjects/status
+
+Request Body Option A (Single Mode):
+  {
+    "examinationSessionId": 50,
+    "studentId": 101,
+    "examScheduleIds": [503],
+    "isActive": false
+  }
+
+Request Body Option B (Split Mode - ek sath kuch active aur kuch inactive):
+  {
+    "examinationSessionId": 50,
+    "studentId": 101,
+    "activeExamScheduleIds": [502],
+    "inactiveExamScheduleIds": [503]
+  }
+
+Response Data:
+  {
+    "examinationSessionId": 50,
+    "studentId": 101,
+    "examinationSessionStudentId": 10,
+    "isActive": false,                   // Option B me activeExamScheduleIds / inactiveExamScheduleIds
+    "updatedCount": 1,
+    "createdCount": 0,
+    "examScheduleIds": [503]
+  }
+
+Important Guard / Error Handling (400):
+  - Agar student ke us `examScheduleId` par already Exam Seat allocate ho chuki hai, Attendance mark ho chuki hai, ya Answer Sheet QR map ho chuka hai, to backend 400 error bhejega. FE me clear toast/alert dikhana hoga.
+
+
+1.4 Student-Subject Mapping Remove (Hard Delete) Karna
+------------------------------------------------------
+Method & URL:
+  DELETE /examinationSession/students/subjects
+
+Request Body:
+  {
+    "examinationSessionId": 50,
+    "studentId": 999,
+    "examScheduleIds": [502]
+  }
+
+Response Data:
+  {
+    "examinationSessionId": 50,
+    "studentId": 999,
+    "examinationSessionStudentId": 20,
+    "deletedCount": 1,
+    "examScheduleIds": [502]
+  }
+
+Note:
+  - Seat, attendance, ya QR mapped hone par 400 error aayega aur delete block hoga.
+
+
+--------------------------------------------------------------------------------
+2. EXISTING APIs - FE REQUEST / RESPONSE / UI LOGIC UPDATES
+--------------------------------------------------------------------------------
+
+2.1 Exam Session Creation, Update & Term Addition
+-------------------------------------------------
+APIs:
+  - POST /examinationSession
+  - PATCH /examinationSession?examinationSessionId={id}
+  - POST /examinationSession/term
+
+Payload Notes:
+  - Term object me optional fields support hoti hain:
+      {
+        "term": 1,
+        "batchId": 11,
+        "includeElectives": true,        // false karne par elective subjects auto-map nahi honge
+        "studentIds": [101, 102],        // optional allow-list
+        "excludeStudentIds": [103],      // optional exclude-list (overlap allowed nahi)
+        "remarks": "..."
+      }
+
+Behavior Update:
+  - Session ya Term create/update karte hi backend subjects ke liye "unscheduled" schedules aur regular students ki subject mappings auto-create kar deta hai.
+
+
+2.2 Needs Scheduling / Session Subjects List
+--------------------------------------------
+API:
+  - GET /examinationSession/subjects?examinationSessionId={id}&filterStatus={status}
+    (filterStatus values: all | needsScheduling | roomPending | ready | published | notAssigned | assigned | moderationActive | approved)
+
+Breaking UI Logic Check (IMPORTANT):
+  - Pehle unscheduled subjects me `examScheduleId` null aata tha.
+  - Ab pre-populated rows ki wajah se unscheduled subjects me bhi non-null `examScheduleId` aata hai, saath me yeh nayi/updated fields aati hain:
+      - `examScheduleId`                 (number)
+      - `assessmentPlanSubjectMappingId` (number | null)
+      - `scheduledStatus`                ("unscheduled" | "scheduled" | "start" | "end" | "cancel")
+      - `isExamScheduled`                (boolean - true sirf jab scheduled with date & time ho)
+      - `needsScheduling`                (boolean - true jab unscheduled ho)
+      - `studentCount`                   (number - active mapped students ke hisab se exact count)
+  - FE Change: Unscheduled check karne ke liye `!row.examScheduleId` ki jagah `row.needsScheduling === true` ya `row.isExamScheduled === false` ya `row.scheduledStatus === "unscheduled"` use karein.
+
+
+2.3 Subject Schedule Karna / Update Karna / Status Change / Delete
+------------------------------------------------------------------
+APIs:
+  - POST /examScheduleMapping/schedule
+  - PATCH /examScheduleMapping/schedule
+  - PATCH /examScheduleMapping/schedule/status
+  - DELETE /examScheduleMapping/schedule?examScheduleId={id}
+  - PATCH /examSchedule/status
+
+Changes in FE:
+  1) Schedule Creation (POST /examScheduleMapping/schedule):
+     - Agar `GET /examinationSession/subjects` se row me already `examScheduleId` mil chuka hai, to payload me `{ examScheduleId, examinationSessionSlotId, examDate, examTime?, type?, maximumMarks?, assessmentPlanSubjectMappingId? }` bhejna kaafi hai (ya purana full payload bhi kaam karega).
+     - `type` optional hai (default `"Theory"`).
+  2) Schedule Update (PATCH /examScheduleMapping/schedule):
+     - Optional `assessmentPlanSubjectMappingId` aur `scheduledStatus` bhi support karta hai.
+  3) Status Lifecycle Change (PATCH /examScheduleMapping/schedule/status ya PATCH /examSchedule/status):
+     - Body: `{ "examScheduleId": 501, "scheduledStatus": "unscheduled" | "scheduled" | "start" | "end" | "cancel" }`
+     - Cancel / Start / End / Re-schedule actions ke liye yeh endpoint use karein.
+  4) Delete Schedule (DELETE /examScheduleMapping/schedule?examScheduleId={id}):
+     - Agar schedule pre-populated (`assessmentPlanSubjectMappingId`) hai ya uspar teacher/question paper linked hai, to delete karne par schedule hard-delete nahi hota balki `scheduledStatus: "unscheduled"` me reset hota hai (date, time, slot, published reset ho jaate hain, aur student-subject mappings safe rehti hain).
+     - FE ko delete success ke baad both Scheduled & Needs Scheduling tabs refresh karne honge.
+
+
+2.4 Exam Schedule List & Schedule-wise Student List
+---------------------------------------------------
+APIs:
+  - GET /examSchedule
+  - GET /examSchedule/:id
+  - GET /examSchedule/students?examScheduleId={id}&page=1&limit=10&search=...
+
+Changes in FE:
+  - `GET /examSchedule` aur `GET /examSchedule/:id` response me ab `scheduledStatus` aur `assessmentPlanSubjectMappingId` bhi aate hain.
+  - Default filter me active statuses (`scheduled`, `start`, `end`) aate hain; sabhi statuses (including `unscheduled` / `cancel`) dekhne ke liye `?includeAll=true` ya `?scheduledStatus=unscheduled` query param pass karein.
+  - `studentCount` aur `GET /examSchedule/students` list ab exam-schedule ke actual active mapped students ke hisab se aati hai (electives + backlog + opt-out accurate).
+
+
+2.5 Session Students List & Session-Level Include/Exclude
+---------------------------------------------------------
+APIs:
+  - GET /studentHallTicket/sessionStudents/:examinationSessionId
+  - PATCH /examinationSession/students/status
+
+Response Updates in `GET /studentHallTicket/sessionStudents/:examinationSessionId`:
+  Har student object me ab yeh fields bhi aati hain:
+    - `examinationSessionStudentId` (number | null)
+    - `classSectionTermId`          (number | null)
+    - `examinationSessionTermId`    (number | null)
+    - `isActive`                    (boolean)
+    - `isAddedAdditionally`         (boolean)
+
+FE Use Case:
+  - Table me "Additional / Backlog" badge (`isAddedAdditionally`), student active/inactive status toggle (`PATCH /examinationSession/students/status`), aur per-student "Manage Subjects" modal (`1.1 - 1.4` APIs) dikha sakte hain.
+
+Session Student Status Toggle (`PATCH /examinationSession/students/status`):
+  - Body Option A: `{ "examinationSessionId": 50, "studentIds": [101], "isActive": false, "examinationSessionTermId": 5 }`
+  - Body Option B: `{ "examinationSessionId": 50, "activeStudentIds": [101], "inactiveStudentIds": [102] }`
+  - Hall ticket ya seat hone par deactivate block (400) hoga.
+
+
+2.6 Student Exam Schedule View & Hall Tickets
+---------------------------------------------
+APIs:
+  - GET /examScheduleMapping/student?studentId={id}
+      -> Har exam item me ab `examScheduleId`, `examinationSessionId`, aur `scheduledStatus` bhi milega, aur sirf active mapped subjects return honge.
+  - GET /studentHallTicket/preview/:examinationSessionId/:studentId
+  - GET /studentHallTicket/:id
+  - GET /studentHallTicket/byQr?qr={qr}
+  - GET /studentHallTicket/bulkPrint/:examinationSessionId
+      -> Payload format same hai, lekin subjects list ab sirf student ke active mapped subjects (chosen electives + backlog subjects inclusive) hi dikhayegi.
+
+
+2.7 Slots, Invigilators, Marks Entry, QR Mapping & Results
+----------------------------------------------------------
+APIs (Request/Response format same, updated counts/validation):
+  - GET /examinationSessionSlot/?examinationSessionId={id}
+      -> `studentCount` mapped students ke hisab se exact aayega; unscheduled objects me bhi `examScheduleId` & `scheduledStatus` aayega.
+  - GET /examInvigilatorAssignment/rooms
+      -> Room-wise aur exam-wise `studentCount` mapped students ke hisab se exact aayega.
+  - GET /examinationSession/subjectStudents
+      -> Ab usi subject me actively mapped students (including backlog, excluding opted-out/unassigned electives) hi list honge.
+  - POST /examinationSession/subjectMarks
+      -> Unmapped student ke marks bhejne par 400 error aayega; FE table ko hamesha `GET /examinationSession/subjectStudents` ki list se populate karein.
+  - PATCH /answerSheetQr/map
+      -> Body: `{ "qr": "...", "studentId": 101, "examScheduleId": 501 }`
+      -> Agar student us `examScheduleId` me mapped nahi hai to backend 400 error bhejega:
+         `"Student is not mapped to this exam schedule in the examination session."`
+      -> QR scanning screen par is 400 error message ko toast/alert me show karein.
+  - GET /examResult/sku, GET /examResult/students, GET /examResult/students/:studentId,
+    POST /examResult/examinationSessionResult, POST /examResult/publish, GET /examResult/result
+      -> Response structure same hai; result readiness (`totalExams`, `submittedExams`, `pendingExams`, `readinessStatus`) har student ke actual mapped subjects ke hisab se calculate hogi.
+
+
+--------------------------------------------------------------------------------
+3. RECOMMENDED FE CHECKLIST (QUICK SUMMARY)
+--------------------------------------------------------------------------------
+[ ] `GET /examinationSession/subjects` me `!examScheduleId` check ki jagah `needsScheduling` / `!isExamScheduled` use karein.
+[ ] `POST /examScheduleMapping/schedule` me pre-populated row schedule karte waqt `examScheduleId` pass karein.
+[ ] `GET /studentHallTicket/sessionStudents/:examinationSessionId` me `isAddedAdditionally`, `isActive`, aur `examinationSessionStudentId` fields utilize karein.
+[ ] Student Management UI me "Add Backlog/Additional Student" (`POST /examinationSession/students/subjects`) aur "Manage Student Subjects" (`GET`, `PATCH /status`, `DELETE`) modal add karein.
+[ ] `PATCH /answerSheetQr/map`, `POST /examinationSession/subjectMarks`, aur `PATCH /examinationSession/students/subjects/status` par 400 validation errors ko toast/UI par handle karein.
+================================================================================
