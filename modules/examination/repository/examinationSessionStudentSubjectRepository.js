@@ -4,6 +4,7 @@ import { buildScope, scoped } from "../../../utility/scoped.js";
 import {
   EXAM_SCHEDULE_ACTIVE_STATUSES,
   EXAM_SCHEDULE_STATUS,
+  buildActiveStudentStatusWhere,
 } from "../../../constant.js";
 
 function resolveTx(options = {}) {
@@ -1298,4 +1299,524 @@ export async function findMappedSubjectStudentIds(
   ];
 
   return { hasSessionMappings: true, studentIds };
+}
+
+function buildAdditionalStudentInclude() {
+  const include = [];
+  if (isModelReady(model.courseModel)) {
+    include.push({
+      model: model.courseModel,
+      as: "course",
+      required: false,
+      attributes: ["courseId", "courseName", "courseCode", "termType"],
+    });
+  }
+  if (isModelReady(model.classSectionTermModel)) {
+    include.push({
+      model: model.classSectionTermModel,
+      as: "studentClassSectionTerm",
+      required: false,
+      attributes: ["classSectionTermId", "term"],
+    });
+  }
+  if (isModelReady(model.batchModel)) {
+    include.push(
+      {
+        model: model.batchModel,
+        as: "batch",
+        required: false,
+        attributes: ["batchId", "batch"],
+      },
+      {
+        model: model.batchModel,
+        as: "studyBatch",
+        required: false,
+        attributes: ["batchId", "batch"],
+      },
+    );
+  }
+  return include;
+}
+
+/**
+ * Find active institute students outside the current examination session whose
+ * curriculum contains at least one subject scheduled in this session.
+ * Excludes active students already enrolled in the session and skips eligibility checks.
+ */
+export async function findAdditionalStudentCandidates(
+  examinationSessionId,
+  filters = {},
+  options = {},
+) {
+  const tx = resolveTx(options);
+  const sessId = Number(examinationSessionId);
+  const page = Math.max(Number(filters.page) || 1, 1);
+  const limit = Math.min(Math.max(Number(filters.limit) || 15, 1), 100);
+  const offset = (page - 1) * limit;
+
+  if (
+    !sessId ||
+    !isModelReady(model.examScheduleModel) ||
+    !isModelReady(model.examinationSessionStudentModel) ||
+    !isModelReady(model.curriculumSubjectTermMappingModel) ||
+    !isModelReady(model.curriculumBatchMappingModel) ||
+    !isModelReady(model.studentModel, "findAndCountAll")
+  ) {
+    return { rows: [], totalCount: 0, page, limit, totalPages: 0 };
+  }
+
+  const [sessionSchedules, enrolledRows] = await Promise.all([
+    scoped(model.examScheduleModel).findAll({
+      where: {
+        examinationSessionId: sessId,
+        scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.CANCEL },
+      },
+      attributes: ["subjectId"],
+      raw: true,
+      transaction: tx,
+    }),
+    scoped(model.examinationSessionStudentModel).findAll({
+      where: {
+        examinationSessionId: sessId,
+        isActive: true,
+      },
+      attributes: ["studentId"],
+      raw: true,
+      transaction: tx,
+    }),
+  ]);
+
+  const scheduledSubjectIds = [
+    ...new Set(
+      (sessionSchedules || []).map((s) => Number(s.subjectId)).filter((id) => id > 0),
+    ),
+  ];
+
+  if (scheduledSubjectIds.length === 0) {
+    return { rows: [], totalCount: 0, page, limit, totalPages: 0 };
+  }
+
+  const cstmRows = await model.curriculumSubjectTermMappingModel.findAll({
+    where: { subjectId: { [Op.in]: scheduledSubjectIds } },
+    attributes: ["curriculumId", "subjectId"],
+    raw: true,
+    transaction: tx,
+  });
+
+  const matchingCurriculumIds = [
+    ...new Set(
+      (cstmRows || []).map((r) => Number(r.curriculumId)).filter((id) => id > 0),
+    ),
+  ];
+
+  if (matchingCurriculumIds.length === 0) {
+    return { rows: [], totalCount: 0, page, limit, totalPages: 0 };
+  }
+
+  const cbmRows = await model.curriculumBatchMappingModel.findAll({
+    where: { curriculumId: { [Op.in]: matchingCurriculumIds } },
+    attributes: ["batchId", "curriculumId"],
+    raw: true,
+    transaction: tx,
+  });
+
+  const matchedSubjectCountByBatch = new Map();
+  const subjectsByCurriculum = new Map();
+  for (const r of cstmRows || []) {
+    const cid = Number(r.curriculumId);
+    const sid = Number(r.subjectId);
+    if (!cid || !sid) continue;
+    let set = subjectsByCurriculum.get(cid);
+    if (!set) {
+      set = new Set();
+      subjectsByCurriculum.set(cid, set);
+    }
+    set.add(sid);
+  }
+
+  const candidateBatchIds = [];
+  const batchSeen = new Set();
+  for (const row of cbmRows || []) {
+    const bid = Number(row.batchId);
+    const cid = Number(row.curriculumId);
+    if (!bid) continue;
+    if (!batchSeen.has(bid)) {
+      batchSeen.add(bid);
+      candidateBatchIds.push(bid);
+    }
+    const subjSet = subjectsByCurriculum.get(cid);
+    if (subjSet) {
+      const prev = matchedSubjectCountByBatch.get(bid) || 0;
+      if (subjSet.size > prev) matchedSubjectCountByBatch.set(bid, subjSet.size);
+    }
+  }
+
+  if (candidateBatchIds.length === 0) {
+    return { rows: [], totalCount: 0, page, limit, totalPages: 0 };
+  }
+
+  const enrolledStudentIds = [
+    ...new Set(
+      (enrolledRows || []).map((r) => Number(r.studentId)).filter((id) => id > 0),
+    ),
+  ];
+
+  const andConditions = [
+    buildActiveStudentStatusWhere(Op),
+    {
+      [Op.or]: [
+        { studyBatchId: { [Op.in]: candidateBatchIds } },
+        { batchId: { [Op.in]: candidateBatchIds } },
+      ],
+    },
+  ];
+
+  if (enrolledStudentIds.length > 0) {
+    andConditions.push({
+      studentId: { [Op.notIn]: enrolledStudentIds },
+    });
+  }
+
+  if (filters.courseId != null && filters.courseId !== "") {
+    andConditions.push({ courseId: Number(filters.courseId) });
+  }
+
+  const search = String(filters.search || "").trim();
+  if (search) {
+    const likePattern = `%${search}%`;
+    andConditions.push({
+      [Op.or]: [
+        { firstName: { [Op.like]: likePattern } },
+        { middleName: { [Op.like]: likePattern } },
+        { lastName: { [Op.like]: likePattern } },
+        { rollNumber: { [Op.like]: likePattern } },
+        { scholarNumber: { [Op.like]: likePattern } },
+        { enrollNumber: { [Op.like]: likePattern } },
+      ],
+    });
+  }
+
+  const { count, rows } = await scoped(model.studentModel).findAndCountAll({
+    where: { [Op.and]: andConditions },
+    attributes: [
+      "studentId",
+      "firstName",
+      "middleName",
+      "lastName",
+      "rollNumber",
+      "scholarNumber",
+      "enrollNumber",
+      "courseId",
+      "sessionId",
+      "batchId",
+      "studyBatchId",
+      "classSectionTermId",
+      "studentStatus",
+    ],
+    include: buildAdditionalStudentInclude(),
+    limit,
+    offset,
+    order: [
+      ["firstName", "ASC"],
+      ["studentId", "ASC"],
+    ],
+    distinct: true,
+    transaction: tx,
+  });
+
+  const formattedRows = (rows || []).map((row) => {
+    const plain = typeof row?.get === "function" ? row.get({ plain: true }) : row;
+    const effectiveBatchId = Number(plain.studyBatchId ?? plain.batchId ?? 0);
+    return {
+      studentId: Number(plain.studentId),
+      firstName: plain.firstName || null,
+      middleName: plain.middleName || null,
+      lastName: plain.lastName || null,
+      rollNumber: plain.rollNumber || null,
+      scholarNumber: plain.scholarNumber || null,
+      enrollNumber: plain.enrollNumber || null,
+      courseId: plain.courseId != null ? Number(plain.courseId) : null,
+      courseName: plain.course?.courseName || null,
+      courseCode: plain.course?.courseCode || null,
+      termType: plain.course?.termType || "Term",
+      term:
+        plain.studentClassSectionTerm?.term != null
+          ? Number(plain.studentClassSectionTerm.term)
+          : null,
+      batchId: effectiveBatchId || null,
+      batch: plain.studyBatch?.batch || plain.batch?.batch || null,
+      matchedSubjectCount: matchedSubjectCountByBatch.get(effectiveBatchId) || 1,
+    };
+  });
+
+  const totalCount = Number(count || 0);
+  return {
+    rows: formattedRows,
+    totalCount,
+    page,
+    limit,
+    totalPages: totalCount > 0 ? Math.ceil(totalCount / limit) : 0,
+  };
+}
+
+/**
+ * Load a student's profile, previous-term curriculum subjects (`term < currentTerm`),
+ * matching active session `exam_schedule` offerings (with assessment plan details),
+ * and any already-assigned `examScheduleId`s in this session.
+ */
+export async function findStudentAdditionalSubjectContext(
+  examinationSessionId,
+  studentId,
+  options = {},
+) {
+  const tx = resolveTx(options);
+  const sessId = Number(examinationSessionId);
+  const sid = Number(studentId);
+  if (
+    !sessId ||
+    !sid ||
+    !isModelReady(model.studentModel, "findOne") ||
+    !isModelReady(model.curriculumBatchMappingModel) ||
+    !isModelReady(model.curriculumSubjectTermMappingModel) ||
+    !isModelReady(model.examScheduleModel)
+  ) {
+    return null;
+  }
+
+  const studentRow = await scoped(model.studentModel).findOne({
+    where: { studentId: sid },
+    attributes: [
+      "studentId",
+      "firstName",
+      "middleName",
+      "lastName",
+      "rollNumber",
+      "scholarNumber",
+      "enrollNumber",
+      "courseId",
+      "batchId",
+      "studyBatchId",
+      "classSectionTermId",
+    ],
+    include: buildAdditionalStudentInclude(),
+    transaction: tx,
+  });
+
+  if (!studentRow) return { student: null };
+
+  const student =
+    typeof studentRow.get === "function"
+      ? studentRow.get({ plain: true })
+      : studentRow;
+
+  const effectiveBatchId = Number(student.studyBatchId ?? student.batchId ?? 0);
+  const currentTerm =
+    student.studentClassSectionTerm?.term != null
+      ? Number(student.studentClassSectionTerm.term)
+      : null;
+
+  if (!effectiveBatchId || currentTerm == null || currentTerm <= 1) {
+    return {
+      student,
+      currentTerm,
+      curriculumIds: [],
+      previousTermMappings: [],
+      sessionSchedules: [],
+      alreadyAssignedScheduleIds: new Set(),
+    };
+  }
+
+  const cbmRows = await model.curriculumBatchMappingModel.findAll({
+    where: { batchId: effectiveBatchId },
+    attributes: ["curriculumId"],
+    raw: true,
+    transaction: tx,
+  });
+
+  const curriculumIds = [
+    ...new Set(
+      (cbmRows || []).map((r) => Number(r.curriculumId)).filter((id) => id > 0),
+    ),
+  ];
+
+  if (curriculumIds.length === 0) {
+    return {
+      student,
+      currentTerm,
+      curriculumIds: [],
+      previousTermMappings: [],
+      sessionSchedules: [],
+      alreadyAssignedScheduleIds: new Set(),
+    };
+  }
+
+  const previousTermMappings =
+    await model.curriculumSubjectTermMappingModel.findAll({
+      where: {
+        curriculumId: { [Op.in]: curriculumIds },
+        term: { [Op.lt]: currentTerm },
+      },
+      attributes: [
+        "curriculumSubjectTermMappingId",
+        "curriculumId",
+        "subjectId",
+        "subjectComponentMappingId",
+        "term",
+        "credit",
+      ],
+      raw: true,
+      transaction: tx,
+    });
+
+  const previousSubjectIds = [
+    ...new Set(
+      (previousTermMappings || [])
+        .map((m) => Number(m.subjectId))
+        .filter((id) => id > 0),
+    ),
+  ];
+
+  if (previousSubjectIds.length === 0) {
+    return {
+      student,
+      currentTerm,
+      curriculumIds,
+      previousTermMappings,
+      sessionSchedules: [],
+      alreadyAssignedScheduleIds: new Set(),
+    };
+  }
+
+  const scheduleInclude = [];
+  if (isModelReady(model.subjectModel)) {
+    scheduleInclude.push({
+      model: model.subjectModel,
+      as: "subjectSchedule",
+      required: false,
+      attributes: [
+        "subjectId",
+        "subjectName",
+        "subjectCode",
+        "shortName",
+        "subjectType",
+        "subjectCategory",
+      ],
+    });
+  }
+  if (isModelReady(model.batchModel)) {
+    scheduleInclude.push({
+      model: model.batchModel,
+      as: "batch",
+      required: false,
+      attributes: ["batchId", "batch"],
+    });
+  }
+  if (isModelReady(model.examinationSessionSlotModel)) {
+    scheduleInclude.push({
+      model: model.examinationSessionSlotModel,
+      as: "examinationSessionSlot",
+      required: false,
+      attributes: [
+        "examinationSessionSlotId",
+        "slotNumber",
+        "startTime",
+        "endTime",
+        "durationMinutes",
+      ],
+    });
+  }
+  if (isModelReady(model.assessmentPlanSubjectMappingModel)) {
+    const apsmInclude = [];
+    if (isModelReady(model.assessmentPlanModel)) {
+      apsmInclude.push({
+        model: model.assessmentPlanModel,
+        as: "assessmentPlan",
+        required: false,
+        attributes: ["assessmentPlanId", "planName", "planCode"],
+      });
+    }
+    scheduleInclude.push({
+      model: model.assessmentPlanSubjectMappingModel,
+      as: "assessmentPlanSubjectMapping",
+      required: false,
+      attributes: [
+        "assessmentPlanSubjectMappingId",
+        "assessmentPlanId",
+        "subjectComponentMappingId",
+      ],
+      include: apsmInclude,
+    });
+  }
+
+  const sessionSchedules = await scoped(model.examScheduleModel).findAll({
+    where: {
+      examinationSessionId: sessId,
+      subjectId: { [Op.in]: previousSubjectIds },
+      scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.CANCEL },
+    },
+    attributes: [
+      "examScheduleId",
+      "subjectId",
+      "subjectComponentMappingId",
+      "batchId",
+      "term",
+      "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
+      "examDate",
+      "examTime",
+      "duration",
+      "maximumMarks",
+      "type",
+      "scheduledStatus",
+    ],
+    include: scheduleInclude,
+    order: [
+      ["term", "ASC"],
+      ["examDate", "ASC"],
+      ["examScheduleId", "ASC"],
+    ],
+    transaction: tx,
+  });
+
+  const existingEss =
+    isModelReady(model.examinationSessionStudentModel, "findOne")
+      ? await scoped(model.examinationSessionStudentModel).findOne({
+          where: { examinationSessionId: sessId, studentId: sid },
+          attributes: ["examinationSessionStudentId"],
+          raw: true,
+          transaction: tx,
+        })
+      : null;
+
+  const alreadyAssignedScheduleIds = new Set();
+  if (
+    existingEss?.examinationSessionStudentId &&
+    isModelReady(model.examinationSessionStudentSubjectModel)
+  ) {
+    const existingMaps = await scoped(
+      model.examinationSessionStudentSubjectModel,
+    ).findAll({
+      where: {
+        examinationSessionStudentId: existingEss.examinationSessionStudentId,
+        isActive: true,
+      },
+      attributes: ["examScheduleId"],
+      raw: true,
+      transaction: tx,
+    });
+    for (const m of existingMaps || []) {
+      alreadyAssignedScheduleIds.add(Number(m.examScheduleId));
+    }
+  }
+
+  return {
+    student,
+    currentTerm,
+    curriculumIds,
+    previousTermMappings,
+    sessionSchedules: (sessionSchedules || []).map((s) =>
+      typeof s.get === "function" ? s.get({ plain: true }) : s,
+    ),
+    alreadyAssignedScheduleIds,
+  };
 }

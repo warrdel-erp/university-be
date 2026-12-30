@@ -537,3 +537,60 @@ export const removeExaminationSessionStudentSubjects = async (req, res) => {
   }
 };
 
+export const getExaminationSessionAdditionalCandidateStudents = async (
+  req,
+  res,
+) => {
+  try {
+    const result =
+      await examinationSessionServices.getExaminationSessionAdditionalCandidateStudents(
+        req.query,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Additional student candidates fetched successfully",
+      result,
+    );
+  } catch (error) {
+    console.error("Error fetching additional student candidates:", error);
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to fetch additional student candidates",
+    );
+  }
+};
+
+export const getExaminationSessionAdditionalStudentSubjects = async (
+  req,
+  res,
+) => {
+  try {
+    const result =
+      await examinationSessionServices.getExaminationSessionAdditionalStudentSubjects(
+        req.query,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Additional student matching subjects fetched successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error fetching additional student matching subjects:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to fetch additional student matching subjects",
+    );
+  }
+};
+

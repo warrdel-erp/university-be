@@ -398,6 +398,23 @@ const removeSessionStudentSubjectsSchema = {
   }),
 };
 
+const getAdditionalStudentCandidatesSchema = {
+  query: z.object({
+    examinationSessionId: positiveIntegerQueryId,
+    search: z.string().trim().optional(),
+    courseId: positiveIntegerQueryId.optional(),
+    page: z.coerce.number().int().positive().optional().default(1),
+    limit: z.coerce.number().int().positive().max(100).optional().default(15),
+  }),
+};
+
+const getAdditionalStudentSubjectsSchema = {
+  query: z.object({
+    examinationSessionId: positiveIntegerQueryId,
+    studentId: positiveIntegerQueryId,
+  }),
+};
+
 const deleteTermSchema = {
   query: z.object({
     examinationSessionTermId: positiveIntegerQueryId.optional(),
@@ -783,6 +800,20 @@ router.delete(
   userAuth,
   validate(removeSessionStudentSubjectsSchema),
   examinationSessionController.removeExaminationSessionStudentSubjects,
+);
+
+router.get(
+  "/students/additionalCandidates",
+  userAuth,
+  validate(getAdditionalStudentCandidatesSchema),
+  examinationSessionController.getExaminationSessionAdditionalCandidateStudents,
+);
+
+router.get(
+  "/students/additionalSubjects",
+  userAuth,
+  validate(getAdditionalStudentSubjectsSchema),
+  examinationSessionController.getExaminationSessionAdditionalStudentSubjects,
 );
 
 export default router;
