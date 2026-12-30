@@ -1,9 +1,13 @@
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as examinationSessionSlotRepository from "../repository/examinationSessionSlotRepository.js";
 import * as examinationSessionRepository from "../repository/examinationSessionRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import * as examinationSessionServices from "./examinationSessionServices.js";
 import { deriveScheduleRoomFlags } from "../../../utility/roomCapacity.js";
-import { EXAM_SCHEDULE_FILTER_STATUS } from "../../../constant.js";
+import {
+  EXAM_SCHEDULE_FILTER_STATUS,
+  EXAM_SCHEDULE_STATUS,
+} from "../../../constant.js";
 import { resolveSelectionCombinations } from "../../../utility/examScheduleSelection.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
@@ -195,7 +199,11 @@ async function loadEnrichedSlotSchedules(
   );
 
   const schedulePairs = [];
+  const scheduleIds = [];
   for (const schedule of allSchedules) {
+    if (schedule.examScheduleId != null) {
+      scheduleIds.push(Number(schedule.examScheduleId));
+    }
     const fallback = fallbackMap.get(Number(schedule.subjectId)) || {};
     const batchId =
       schedule.batchId ??
@@ -212,14 +220,46 @@ async function loadEnrichedSlotSchedules(
     }
   }
 
-  const studentCountMap =
-    await examinationSessionSlotRepository.countStudentsByBatchAndTermPairs(
+  const canCheckMappedCounts =
+    typeof examinationSessionStudentSubjectRepository.hasMappingsForExaminationSession ===
+      "function" &&
+    typeof examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds ===
+      "function";
+
+  const [studentCountMap, sessionUsesMappings] = await Promise.all([
+    examinationSessionSlotRepository.countStudentsByBatchAndTermPairs(
       schedulePairs,
       options,
-    );
+    ),
+    canCheckMappedCounts && examinationSessionId
+      ? examinationSessionStudentSubjectRepository.hasMappingsForExaminationSession(
+          examinationSessionId,
+          options,
+        )
+      : Promise.resolve(false),
+  ]);
+
+  const mappedScheduleCountMap =
+    sessionUsesMappings && scheduleIds.length
+      ? await examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds(
+          scheduleIds,
+          options,
+        )
+      : new Map();
 
   for (const slot of slots) {
     slot.schedules = slot.schedules.map((schedule) => {
+      const schedId =
+        schedule.examScheduleId != null
+          ? Number(schedule.examScheduleId)
+          : null;
+      if (sessionUsesMappings && schedId) {
+        return buildScheduleRow(
+          schedule,
+          mappedScheduleCountMap.get(schedId) ?? 0,
+          fallbackMap,
+        );
+      }
       const fallback = fallbackMap.get(Number(schedule.subjectId)) || {};
       const batchId =
         schedule.batchId ??
@@ -325,11 +365,21 @@ async function buildUnscheduledSchedules(
     }
   }
 
-  const unscheduledCountMap =
-    await examinationSessionSlotRepository.countStudentsByBatchAndTermPairs(
-      unscheduledPairs,
-      options,
-    );
+  const sessionUsesMappings =
+    typeof examinationSessionStudentSubjectRepository.hasMappingsForExaminationSession ===
+      "function" && examinationSessionId
+      ? await examinationSessionStudentSubjectRepository.hasMappingsForExaminationSession(
+          examinationSessionId,
+          options,
+        )
+      : false;
+
+  const unscheduledCountMap = sessionUsesMappings
+    ? new Map()
+    : await examinationSessionSlotRepository.countStudentsByBatchAndTermPairs(
+        unscheduledPairs,
+        options,
+      );
 
   const unscheduled = [];
   for (const sub of subjectsList) {
@@ -343,9 +393,12 @@ async function buildUnscheduledSchedules(
       batchId != null && term != null
         ? `${Number(batchId)}_${Number(term)}`
         : null;
-    const studentCount = countKey
-      ? unscheduledCountMap.get(countKey) ?? (sub.studentCount || 0)
-      : sub.studentCount || 0;
+    const studentCount =
+      sessionUsesMappings && sub.examScheduleId != null
+        ? sub.studentCount || 0
+        : countKey
+          ? unscheduledCountMap.get(countKey) ?? (sub.studentCount || 0)
+          : sub.studentCount || 0;
 
     const curriculumSubjectTermMapping =
       sub.curriculumSubjectTermMapping ||
@@ -358,10 +411,11 @@ async function buildUnscheduledSchedules(
         : null);
 
     unscheduled.push({
-      examScheduleId: null,
+      examScheduleId: sub.examScheduleId ?? null,
       examinationSessionId: Number(examinationSessionId),
       subjectId: sub.subjectId,
       batchId,
+      assessmentPlanSubjectMappingId: sub.assessmentPlanSubjectMappingId ?? null,
       curriculumSubjectTermMappingId: cstmId,
       curriculumBatchTermMappingId: cstmId,
       curriculumSubjectTermMapping,
@@ -373,6 +427,7 @@ async function buildUnscheduledSchedules(
       type: null,
       duration: null,
       examinationSessionSlotId: null,
+      scheduledStatus: sub.scheduledStatus || EXAM_SCHEDULE_STATUS.UNSCHEDULED,
       subjectSchedule: {
         subjectId: sub.subjectId,
         subjectName: sub.subjectName || null,

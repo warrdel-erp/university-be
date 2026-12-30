@@ -1,6 +1,7 @@
 import { Op, fn, col } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 
 const studentListAttributes = [
   "studentId",
@@ -137,7 +138,10 @@ export async function findExamSchedulesByExaminationSessionId(
   examinationSessionId,
   filters = {},
 ) {
-  const where = { examinationSessionId: Number(examinationSessionId) };
+  const where = {
+    examinationSessionId: Number(examinationSessionId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
 
   if (filters.batchIds?.length) {
     where.batchId = { [Op.in]: filters.batchIds };
@@ -277,6 +281,7 @@ export async function countExamSchedulesByExaminationSessionId(
   return scoped(model.examScheduleModel).count({
     where: {
       examinationSessionId: Number(examinationSessionId),
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     },
   });
 }
@@ -334,7 +339,10 @@ export async function findExamScheduleContextsByExaminationSessionId(
   examinationSessionId,
 ) {
   return scoped(model.examScheduleModel).findAll({
-    where: { examinationSessionId: Number(examinationSessionId) },
+    where: {
+      examinationSessionId: Number(examinationSessionId),
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+    },
     attributes: [
       "examScheduleId",
       "batchId",

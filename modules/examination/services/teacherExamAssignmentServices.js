@@ -3,6 +3,7 @@ import * as model from "../../../models/index.js";
 import { scoped } from "../../../utility/scoped.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { EXAM_SCHEDULE_STATUS } from "../../../constant.js";
 
 async function resolveEmployeeIdFromUserId(userId) {
   const parsedUserId = Number(userId);
@@ -34,13 +35,24 @@ export async function assignExam(data, options = {}) {
 
     if (examScheduleId) {
       schedule = await scoped(model.examScheduleModel).findByPk(examScheduleId, {
-        attributes: ["examScheduleId", "examinationSessionId"],
+        attributes: ["examScheduleId", "examinationSessionId", "scheduledStatus"],
         transaction: opts.transaction,
       });
 
       if (!schedule) {
         const error = new Error("Exam schedule not found.");
         error.statusCode = 404;
+        throw error;
+      }
+
+      if (
+        schedule.scheduledStatus === EXAM_SCHEDULE_STATUS.CANCEL ||
+        schedule.scheduledStatus === EXAM_SCHEDULE_STATUS.END
+      ) {
+        const error = new Error(
+          `Cannot assign teacher to an exam schedule with status '${schedule.scheduledStatus}'.`,
+        );
+        error.statusCode = 400;
         throw error;
       }
     } else {
@@ -77,18 +89,47 @@ export async function assignExam(data, options = {}) {
         data.subjectComponentMappingId != null && Number.isFinite(Number(data.subjectComponentMappingId))
           ? Number(data.subjectComponentMappingId)
           : null;
+      const assessmentPlanSubjectMappingId =
+        data.assessmentPlanSubjectMappingId != null && Number.isFinite(Number(data.assessmentPlanSubjectMappingId))
+          ? Number(data.assessmentPlanSubjectMappingId)
+          : null;
 
       const placeholderWhere = {
         examinationSessionId: sessionId,
         subjectId,
         ...(cstmId != null ? { curriculumSubjectTermMappingId: cstmId } : {}),
+        ...(batchId != null ? { batchId } : {}),
       };
 
       schedule = await scoped(model.examScheduleModel).findOne({
         where: placeholderWhere,
-        attributes: ["examScheduleId", "examinationSessionId"],
+        attributes: ["examScheduleId", "examinationSessionId", "scheduledStatus"],
         transaction: opts.transaction,
       });
+
+      if (!schedule && batchId != null) {
+        schedule = await scoped(model.examScheduleModel).findOne({
+          where: {
+            examinationSessionId: sessionId,
+            subjectId,
+            ...(cstmId != null ? { curriculumSubjectTermMappingId: cstmId } : {}),
+          },
+          attributes: ["examScheduleId", "examinationSessionId", "scheduledStatus"],
+          transaction: opts.transaction,
+        });
+      }
+
+      if (
+        schedule &&
+        (schedule.scheduledStatus === EXAM_SCHEDULE_STATUS.CANCEL ||
+          schedule.scheduledStatus === EXAM_SCHEDULE_STATUS.END)
+      ) {
+        const error = new Error(
+          `Cannot assign teacher to an exam schedule with status '${schedule.scheduledStatus}'.`,
+        );
+        error.statusCode = 400;
+        throw error;
+      }
 
       if (!schedule) {
         schedule = await scoped(model.examScheduleModel).create(
@@ -98,12 +139,14 @@ export async function assignExam(data, options = {}) {
             batchId,
             term,
             curriculumSubjectTermMappingId: cstmId,
+            assessmentPlanSubjectMappingId,
             subjectComponentMappingId,
             type: data.type || "Theory",
             examinationSessionSlotId: null,
             examDate: null,
             examTime: null,
             duration: null,
+            scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
             createdBy: data.createdBy,
             updatedBy: data.updatedBy,
           },

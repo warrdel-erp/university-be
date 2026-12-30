@@ -66,13 +66,34 @@ export async function updateExamSchedule(req, res) {
 export async function deleteExamSchedule(req, res) {
   try {
     const { examScheduleId } = req.query;
-    await examStructureScheduleServices.deleteExamSchedule(examScheduleId);
+    await examStructureScheduleServices.deleteExamSchedule(
+      examScheduleId,
+      req.user?.userId ?? null,
+    );
     return SuccessResponse(res, 200, "Exam schedule deleted successfully");
   } catch (error) {
     return ErrorResponse(
       res,
       error.statusCode || 500,
       error.message || "Failed to delete exam schedule",
+    );
+  }
+}
+
+export async function updateExamScheduleStatus(req, res) {
+  try {
+    const { examScheduleId, scheduledStatus } = req.body;
+    const updated = await examStructureScheduleServices.updateExamScheduleStatus({
+      examScheduleId,
+      scheduledStatus,
+      updatedBy: req.user?.userId ?? null,
+    });
+    return SuccessResponse(res, 200, "Exam schedule status updated successfully", updated);
+  } catch (error) {
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Failed to update exam schedule status",
     );
   }
 }
@@ -89,7 +110,7 @@ export async function addExamSchedule(req, res) {
     );
     res.status(201).json({ message: "Exam schedule created successfully", examSchedule });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(error.statusCode || 500).json({ error: error.message });
   }
 }
 

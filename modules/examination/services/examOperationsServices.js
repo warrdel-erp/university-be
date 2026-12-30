@@ -3,6 +3,7 @@ import * as examOperationsRepository from "../repository/examOperationsRepositor
 import * as examinationSessionRepository from "../repository/examinationSessionRepository.js";
 import { formatDateKey } from "../../../utility/dateFormat.js";
 import { resolveSelectionCombinations } from "../../../utility/examScheduleSelection.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 
 function operationKey(classRoomSectionId, examDate, examinationSessionSlotId) {
   return `${Number(classRoomSectionId)}_${formatDateKey(examDate)}_${Number(examinationSessionSlotId)}`;
@@ -89,6 +90,7 @@ function buildInvigilatorCount(added) {
 async function resolveScheduleFilters(query) {
   const scheduleWhere = {
     examinationSessionId: Number(query.examinationSessionId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (query.examDate) {
     scheduleWhere.examDate = query.examDate;

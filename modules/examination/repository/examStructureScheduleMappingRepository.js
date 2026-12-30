@@ -3,6 +3,11 @@ import * as model from "../../../models/index.js";
 import { Op } from "sequelize";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { classSectionTermsInclude } from "../../../utility/classSectionIncludes.js";
+import {
+  EXAM_SCHEDULE_STATUS,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 
 async function assertScopedExamSchedule(examScheduleId, options = {}) {
   const { transaction, attributes = ['examScheduleId'] } = options;
@@ -140,10 +145,16 @@ export async function findScopedExamScheduleById(examScheduleId, options = {}) {
     attributes: options.attributes || [
       "examScheduleId",
       "published",
+      "scheduledStatus",
       "examDate",
+      "examTime",
+      "duration",
+      "maximumMarks",
+      "type",
       "examinationSessionSlotId",
       "batchId",
       "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
       "examinationSessionId",
       "subjectId",
       "term",
@@ -177,6 +188,88 @@ export async function countAllocatedSeatsByExamScheduleId(
     ],
     transaction: options.transaction,
   });
+}
+
+export async function hasOperationalActivityForSchedule(
+  examScheduleId,
+  options = {},
+) {
+  const id = Number(examScheduleId);
+  const [attendanceCount, sheetCount] = await Promise.all([
+    model.examAttendanceModel?.count
+      ? scoped(model.examAttendanceModel).count({
+          where: {
+            examScheduleId: id,
+            attendanceStatus: { [Op.ne]: "PENDING" },
+          },
+          transaction: options.transaction,
+        })
+      : 0,
+    model.answerSheetQrModel?.count
+      ? scoped(model.answerSheetQrModel).count({
+          where: {
+            examScheduleId: id,
+            [Op.or]: [
+              { fileUploadId: { [Op.ne]: null } },
+              { markingStatus: "submit" },
+            ],
+          },
+          transaction: options.transaction,
+        })
+      : 0,
+  ]);
+  return Number(attendanceCount) > 0 || Number(sheetCount) > 0;
+}
+
+export async function hasTeacherOrQuestionPaperForSchedule(
+  examScheduleId,
+  options = {},
+) {
+  const id = Number(examScheduleId);
+  const [teacherCount, qpCount] = await Promise.all([
+    model.teacherExamAssignmentModel?.count
+      ? scoped(model.teacherExamAssignmentModel).count({
+          where: { examScheduleId: id },
+          transaction: options.transaction,
+        })
+      : 0,
+    model.questionPaperModel?.count
+      ? scoped(model.questionPaperModel).count({
+          where: { examScheduleId: id },
+          transaction: options.transaction,
+        })
+      : 0,
+  ]);
+  return Number(teacherCount) > 0 || Number(qpCount) > 0;
+}
+
+export async function clearRoomsAndSeatsForSchedule(
+  examScheduleId,
+  options = {},
+) {
+  const id = Number(examScheduleId);
+  const roomCapacities = await model.examScheduleRoomCapacityModel.findAll({
+    where: { examScheduleId: id },
+    attributes: ["examScheduleRoomCapacityId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+  const rcIds = roomCapacities
+    .map((r) => Number(r.examScheduleRoomCapacityId))
+    .filter(Boolean);
+
+  if (rcIds.length > 0) {
+    await model.studentExamSeatModel.destroy({
+      where: { examScheduleRoomCapacityId: { [Op.in]: rcIds } },
+      transaction: options.transaction,
+      individualHooks: true,
+    });
+    await model.examScheduleRoomCapacityModel.destroy({
+      where: { examScheduleRoomCapacityId: { [Op.in]: rcIds } },
+      transaction: options.transaction,
+      individualHooks: true,
+    });
+  }
 }
 
 export async function deleteExamSchedule(examScheduleId, options = {}) {
@@ -234,6 +327,7 @@ export async function findConflictingExamForStudentCohort({
     attributes: ["examScheduleId", "examDate", "examTime", "duration", "subjectId"],
     where: {
       examDate,
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       ...(batchId && { batchId: Number(batchId) }),
       ...(term != null && { term: Number(term) }),
       ...(excludeExamScheduleId && {
@@ -302,24 +396,86 @@ export async function addExamSchedule(examDetail, options = {}) {
       throw new Error("No examination session found for the selected exam date.");
     }
 
-    const existingPlaceholder = await scoped(model.examScheduleModel).findOne({
-      where: {
-        examinationSessionId: examinationSession.examinationSessionId,
-        subjectId: Number(examDetail.subjectId),
-        examDate: null,
-        examTime: null,
-        ...(examDetail.curriculumSubjectTermMappingId != null
-          ? { curriculumSubjectTermMappingId: Number(examDetail.curriculumSubjectTermMappingId) }
-          : {}),
-      },
-      transaction: options.transaction,
-    });
+    const { examScheduleId: targetScheduleId, ...scheduleFields } = examDetail;
+
+    let existingPlaceholder = null;
+    if (targetScheduleId != null) {
+      existingPlaceholder = await scoped(model.examScheduleModel).findOne({
+        where: {
+          examScheduleId: Number(targetScheduleId),
+          examinationSessionId: examinationSession.examinationSessionId,
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+        },
+        transaction: options.transaction,
+      });
+    }
+
+    if (!existingPlaceholder && scheduleFields.assessmentPlanSubjectMappingId != null) {
+      existingPlaceholder = await scoped(model.examScheduleModel).findOne({
+        where: {
+          examinationSessionId: examinationSession.examinationSessionId,
+          assessmentPlanSubjectMappingId: Number(
+            scheduleFields.assessmentPlanSubjectMappingId,
+          ),
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+        },
+        transaction: options.transaction,
+      });
+    }
+
+    if (!existingPlaceholder) {
+      existingPlaceholder = await scoped(model.examScheduleModel).findOne({
+        where: {
+          examinationSessionId: examinationSession.examinationSessionId,
+          subjectId: Number(scheduleFields.subjectId),
+          ...(scheduleFields.batchId != null
+            ? { batchId: Number(scheduleFields.batchId) }
+            : {}),
+          ...(scheduleFields.curriculumSubjectTermMappingId != null
+            ? {
+                curriculumSubjectTermMappingId: Number(
+                  scheduleFields.curriculumSubjectTermMappingId,
+                ),
+              }
+            : {}),
+          [Op.or]: [
+            { scheduledStatus: { [Op.in]: EXAM_SCHEDULE_INACTIVE_STATUSES } },
+            { examDate: null, examTime: null },
+          ],
+        },
+        transaction: options.transaction,
+      });
+    }
+
+    if (!existingPlaceholder && scheduleFields.batchId != null) {
+      existingPlaceholder = await scoped(model.examScheduleModel).findOne({
+        where: {
+          examinationSessionId: examinationSession.examinationSessionId,
+          subjectId: Number(scheduleFields.subjectId),
+          ...(scheduleFields.curriculumSubjectTermMappingId != null
+            ? {
+                curriculumSubjectTermMappingId: Number(
+                  scheduleFields.curriculumSubjectTermMappingId,
+                ),
+              }
+            : {}),
+          [Op.or]: [
+            { scheduledStatus: { [Op.in]: EXAM_SCHEDULE_INACTIVE_STATUSES } },
+            { examDate: null, examTime: null },
+          ],
+        },
+        transaction: options.transaction,
+      });
+    }
 
     if (existingPlaceholder) {
       await existingPlaceholder.update(
         {
-          ...examDetail,
+          ...scheduleFields,
           examinationSessionId: examinationSession.examinationSessionId,
+          scheduledStatus:
+            scheduleFields.scheduledStatus || EXAM_SCHEDULE_STATUS.SCHEDULED,
+          published: false,
         },
         { transaction: options.transaction },
       );
@@ -328,8 +484,10 @@ export async function addExamSchedule(examDetail, options = {}) {
 
     return await scoped(model.examScheduleModel).create(
       {
-        ...examDetail,
+        ...scheduleFields,
         examinationSessionId: examinationSession.examinationSessionId,
+        scheduledStatus:
+          scheduleFields.scheduledStatus || EXAM_SCHEDULE_STATUS.SCHEDULED,
       },
       { transaction: options.transaction },
     );
@@ -368,26 +526,85 @@ export async function getExamDetailByStudentId(studentId) {
     if (!student) return null;
 
     const plain = student.get ? student.get({ plain: true }) : student;
+    const scheduleInclude = [
+      {
+        model: model.subjectModel,
+        as: "subjectSchedule",
+        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+      },
+      {
+        model: model.examSetupTypeModel,
+        as: "examSetupTypeSchedule",
+        attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+        where: { isPublish: true },
+        required: false,
+      },
+    ];
+
+    if (
+      model.examinationSessionStudentSubjectModel?.findAll &&
+      model.examinationSessionStudentModel?.findAll
+    ) {
+      const mappedRows = await scoped(
+        model.examinationSessionStudentSubjectModel,
+      ).findAll({
+        where: { isActive: true },
+        attributes: ["examScheduleId"],
+        include: [
+          {
+            model: model.examinationSessionStudentModel,
+            as: "examinationSessionStudent",
+            required: true,
+            attributes: [],
+            where: {
+              studentId: Number(studentId),
+              isActive: true,
+            },
+          },
+        ],
+        raw: true,
+      });
+
+      const mappedScheduleIds = [
+        ...new Set(
+          (mappedRows || [])
+            .map((r) => Number(r.examScheduleId))
+            .filter((id) => id > 0),
+        ),
+      ];
+
+      if (mappedScheduleIds.length > 0) {
+        const mappedSchedules = await scoped(model.examScheduleModel).findAll({
+          where: {
+            examScheduleId: { [Op.in]: mappedScheduleIds },
+            scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+          },
+          attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
+          include: scheduleInclude,
+        });
+        plain.studentClassSectionTerm = {
+          ...(plain.studentClassSectionTerm || {
+            classSectionTermId: plain.classSectionTermId ?? null,
+            term: null,
+          }),
+          examSchedules: mappedSchedules,
+        };
+        return plain;
+      }
+    }
+
     const term = plain.studentClassSectionTerm?.term;
     if (term == null) return student;
 
     const examSchedules = await scoped(model.examScheduleModel).findAll({
-      where: { term: Number(term) },
+      where: {
+        term: Number(term),
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+      },
       attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-      include: [
-        {
-          model: model.subjectModel,
-          as: "subjectSchedule",
-          attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-        },
-        {
-          model: model.examSetupTypeModel,
-          as: "examSetupTypeSchedule",
-          attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
-          where: { isPublish: true },
-          required: true,
-        },
-      ],
+      include: scheduleInclude.map((inc) =>
+        inc.as === "examSetupTypeSchedule" ? { ...inc, required: true } : inc,
+      ),
     });
 
     plain.studentClassSectionTerm = {

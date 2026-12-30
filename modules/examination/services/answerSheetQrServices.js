@@ -5,6 +5,7 @@ import { buildScope, scoped } from "../../../utility/scoped.js";
 import * as answerSheetQrRepository from "../repository/answerSheetQrRepository.js";
 import * as answerSheetAnnotationRepository from "../repository/answerSheetAnnotationRepository.js";
 import * as examinationSessionRepository from "../repository/examinationSessionRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { buildTermName } from "../../../utility/courseTerms.js";
 import * as s3Helper from "../../../utility/s3Helper.js";
@@ -376,6 +377,31 @@ export async function mapAnswerSheetQr(qr, studentId, examScheduleId) {
             const err = new Error("Student does not have a hall ticket for this examination session.");
             err.statusCode = 400;
             throw err;
+          }
+        }
+
+        if (
+          examSchedule.examinationSessionId != null &&
+          typeof examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents ===
+            "function"
+        ) {
+          const mappedRes =
+            await examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents(
+              examSchedule.examinationSessionId,
+              [studentId],
+              { transaction },
+            );
+          if (mappedRes?.hasSessionMappings) {
+            const mappedSet = mappedRes.scheduleIdsByStudentId.get(
+              Number(studentId),
+            );
+            if (!mappedSet || !mappedSet.has(Number(examScheduleId))) {
+              const err = new Error(
+                "Student is not mapped to this exam schedule in the examination session.",
+              );
+              err.statusCode = 400;
+              throw err;
+            }
           }
         }
 

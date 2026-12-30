@@ -24,7 +24,7 @@ describe("Option A: Permanent Roll Number Auto-Syncs Hall Tickets & Retires Temp
       update: ticketUpdateSpy,
     };
     const mockEligInstance = {
-      examinationSessionEligibilityId: 11,
+      examinationSessionStudentId: 11,
       studentId: 2289,
       temporaryRollNumber: "TMP-2",
       status: ELIGIBILITY_STATUS.BLOCKED,
@@ -41,8 +41,8 @@ describe("Option A: Permanent Roll Number Auto-Syncs Hall Tickets & Retires Temp
         rawAttributes: {},
         findAll: jest.fn(async () => [mockTicketInstance]),
       },
-      examinationSessionEligibilityModel: {
-        tableName: "examination_session_eligibility",
+      examinationSessionStudentModel: {
+        tableName: "examination_session_student",
         scopeConfig: { university: true, institute: true },
         rawAttributes: {},
         findAll: jest.fn(async () => [mockEligInstance]),

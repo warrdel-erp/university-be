@@ -2,7 +2,12 @@ import { Op, fn, col } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import * as examinationSessionRepository from "./examinationSessionRepository.js";
-import { QUESTION_STATUS } from "../../../constant.js";
+import {
+  QUESTION_STATUS,
+  EXAM_SCHEDULE_STATUS,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 
 const toInt = (val) => (Number.isFinite(Number(val)) ? Number(val) : 0);
 
@@ -190,12 +195,18 @@ export async function getOverviewMetrics({ examinationSessionId, today } = {}) {
 
   const scheduleRows = await scoped(model.examScheduleModel).findAll({
     where: { examinationSessionId: { [Op.in]: sessionIds } },
-    attributes: ["examScheduleId", "examDate", "examinationSessionSlotId", "published"],
+    attributes: ["examScheduleId", "examDate", "examinationSessionSlotId", "published", "scheduledStatus"],
     raw: true,
   });
 
-  const allScheduleIds = scheduleRows.map((sch) => Number(sch.examScheduleId));
-  const scheduledRows = scheduleRows.filter((sch) => sch.examDate != null);
+  const allScheduleIds = scheduleRows
+    .filter((sch) => sch.scheduledStatus !== EXAM_SCHEDULE_STATUS.CANCEL)
+    .map((sch) => Number(sch.examScheduleId));
+  const scheduledRows = scheduleRows.filter(
+    (sch) =>
+      sch.examDate != null &&
+      !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(sch.scheduledStatus),
+  );
   const { scheduleIds, dates, slotIds } = extractScheduleLookups(scheduledRows);
   let upcoming = 0;
   let completed = 0;
@@ -221,9 +232,9 @@ export async function getOverviewMetrics({ examinationSessionId, today } = {}) {
     resGenerated,
     resPublished,
   ] = await Promise.all([
-    scoped(model.examinationSessionEligibilityModel).findAll({
-      where: { examinationSessionId: { [Op.in]: sessionIds } },
-      attributes: ["status", [fn("COUNT", col("examination_session_eligibility_id")), "cnt"]],
+    scoped(model.examinationSessionStudentModel).findAll({
+      where: { examinationSessionId: { [Op.in]: sessionIds }, isActive: true },
+      attributes: ["status", [fn("COUNT", col("examination_session_student_id")), "cnt"]],
       group: ["status"],
       raw: true,
     }),
@@ -333,6 +344,7 @@ export async function getSessionBatchMetrics(sessionIds = []) {
       where: {
         examinationSessionId: { [Op.in]: sessionIds },
         examDate: { [Op.ne]: null },
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       },
       attributes: ["examinationSessionId", "published", [fn("COUNT", col("exam_schedule_id")), "cnt"]],
       group: ["examinationSessionId", "published"],
@@ -374,9 +386,9 @@ export async function getSessionBatchMetrics(sessionIds = []) {
       group: ["examinationSessionId"],
       raw: true,
     }),
-    scoped(model.examinationSessionEligibilityModel).findAll({
-      where: { examinationSessionId: { [Op.in]: sessionIds } },
-      attributes: ["examinationSessionId", "status", [fn("COUNT", col("examination_session_eligibility_id")), "cnt"]],
+    scoped(model.examinationSessionStudentModel).findAll({
+      where: { examinationSessionId: { [Op.in]: sessionIds }, isActive: true },
+      attributes: ["examinationSessionId", "status", [fn("COUNT", col("examination_session_student_id")), "cnt"]],
       group: ["examinationSessionId", "status"],
       raw: true,
     }),
@@ -451,14 +463,20 @@ export async function getCriticalActionInputs({ examinationSessionId, today } = 
 
   const allSchedules = await scoped(model.examScheduleModel).findAll({
     where: { examinationSessionId: { [Op.in]: sessionIds } },
-    attributes: ["examScheduleId", "examinationSessionId", "examDate", "examTime", "examinationSessionSlotId", "published", "subjectId"],
+    attributes: ["examScheduleId", "examinationSessionId", "examDate", "examTime", "examinationSessionSlotId", "published", "scheduledStatus", "subjectId"],
     include: [{ model: model.subjectModel, as: "subjectSchedule", attributes: ["subjectId", "subjectName", "subjectCode"], required: false }],
     raw: true,
     nest: true,
   });
 
-  const allScheduleIds = allSchedules.map((s) => Number(s.examScheduleId));
-  const schedules = allSchedules.filter((s) => s.examDate != null);
+  const allScheduleIds = allSchedules
+    .filter((s) => s.scheduledStatus !== EXAM_SCHEDULE_STATUS.CANCEL)
+    .map((s) => Number(s.examScheduleId));
+  const schedules = allSchedules.filter(
+    (s) =>
+      s.examDate != null &&
+      !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(s.scheduledStatus),
+  );
   const { scheduleIds, dates, slotIds } = extractScheduleLookups(schedules);
 
   const [
@@ -495,9 +513,9 @@ export async function getCriticalActionInputs({ examinationSessionId, today } = 
           raw: true,
         })
       : [],
-    scoped(model.examinationSessionEligibilityModel).findAll({
-      where: { examinationSessionId: { [Op.in]: sessionIds }, status: { [Op.in]: ["REVIEW", "BLOCKED"] } },
-      attributes: ["examinationSessionId", "status", [fn("COUNT", col("examination_session_eligibility_id")), "cnt"]],
+    scoped(model.examinationSessionStudentModel).findAll({
+      where: { examinationSessionId: { [Op.in]: sessionIds }, isActive: true, status: { [Op.in]: ["REVIEW", "BLOCKED"] } },
+      attributes: ["examinationSessionId", "status", [fn("COUNT", col("examination_session_student_id")), "cnt"]],
       group: ["examinationSessionId", "status"],
       raw: true,
     }),
@@ -545,7 +563,10 @@ export async function getTimelineRecords({ examinationSessionId, startDate, endD
   const sessionIds = sessions.map((s) => Number(s.examinationSessionId));
   if (!sessionIds.length) return { sessions: [], schedules: [], seatCountMap: new Map() };
 
-  const scheduleWhere = { examinationSessionId: { [Op.in]: sessionIds } };
+  const scheduleWhere = {
+    examinationSessionId: { [Op.in]: sessionIds },
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   if (startDate && endDate) scheduleWhere.examDate = { [Op.between]: [startDate, endDate] };
   else if (startDate) scheduleWhere.examDate = { [Op.gte]: startDate };
   else if (endDate) scheduleWhere.examDate = { [Op.lte]: endDate };
@@ -617,6 +638,7 @@ export async function getPublishHistoryRecords({ examinationSessionId, publishTy
             examinationSessionId: { [Op.in]: sessionIds },
             published: true,
             examDate: { [Op.ne]: null },
+            scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
             ...dateFilter("updatedAt"),
           },
           attributes: ["examScheduleId", "examinationSessionId", "examDate", "examTime", "term", "updatedBy", "updatedAt"],
@@ -680,17 +702,28 @@ export async function getOperationalHealthMetrics({ examinationSessionId, examDa
     };
   }
 
-  const scheduleWhere = { examinationSessionId: { [Op.in]: sessionIds } };
+  const scheduleWhere = {
+    examinationSessionId: { [Op.in]: sessionIds },
+    scheduledStatus: { [Op.notIn]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+  };
   if (examDate) scheduleWhere.examDate = examDate;
 
   const allSchedules = await scoped(model.examScheduleModel).findAll({
     where: scheduleWhere,
-    attributes: ["examScheduleId", "examinationSessionId", "examDate", "examinationSessionSlotId", "published"],
+    attributes: ["examScheduleId", "examinationSessionId", "examDate", "examinationSessionSlotId", "published", "scheduledStatus"],
     raw: true,
   });
 
-  const allScheduleIds = allSchedules.map((s) => Number(s.examScheduleId));
-  const schedules = examDate ? allSchedules : allSchedules.filter((s) => s.examDate != null);
+  const allScheduleIds = allSchedules
+    .filter((s) => s.scheduledStatus !== EXAM_SCHEDULE_STATUS.CANCEL)
+    .map((s) => Number(s.examScheduleId));
+  const schedules = examDate
+    ? allSchedules.filter((s) => !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(s.scheduledStatus))
+    : allSchedules.filter(
+        (s) =>
+          s.examDate != null &&
+          !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(s.scheduledStatus),
+      );
   const { scheduleIds, dates, slotIds } = extractScheduleLookups(schedules);
 
   const [coverage, bundles, questionPapers, attendanceRows, hallTickets, eligibilityRows, answerSheetRows, resultRows] =
@@ -722,9 +755,9 @@ export async function getOperationalHealthMetrics({ examinationSessionId, examDa
         attributes: ["id", "isPublished", "isBlocked"],
         raw: true,
       }),
-      scoped(model.examinationSessionEligibilityModel).findAll({
-        where: { examinationSessionId: { [Op.in]: sessionIds } },
-        attributes: ["status", [fn("COUNT", col("examination_session_eligibility_id")), "cnt"]],
+      scoped(model.examinationSessionStudentModel).findAll({
+        where: { examinationSessionId: { [Op.in]: sessionIds }, isActive: true },
+        attributes: ["status", [fn("COUNT", col("examination_session_student_id")), "cnt"]],
         group: ["status"],
         raw: true,
       }),

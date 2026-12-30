@@ -222,6 +222,7 @@ export const AUDIT_EVENTS = Object.freeze({
     // ─── Exam Schedule ────────────────────────────────────────────────
     EXAM_SCHEDULE_CREATE                         : "Exam Schedule Create",
     EXAM_SCHEDULE_UPDATE                         : "Exam Schedule Update",
+    EXAM_SCHEDULE_STATUS_UPDATE                  : "Exam Schedule Status Update",
     EXAM_SCHEDULE_DELETE                         : "Exam Schedule Delete",
 
     // ─── Examination Session ──────────────────────────────────────────
@@ -298,6 +299,8 @@ export const AUDIT_EVENTS = Object.freeze({
     EXAMINATION_SESSION_TERM_CREATE              : "Examination Session Term Create",
     EXAMINATION_SESSION_TERM_DELETE              : "Examination Session Term Delete",
     EXAMINATION_SESSION_STUDENTS_STATUS_UPDATE   : "Examination Session Students Status Update",
+    EXAMINATION_SESSION_STUDENT_SUBJECTS_SYNC    : "Examination Session Student Subjects Sync",
+    EXAMINATION_SESSION_STUDENT_SUBJECTS_UPDATE  : "Examination Session Student Subjects Update",
     EXAMINATION_SESSION_MARKS_SAVE               : "Examination Session Marks Save",
     EXAMINATION_SESSION_MARKS_STATUS_UPDATE      : "Examination Session Marks Status Update",
 

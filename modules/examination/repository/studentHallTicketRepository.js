@@ -6,10 +6,12 @@ import { getTenantStore } from "../../../utility/requestContext.js";
 import { studentClassSectionTermWithSectionInclude } from "../../../utility/classSectionIncludes.js";
 import { expandClassSectionTermIdsByTerms } from "../../../modules/student/repository/studentCountRepository.js";
 import * as examinationSessionRepository from "./examinationSessionRepository.js";
+import * as examinationSessionStudentSubjectRepository from "./examinationSessionStudentSubjectRepository.js";
 import * as acedmicYearRepository from "../../../modules/academics/repository/acedmicYearRepository.js";
 import {
   ELIGIBILITY_STATUS,
   HALL_TICKET_STUDENT_QUERY_PURPOSE,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
 } from "../../../constant.js";
 import {
   normalizeEligibilityStatuses,
@@ -275,7 +277,7 @@ function buildStudentFilters(filters, termIds) {
     studentWhere[Op.or] = [
       { scholarNumber: { [Op.like]: search } },
       { rollNumber: { [Op.like]: search } },
-      { "$examinationSessionEligibilities.temporary_roll_number$": { [Op.like]: search } },
+      { "$examinationSessionStudents.temporary_roll_number$": { [Op.like]: search } },
       { firstName: { [Op.like]: search } },
       { middleName: { [Op.like]: search } },
       { lastName: { [Op.like]: search } },
@@ -285,13 +287,20 @@ function buildStudentFilters(filters, termIds) {
   return studentWhere;
 }
 
-function buildSessionTermFilter(termIds, historyStudentIds) {
-  return {
-    [Op.or]: [
-      { classSectionTermId: { [Op.in]: termIds } },
-      { studentId: { [Op.in]: historyStudentIds } },
-    ],
-  };
+function buildSessionTermFilter(termIds, historyStudentIds, additionalStudentIds = []) {
+  const clauses = [];
+  if (termIds.length > 0) {
+    clauses.push({ classSectionTermId: { [Op.in]: termIds } });
+  }
+  if (historyStudentIds.length > 0) {
+    clauses.push({ studentId: { [Op.in]: historyStudentIds } });
+  }
+  if (additionalStudentIds.length > 0) {
+    clauses.push({ studentId: { [Op.in]: additionalStudentIds } });
+  }
+  return clauses.length > 0
+    ? { [Op.or]: clauses }
+    : { studentId: { [Op.in]: [] } };
 }
 
 function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWhere, filters) {
@@ -347,13 +356,18 @@ function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWher
       ],
     },
     {
-      model: model.examinationSessionEligibilityModel,
-      as: "examinationSessionEligibilities",
+      model: model.examinationSessionStudentModel,
+      as: "examinationSessionStudents",
       required: requireEligibility,
       where: eligibilityWhere,
       attributes: [
+        "examinationSessionStudentId",
         "examinationSessionId",
+        "classSectionTermId",
+        "examinationSessionTermId",
         "status",
+        "isActive",
+        "isAddedAdditionally",
         "reviewReason",
         "academicYearId",
         "temporaryRollNumber",
@@ -440,7 +454,7 @@ function resolveStudentAttributes(purpose) {
   return LIST_STUDENT_ATTRIBUTES;
 }
 
-function mapStudentRowResult(raw, termIdSet, termToEstMap) {
+function mapStudentRowResult(raw, termIdSet, termToEstMap, estTermByIdMap = {}) {
   let placementTermId = null;
   let placementTerm = null;
 
@@ -457,8 +471,27 @@ function mapStudentRowResult(raw, termIdSet, termToEstMap) {
     }
   }
 
+  const sessionStudent = raw.examinationSessionStudents?.[0] || null;
+  if (placementTermId === null && sessionStudent?.classSectionTermId != null) {
+    placementTermId = Number(sessionStudent.classSectionTermId);
+  }
+
+  const sessionStudentEstId =
+    sessionStudent?.examinationSessionTermId != null
+      ? Number(sessionStudent.examinationSessionTermId)
+      : null;
+
+  if (
+    placementTerm === null &&
+    sessionStudentEstId != null &&
+    estTermByIdMap[sessionStudentEstId] != null
+  ) {
+    placementTerm = estTermByIdMap[sessionStudentEstId];
+  }
+
   const estId =
-    placementTerm != null ? termToEstMap[Number(placementTerm)] : null;
+    sessionStudentEstId ??
+    (placementTerm != null ? (termToEstMap[Number(placementTerm)] ?? null) : null);
 
   return {
     student: raw,
@@ -510,6 +543,7 @@ export async function getSchedulesByExaminationSessionId(examinationSessionId, t
     where: {
       examinationSessionId,
       examDate: { [Op.ne]: null },
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     },
     attributes: ["examScheduleId", "examDate", "examTime"],
   });
@@ -559,6 +593,7 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
     where: {
       examinationSessionId,
       examDate: { [Op.ne]: null },
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       ...(term != null && { term }),
       ...(batchId != null && { batchId }),
     },
@@ -585,6 +620,7 @@ export async function getSchedulesWithSubjectsForExaminationSession(examinationS
   const fallbackWhere = {
     examinationSessionId,
     examDate: { [Op.ne]: null },
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   const andConditions = [];
   if (batchId != null) {
@@ -683,10 +719,17 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
   const termRows = await scoped(model.examinationSessionTermModel).findAll(termQueryOptions);
   const sessionTermNumbers = [];
   const sessionBatchIds = [];
+  const matchingEstIds = [];
   const termToEstMap = {};
+  const estTermByIdMap = {};
   for (const row of termRows) {
     const termNumber = Number(row.term);
+    const estId = Number(row.examinationSessionTermId);
     sessionTermNumbers.push(termNumber);
+    if (estId) {
+      matchingEstIds.push(estId);
+      estTermByIdMap[estId] = termNumber;
+    }
     termToEstMap[termNumber] = row.examinationSessionTermId;
     if (row.batchId != null) {
       sessionBatchIds.push(Number(row.batchId));
@@ -720,6 +763,37 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
     return isPaginated ? { rows: [], total: 0, page, limit, totalPages: 1 } : [];
   }
 
+  const additionalWhere = {
+    examinationSessionId: Number(examinationSessionId),
+    isAddedAdditionally: true,
+    isActive: true,
+  };
+  if ((filters.selections && filters.selections.length > 0) || filters.term != null) {
+    additionalWhere.examinationSessionTermId = { [Op.in]: matchingEstIds };
+  }
+  const additionalRows = await scoped(model.examinationSessionStudentModel).findAll({
+    where: additionalWhere,
+    attributes: ["studentId", "classSectionTermId", "examinationSessionTermId"],
+    raw: true,
+    transaction,
+  });
+  const additionalStudentIds = [];
+  const additionalByEstId = new Map();
+  const unassignedAdditionalIds = [];
+  for (const row of additionalRows || []) {
+    const sid = Number(row.studentId);
+    if (!sid) continue;
+    additionalStudentIds.push(sid);
+    if (row.examinationSessionTermId != null) {
+      const estId = Number(row.examinationSessionTermId);
+      const list = additionalByEstId.get(estId);
+      if (list) list.push(sid);
+      else additionalByEstId.set(estId, [sid]);
+    } else {
+      unassignedAdditionalIds.push(sid);
+    }
+  }
+
   let academicYearId = filters.academicYearId || examSession.academicYearId;
   if (!academicYearId) {
     const activeYear = await scoped(model.acedmicYearModel).findOne({
@@ -741,19 +815,22 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
   const termIdSet = new Set(termIds);
   const expandedGroups = expansion.expandedGroups || [];
 
-  if (!termIds.length) {
+  if (!termIds.length && !additionalStudentIds.length) {
     const page = Math.max(1, Number(filters.page) || 1);
     const limit = Math.max(1, Number(filters.limit) || 10);
     return isPaginated ? { rows: [], total: 0, page, limit, totalPages: 1 } : [];
   }
 
   // Fetch student IDs from history for the matched terms.
-  const historyMatchedRows = await model.studentClassSectionsHistoryModel.findAll({
-    attributes: ["studentId", "classSectionTermId"],
-    where: { classSectionTermId: { [Op.in]: termIds } },
-    raw: true,
-    transaction,
-  });
+  const historyMatchedRows =
+    termIds.length > 0
+      ? await model.studentClassSectionsHistoryModel.findAll({
+          attributes: ["studentId", "classSectionTermId"],
+          where: { classSectionTermId: { [Op.in]: termIds } },
+          raw: true,
+          transaction,
+        })
+      : [];
   const historyStudentIds = [];
   const historyByTermId = new Map();
   for (const row of historyMatchedRows) {
@@ -766,7 +843,11 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
   }
 
   const studentWhere = buildStudentFilters(filters, termIds);
-  const sessionTermFilter = buildSessionTermFilter(termIds, historyStudentIds);
+  const sessionTermFilter = buildSessionTermFilter(
+    termIds,
+    historyStudentIds,
+    additionalStudentIds,
+  );
   const combinedWhere = { [Op.and]: [studentWhere, sessionTermFilter] };
 
   if (filterCombinations.length > 0) {
@@ -808,6 +889,38 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
         }
       }
 
+      const additionalIdsForComb = [];
+      const additionalIdSet = new Set();
+      for (const tRow of termRows) {
+        const matchesCourse =
+          comb.courseId == null ||
+          tRow.courseId == null ||
+          Number(tRow.courseId) === Number(comb.courseId);
+        const matchesSession =
+          comb.sessionId == null ||
+          tRow.sessionId == null ||
+          Number(tRow.sessionId) === Number(comb.sessionId);
+        const matchesBatch =
+          comb.batchId == null ||
+          tRow.batchId == null ||
+          Number(tRow.batchId) === Number(comb.batchId);
+
+        if (
+          matchesCourse &&
+          matchesSession &&
+          matchesBatch &&
+          termSet.has(Number(tRow.term))
+        ) {
+          const ids = additionalByEstId.get(Number(tRow.examinationSessionTermId));
+          if (!ids) continue;
+          for (const sid of ids) {
+            if (additionalIdSet.has(sid)) continue;
+            additionalIdSet.add(sid);
+            additionalIdsForComb.push(sid);
+          }
+        }
+      }
+
       const clause = {};
       if (comb.batchId != null) clause.studyBatchId = comb.batchId;
 
@@ -818,7 +931,19 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
         ];
       }
 
-      orClauses.push(clause);
+      if (Object.keys(clause).length > 0) {
+        orClauses.push(clause);
+      }
+      if (additionalIdsForComb.length > 0) {
+        orClauses.push({ studentId: { [Op.in]: additionalIdsForComb } });
+      }
+    }
+    if (
+      (!filters.selections || filters.selections.length === 0) &&
+      filters.term == null &&
+      unassignedAdditionalIds.length > 0
+    ) {
+      orClauses.push({ studentId: { [Op.in]: unassignedAdditionalIds } });
     }
     if (orClauses.length > 0) {
       combinedWhere[Op.and].push({ [Op.or]: orClauses });
@@ -847,7 +972,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
       [Op.or]: [
         { rollNumber: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }] } },
         {
-          "$examinationSessionEligibilities.temporary_roll_number$": {
+          "$examinationSessionStudents.temporary_roll_number$": {
             [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: "" }],
           },
         },
@@ -858,8 +983,8 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
         { [Op.or]: [{ rollNumber: null }, { rollNumber: "" }] },
         {
           [Op.or]: [
-            { "$examinationSessionEligibilities.temporary_roll_number$": null },
-            { "$examinationSessionEligibilities.temporary_roll_number$": "" },
+            { "$examinationSessionStudents.temporary_roll_number$": null },
+            { "$examinationSessionStudents.temporary_roll_number$": "" },
           ],
         },
       ],
@@ -871,7 +996,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
         statusOrClauses.push({
           [Op.or]: [
             missingRollCondition,
-            { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.BLOCKED },
+            { "$examinationSessionStudents.status$": ELIGIBILITY_STATUS.BLOCKED },
           ],
         });
       } else if (statusValue === ELIGIBILITY_STATUS.REVIEW) {
@@ -880,8 +1005,8 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
             hasRollCondition,
             {
               [Op.or]: [
-                { "$examinationSessionEligibilities.status$": ELIGIBILITY_STATUS.REVIEW },
-                { "$examinationSessionEligibilities.status$": null },
+                { "$examinationSessionStudents.status$": ELIGIBILITY_STATUS.REVIEW },
+                { "$examinationSessionStudents.status$": null },
               ],
             },
           ],
@@ -890,7 +1015,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
         statusOrClauses.push({
           [Op.and]: [
             hasRollCondition,
-            { "$examinationSessionEligibilities.status$": statusValue },
+            { "$examinationSessionStudents.status$": statusValue },
           ],
         });
       }
@@ -950,7 +1075,7 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
 
   const mappedRows = [];
   for (const raw of rows) {
-    const mapped = mapStudentRowResult(raw, termIdSet, termToEstMap);
+    const mapped = mapStudentRowResult(raw, termIdSet, termToEstMap, estTermByIdMap);
     mapped.examinationSession = examSessionPlain;
     mappedRows.push(mapped);
   }
@@ -1413,7 +1538,7 @@ export async function regenerateHallTicketsForSessionStudents(
     ticketStudentIds.push(Number(t.studentId));
   }
 
-  const eligRows = await scoped(model.examinationSessionEligibilityModel).findAll({
+  const eligRows = await scoped(model.examinationSessionStudentModel).findAll({
     where: {
       examinationSessionId: numericSessionId,
       studentId: { [Op.in]: ticketStudentIds },
@@ -1628,4 +1753,49 @@ export async function getStudentRoomSeatingDetailsByStudents(
     });
   }
   return result;
+}
+
+export async function getStudentMappedScheduleIds(
+  examinationSessionId,
+  studentId,
+  transaction = null,
+) {
+  const res =
+    await examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents(
+      examinationSessionId,
+      [studentId],
+      { transaction },
+    );
+  const set = res.scheduleIdsByStudentId.get(Number(studentId));
+  return {
+    hasMappings: res.hasSessionMappings,
+    scheduleIds: set ? Array.from(set) : [],
+  };
+}
+
+export async function getMappedScheduleIdsByStudentsInSession(
+  examinationSessionId,
+  studentIds = [],
+  transaction = null,
+) {
+  const res =
+    await examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents(
+      examinationSessionId,
+      studentIds,
+      { transaction },
+    );
+  return {
+    hasMappings: res.hasSessionMappings,
+    scheduleIdsByStudentId: res.scheduleIdsByStudentId,
+  };
+}
+
+export async function getSchedulesByIdsWithSubjects(
+  examScheduleIds = [],
+  options = {},
+) {
+  return examinationSessionStudentSubjectRepository.findSchedulesByIdsWithSubjects(
+    examScheduleIds,
+    options,
+  );
 }

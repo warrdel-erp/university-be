@@ -34,9 +34,9 @@ function mapStudentRow(raw, dbStatus) {
       ? student.hallTickets[0]
       : null;
   const eligibilityRecord =
-    student.examinationSessionEligibilities &&
-    student.examinationSessionEligibilities.length > 0
-      ? student.examinationSessionEligibilities[0]
+    student.examinationSessionStudents &&
+    student.examinationSessionStudents.length > 0
+      ? student.examinationSessionStudents[0]
       : null;
   const rollInfo = resolveStudentExamRollNumber(
     student,
@@ -85,12 +85,20 @@ function mapStudentRow(raw, dbStatus) {
     sessionId: raw.mapperSessionId,
     sessionName: student.studentSession ? student.studentSession.sessionName : null,
     term: raw.classSectionTerm ? raw.classSectionTerm.term : null,
+    examinationSessionStudentId:
+      eligibilityRecord?.examinationSessionStudentId != null
+        ? Number(eligibilityRecord.examinationSessionStudentId)
+        : null,
     examinationSessionTermId: raw.examinationSessionTerm
       ? raw.examinationSessionTerm.examinationSessionTermId
       : null,
     classSectionTermId: raw.classSectionTerm
       ? raw.classSectionTerm.classSectionTermId
       : null,
+    isActive: eligibilityRecord ? eligibilityRecord.isActive !== false : true,
+    isAddedAdditionally: eligibilityRecord
+      ? eligibilityRecord.isAddedAdditionally === true
+      : false,
 
     totalClasses: null,
     presentClasses: null,
@@ -133,7 +141,7 @@ export async function getStudentsForExaminationSession(examinationSessionId, fil
 
   const processed = [];
   for (const raw of rawList) {
-    const eligibilityRecords = raw.student.examinationSessionEligibilities;
+    const eligibilityRecords = raw.student.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
     const dbStatus = eligibilityRecord
@@ -185,7 +193,7 @@ export async function getHallTicketEligibilityOverview(examinationSessionId, fil
 
     totalStudents++;
 
-    const eligibilityRecords = student.examinationSessionEligibilities;
+    const eligibilityRecords = student.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
     const hallTickets = student.hallTickets;
@@ -296,7 +304,7 @@ export async function getHallTicketSummary(examinationSessionId, filters = {}) {
     termObj.totalStudents++;
     cstObj.totalStudents++;
 
-    const eligibilityRecords = student.examinationSessionEligibilities;
+    const eligibilityRecords = student.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
     const status = eligibilityRecord
@@ -385,7 +393,7 @@ export async function getStudentsByReviewReasons(examinationSessionId, filters =
 
   const processed = [];
   for (const raw of repoResult.rows) {
-    const eligibilityRecords = raw.student.examinationSessionEligibilities;
+    const eligibilityRecords = raw.student.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
     const reason = eligibilityRecord ? eligibilityRecord.reviewReason || "" : "";
@@ -425,7 +433,7 @@ export async function getReviewDetails({ studentId, examinationSessionId }) {
 
   const calculated =
     examinationSessionEligibilityServices.calculateStudentEligibility(rawRecord);
-  const eligibilityRecords = rawRecord.student.examinationSessionEligibilities;
+  const eligibilityRecords = rawRecord.student.examinationSessionStudents;
   const eligibilityRecord =
     eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
   const storedStatus = eligibilityRecord
@@ -503,7 +511,7 @@ export async function getStudentEligibilityDetails(examinationSessionId, student
     examinationSessionEligibilityServices.calculateStudentEligibility(rawRecord);
   const dynamicStatus = calculated.eligibilityStatus.toUpperCase();
 
-  const eligibilityRecords = rawRecord.student.examinationSessionEligibilities;
+  const eligibilityRecords = rawRecord.student.examinationSessionStudents;
   const eligibilityRecord =
     eligibilityRecords && eligibilityRecords.length > 0 ? eligibilityRecords[0] : null;
   if (!eligibilityRecord) {
@@ -645,7 +653,7 @@ function buildTempRollAssignmentPlan(cohortRows, requestedStudentIds, prefix, st
 
   for (const raw of matchedCohort) {
     const student = raw.student;
-    const eligList = student.examinationSessionEligibilities;
+    const eligList = student.examinationSessionStudents;
     const eligibilityRecord = eligList && eligList.length > 0 ? eligList[0] : null;
     const hasPermanent = Boolean(normalizeRollNumberValue(student.rollNumber));
     const hasTemporary = Boolean(
@@ -954,8 +962,16 @@ export async function assignTemporaryRollNumbers({
               academicYearId: effectiveAcademicYearId,
               studentId: item.studentId,
               examinationSessionId: sessionId,
+              classSectionTermId:
+                item.raw?.classSectionTerm?.classSectionTermId ??
+                st.classSectionTermId ??
+                null,
+              examinationSessionTermId:
+                item.raw?.examinationSessionTerm?.examinationSessionTermId ??
+                null,
               status: calculatedStatus,
               temporaryRollNumber: item.temporaryRollNumber,
+              isAddedAdditionally: false,
               reviewReason,
               createdBy: userId,
               updatedBy: userId,
@@ -1813,23 +1829,52 @@ async function fetchHallTicketWithSchedules(
     (student.batch ? student.batch.batchId : null) ||
     null;
 
-  if (term == null || courseId == null || sessionId == null) {
-    return flattenHallTicketDetail(
-      ticket,
-      [],
-      [],
-      new Map(),
-      term,
-      eligibilityRecord,
-    );
+  let schedules = null;
+  if (
+    typeof studentHallTicketRepository.getStudentMappedScheduleIds ===
+      "function" &&
+    typeof studentHallTicketRepository.getSchedulesByIdsWithSubjects ===
+      "function"
+  ) {
+    const mappedRes =
+      await studentHallTicketRepository.getStudentMappedScheduleIds(
+        ticket.examinationSessionId,
+        ticket.studentId,
+        transaction,
+      );
+    if (mappedRes?.hasMappings) {
+      schedules = mappedRes.scheduleIds.length
+        ? await studentHallTicketRepository.getSchedulesByIdsWithSubjects(
+            mappedRes.scheduleIds,
+            {
+              examinationSessionId: ticket.examinationSessionId,
+              requireExamDate: true,
+              transaction,
+            },
+          )
+        : [];
+    }
   }
 
-  const schedules =
-    await studentHallTicketRepository.getSchedulesWithSubjectsForExaminationSession(
-      ticket.examinationSessionId,
-      { courseId, sessionId, term, batchId },
-      transaction,
-    );
+  if (schedules === null) {
+    if (term == null || courseId == null || sessionId == null) {
+      return flattenHallTicketDetail(
+        ticket,
+        [],
+        [],
+        new Map(),
+        term,
+        eligibilityRecord,
+      );
+    }
+
+    schedules =
+      await studentHallTicketRepository.getSchedulesWithSubjectsForExaminationSession(
+        ticket.examinationSessionId,
+        { courseId, sessionId, term, batchId },
+        transaction,
+      );
+  }
 
   const filteredSchedules =
     examScheduleId != null
@@ -1911,7 +1956,7 @@ export async function previewStudentHallTicket(
     }
 
     const cohortStudent = cohortRow.student;
-    const eligibilityRecords = cohortStudent.examinationSessionEligibilities;
+    const eligibilityRecords = cohortStudent.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0
         ? eligibilityRecords[0]
@@ -2147,7 +2192,7 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
     if (hallTicketIsPublished === true && !hallTicket.isPublished) continue;
     if (hallTicketIsPublished === false && hallTicket.isPublished) continue;
 
-    const eligibilityRecords = student.examinationSessionEligibilities;
+    const eligibilityRecords = student.examinationSessionStudents;
     const eligibilityRecord =
       eligibilityRecords && eligibilityRecords.length > 0
         ? eligibilityRecords[0]
@@ -2203,6 +2248,52 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
     const allStudentIds = [];
     const allScheduleIdSet = new Set();
 
+    const canUseExplicitStudentMappings =
+      typeof studentHallTicketRepository.getMappedScheduleIdsByStudentsInSession ===
+        "function" &&
+      typeof studentHallTicketRepository.getSchedulesByIdsWithSubjects ===
+        "function";
+
+    const ticketStudentIds = tickets.map((t) => Number(t.studentId)).filter(Boolean);
+    const explicitMappedResult = canUseExplicitStudentMappings
+      ? await studentHallTicketRepository.getMappedScheduleIdsByStudentsInSession(
+          numericSessionId,
+          ticketStudentIds,
+          transaction,
+        )
+      : { hasMappings: false, scheduleIdsByStudentId: new Map() };
+
+    let explicitScheduleById = new Map();
+    if (explicitMappedResult?.hasMappings) {
+      const unionMappedIds = [];
+      for (const sid of ticketStudentIds) {
+        const set = explicitMappedResult.scheduleIdsByStudentId.get(sid);
+        if (!set) continue;
+        for (const schedId of set) {
+          if (!allScheduleIdSet.has(schedId)) {
+            allScheduleIdSet.add(schedId);
+            unionMappedIds.push(schedId);
+          }
+        }
+      }
+      if (unionMappedIds.length > 0) {
+        const fetched =
+          await studentHallTicketRepository.getSchedulesByIdsWithSubjects(
+            unionMappedIds,
+            {
+              examinationSessionId: numericSessionId,
+              requireExamDate: true,
+              transaction,
+            },
+          );
+        for (const sched of fetched || []) {
+          if (sched.examScheduleId != null) {
+            explicitScheduleById.set(Number(sched.examScheduleId), sched);
+          }
+        }
+      }
+    }
+
     for (const ticket of tickets) {
       const entry = entryByTicketId.get(Number(ticket.id)) || null;
       const student = ticket.student;
@@ -2225,7 +2316,21 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
         : null;
 
       let schedules = [];
-      if (resolvedTerm != null && courseId != null && sessionId != null) {
+      if (explicitMappedResult?.hasMappings) {
+        const mappedSet = explicitMappedResult.scheduleIdsByStudentId.get(studentId);
+        if (mappedSet) {
+          for (const schedId of mappedSet) {
+            const sched = explicitScheduleById.get(schedId);
+            if (sched) schedules.push(sched);
+          }
+          schedules.sort((a, b) => {
+            const da = a.examDate || "";
+            const db = b.examDate || "";
+            if (da !== db) return String(da).localeCompare(String(db));
+            return Number(a.examScheduleId) - Number(b.examScheduleId);
+          });
+        }
+      } else if (resolvedTerm != null && courseId != null && sessionId != null) {
         const cohortKey = `${courseId}:${sessionId}:${resolvedTerm}:${batchId ?? ""}`;
         if (!schedulesByCohortKey.has(cohortKey)) {
           const fetched =

@@ -155,8 +155,8 @@ describe("Hall Ticket Delete + Insert Regeneration & versionCount Lifecycle", ()
         findOne: findOneTicket,
         create: createTicket,
       },
-      examinationSessionEligibilityModel: {
-        tableName: "examination_session_eligibility",
+      examinationSessionStudentModel: {
+        tableName: "examination_session_student",
         scopeConfig: { university: true, institute: true },
         rawAttributes: {},
         findAll: jest.fn(async () => [

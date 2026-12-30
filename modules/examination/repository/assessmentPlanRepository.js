@@ -1,6 +1,7 @@
 import { Op } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
+import { EXAM_SCHEDULE_STATUS } from "../../../constant.js";
 import {
   decimalAdd,
   decimalCompare,
@@ -530,6 +531,10 @@ export async function findBlockingExamScheduleForAssessmentPlan(
   return scoped(model.examScheduleModel).findOne({
     where: {
       subjectId: { [Op.in]: subjectIds },
+      [Op.or]: [
+        { scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.UNSCHEDULED } },
+        { examDate: { [Op.ne]: null } },
+      ],
     },
     attributes: ["examScheduleId", "subjectId", "examinationSessionId"],
     include: [
@@ -594,7 +599,13 @@ export async function findBlockingExamScheduleForSubjectMapping(
     return null;
   }
 
-  const scheduleWhere = { subjectId };
+  const scheduleWhere = {
+    subjectId,
+    [Op.or]: [
+      { scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.UNSCHEDULED } },
+      { examDate: { [Op.ne]: null } },
+    ],
+  };
   if (mapping.curriculumSubjectTermMappingId != null) {
     scheduleWhere.curriculumSubjectTermMappingId = Number(
       mapping.curriculumSubjectTermMappingId,
@@ -1399,6 +1410,18 @@ export async function deleteAssessmentPlanSubjectMapping(
     return null;
   }
 
+  if (model.examScheduleModel?.destroy) {
+    await scoped(model.examScheduleModel).destroy({
+      where: {
+        assessmentPlanSubjectMappingId: Number(mappingId),
+        scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+        examDate: null,
+      },
+      transaction: options.transaction,
+      individualHooks: true,
+    });
+  }
+
   await scoped(model.assessmentPlanSubjectMappingModel).destroy({
     where: { assessmentPlanSubjectMappingId: Number(mappingId) },
     transaction: options.transaction,
@@ -1836,7 +1859,13 @@ export async function unfreezeAssessmentPlansByIds(planIds, userId, options = {}
 
 export async function findBlockingExamScheduleForBatch(batchId, options = {}) {
   return await scoped(model.examScheduleModel).findOne({
-    where: { batchId: Number(batchId) },
+    where: {
+      batchId: Number(batchId),
+      [Op.or]: [
+        { scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.UNSCHEDULED } },
+        { examDate: { [Op.ne]: null } },
+      ],
+    },
     attributes: ["examScheduleId", "subjectId", "batchId", "examinationSessionId"],
     transaction: options.transaction,
   });

@@ -2,6 +2,7 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import { Op } from "sequelize";
 import * as model from "../../../models/index.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 
 export { sequelize };
 
@@ -170,8 +171,12 @@ export async function findAndCountSchedules(
   limit,
   offset,
 ) {
+  const scheduleWhere = {
+    ...where,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   const result = await scoped(model.examScheduleModel).findAndCountAll({
-    where,
+    where: scheduleWhere,
     attributes: [
       "examScheduleId",
       "examDate",
@@ -522,7 +527,10 @@ export async function getSchedulesForSummary(examinationSessionId, filters) {
   const { courseId, sessionId, term, examDate, examinationSessionSlotId } =
     filters;
 
-  const where = { examinationSessionId: Number(examinationSessionId) };
+  const where = {
+    examinationSessionId: Number(examinationSessionId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   if (examDate) {
     where.examDate = examDate;
   }
@@ -651,7 +659,11 @@ export async function getRoomCapacitiesForRoomSlot(classRoomSectionId, examDate,
         model: model.examScheduleModel,
         as: "examSchedule",
         required: true,
-        where: { examDate, examinationSessionSlotId },
+        where: {
+          examDate,
+          examinationSessionSlotId,
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+        },
         include: [
           {
             model: model.subjectModel,

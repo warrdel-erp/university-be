@@ -176,7 +176,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 14, term: 4 }, // promoted later
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.APPROVED, temporaryRollNumber: null },
           ],
           hallTickets: [
@@ -198,7 +198,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 14, term: 4 },
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.APPROVED, temporaryRollNumber: null },
           ],
           hallTickets: [
@@ -220,7 +220,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 13, term: 3 },
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.READY, temporaryRollNumber: "TMP-2" },
           ],
           hallTickets: [
@@ -242,7 +242,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 13, term: 3 },
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.APPROVED, temporaryRollNumber: null },
           ],
           hallTickets: [],
@@ -262,7 +262,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 13, term: 3 },
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.APPROVED, temporaryRollNumber: null },
           ],
           hallTickets: [
@@ -284,7 +284,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
           sessionId: 33,
           studyBatchId: 26,
           studentClassSectionTerm: { classSectionTermId: 13, term: 3 },
-          examinationSessionEligibilities: [
+          examinationSessionStudents: [
             { examinationSessionId: 3, status: ELIGIBILITY_STATUS.BLOCKED, temporaryRollNumber: null },
           ],
           hallTickets: [
@@ -405,7 +405,7 @@ describe("Hall Ticket Bulk Print PDF Generation & Route", () => {
             }
             if (filters.status && filters.status.length) {
               const allowed = new Set(filters.status.map((s) => s.toUpperCase()));
-              const eligStatus = st.examinationSessionEligibilities?.[0]?.status || "REVIEW";
+              const eligStatus = st.examinationSessionStudents?.[0]?.status || "REVIEW";
               if (!allowed.has(eligStatus)) return false;
             }
             return true;

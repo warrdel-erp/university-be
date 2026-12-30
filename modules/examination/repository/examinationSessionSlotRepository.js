@@ -1,9 +1,15 @@
 import { Op, col, where, fn } from "sequelize";
 import * as model from "../../../models/index.js";
 import { scoped } from "../../../utility/scoped.js";
+import {
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 
 const scheduleInclude = (date, filterCombinations, examinationSessionId) => {
-  const scheduleWhere = {};
+  const scheduleWhere = {
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   if (examinationSessionId) {
     scheduleWhere.examinationSessionId = Number(examinationSessionId);
   }
@@ -47,6 +53,7 @@ const scheduleInclude = (date, filterCombinations, examinationSessionId) => {
       "subjectId",
       "batchId",
       "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
       "term",
       "examDate",
       "examTime",
@@ -54,6 +61,7 @@ const scheduleInclude = (date, filterCombinations, examinationSessionId) => {
       "duration",
       "maximumMarks",
       "published",
+      "scheduledStatus",
       "examinationSessionId",
       "createdBy",
       "updatedBy",
@@ -301,7 +309,10 @@ export async function deleteExaminationSessionSlot(
   }
 
   const assignedScheduleCount = await scoped(model.examScheduleModel).count({
-    where: { examinationSessionSlotId: Number(examinationSessionSlotId) },
+    where: {
+      examinationSessionSlotId: Number(examinationSessionSlotId),
+      scheduledStatus: { [Op.notIn]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+    },
     transaction: options.transaction,
   });
   if (assignedScheduleCount > 0) {

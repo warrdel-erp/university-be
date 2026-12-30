@@ -207,7 +207,8 @@ import examSessionAnswerSheetModel from "./examSessionAnswerSheetModel.js";
 import examinationSessionModel from "./examinationSessionModel.js";
 import examinationSessionTermModel from "./examinationSessionTermModel.js";
 import examinationSessionSlotModel from "./examinationSessionSlotModel.js";
-import examinationSessionEligibilityModel from "./examinationSessionEligibilityModel.js";
+import examinationSessionStudentModel from "./examinationSessionStudentModel.js";
+import examinationSessionStudentSubjectModel from "./examinationSessionStudentSubjectModel.js";
 import examInvigilatorAssignmentModel from "./examInvigilatorAssignmentModel.js";
 import examRoomMaterialBundleModel from "./examRoomMaterialBundleModel.js";
 import examRoomMaterialItemModel from "./examRoomMaterialItemModel.js";
@@ -372,46 +373,89 @@ examSetupTypeModel.hasMany(examinationSessionModel, {
   as: "examinationSessions",
 });
 
-// Examination Session Eligibility Associations
-examinationSessionEligibilityModel.belongsTo(studentModel, {
+// Examination Session Student Associations
+examinationSessionStudentModel.belongsTo(studentModel, {
   foreignKey: "student_id",
   as: "student",
 });
-studentModel.hasMany(examinationSessionEligibilityModel, {
+studentModel.hasMany(examinationSessionStudentModel, {
   foreignKey: "student_id",
-  as: "examinationSessionEligibilities",
+  as: "examinationSessionStudents",
 });
-examinationSessionEligibilityModel.belongsTo(examinationSessionModel, {
+examinationSessionStudentModel.belongsTo(examinationSessionModel, {
   foreignKey: "examination_session_id",
   as: "examinationSession",
 });
-examinationSessionModel.hasMany(examinationSessionEligibilityModel, {
+examinationSessionModel.hasMany(examinationSessionStudentModel, {
   foreignKey: "examination_session_id",
-  as: "examinationSessionEligibilities",
+  as: "examinationSessionStudents",
 });
 
-examinationSessionEligibilityModel.belongsTo(examinationSessionTermModel, {
+examinationSessionStudentModel.belongsTo(classSectionTermModel, {
+  foreignKey: "class_section_term_id",
+  as: "classSectionTerm",
+});
+classSectionTermModel.hasMany(examinationSessionStudentModel, {
+  foreignKey: "class_section_term_id",
+  as: "examinationSessionStudents",
+});
+
+examinationSessionStudentModel.belongsTo(examinationSessionTermModel, {
   foreignKey: "examination_session_term_id",
   as: "examinationSessionTerm",
 });
-examinationSessionTermModel.hasMany(examinationSessionEligibilityModel, {
+examinationSessionTermModel.hasMany(examinationSessionStudentModel, {
   foreignKey: "examination_session_term_id",
-  as: "examinationSessionEligibilities",
+  as: "examinationSessionStudents",
 });
 
-examinationSessionEligibilityModel.belongsTo(userModel, {
+examinationSessionStudentModel.belongsTo(userModel, {
   foreignKey: "approved_by",
   as: "approver",
 });
-examinationSessionEligibilityModel.belongsTo(userModel, {
+examinationSessionStudentModel.belongsTo(userModel, {
   foreignKey: "blocked_by",
   as: "blocker",
 });
-examinationSessionEligibilityModel.belongsTo(userModel, {
+examinationSessionStudentModel.belongsTo(userModel, {
   foreignKey: "created_by",
   as: "creator",
 });
-examinationSessionEligibilityModel.belongsTo(userModel, {
+examinationSessionStudentModel.belongsTo(userModel, {
+  foreignKey: "updated_by",
+  as: "updater",
+});
+
+// Examination Session Student Subject Associations
+examinationSessionStudentSubjectModel.belongsTo(examinationSessionStudentModel, {
+  foreignKey: "examination_session_student_id",
+  as: "examinationSessionStudent",
+});
+examinationSessionStudentModel.hasMany(examinationSessionStudentSubjectModel, {
+  foreignKey: "examination_session_student_id",
+  as: "subjectMappings",
+});
+examinationSessionStudentSubjectModel.belongsTo(examScheduleModel, {
+  foreignKey: "exam_schedule_id",
+  as: "examSchedule",
+});
+examScheduleModel.hasMany(examinationSessionStudentSubjectModel, {
+  foreignKey: "exam_schedule_id",
+  as: "studentMappings",
+});
+examinationSessionStudentSubjectModel.belongsTo(universityModel, {
+  foreignKey: "university_id",
+  as: "university",
+});
+examinationSessionStudentSubjectModel.belongsTo(instituteModel, {
+  foreignKey: "institute_id",
+  as: "institute",
+});
+examinationSessionStudentSubjectModel.belongsTo(userModel, {
+  foreignKey: "created_by",
+  as: "creator",
+});
+examinationSessionStudentSubjectModel.belongsTo(userModel, {
   foreignKey: "updated_by",
   as: "updater",
 });
@@ -3339,6 +3383,15 @@ curriculumSubjectTermMappingModel.hasMany(examScheduleModel, {
   as: "examSchedules",
 });
 
+examScheduleModel.belongsTo(assessmentPlanSubjectMappingModel, {
+  foreignKey: "assessmentPlanSubjectMappingId",
+  as: "assessmentPlanSubjectMapping",
+});
+assessmentPlanSubjectMappingModel.hasMany(examScheduleModel, {
+  foreignKey: "assessmentPlanSubjectMappingId",
+  as: "examSchedules",
+});
+
 
 examSetupTypeModel.hasMany(syllabusDetailsModel, {
   foreignKey: "exam_setup_type_id",
@@ -4593,7 +4646,8 @@ export {
   examinationSessionModel,
   examinationSessionTermModel,
   examinationSessionSlotModel,
-  examinationSessionEligibilityModel,
+  examinationSessionStudentModel,
+  examinationSessionStudentSubjectModel,
   examInvigilatorAssignmentModel,
   examRoomMaterialBundleModel,
   examRoomMaterialItemModel,

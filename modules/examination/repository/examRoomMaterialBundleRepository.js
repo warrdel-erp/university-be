@@ -4,6 +4,7 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { getSeatCountsByCapacityIds } from "../../../utility/roomCapacity.js";
 import { findExamScheduleIdsBySelections } from "../../../utility/examScheduleSelection.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 
 /**
  * Selections → examScheduleIds, then filter capacities by those ids.
@@ -44,7 +45,10 @@ export async function getBundleList(filters, pagination) {
     selections,
   } = filters;
 
-  const scheduleWhere = { examinationSessionId };
+  const scheduleWhere = {
+    examinationSessionId,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   if (examDate) scheduleWhere.examDate = examDate;
   if (examinationSessionSlotId) {
     scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
@@ -378,6 +382,7 @@ export async function findRoomCapacityByRoomDateSlot(
         where: {
           examDate,
           examinationSessionSlotId: Number(examinationSessionSlotId),
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
         },
         required: true,
         attributes: ["examScheduleId", "examDate", "examinationSessionSlotId"],
@@ -662,6 +667,7 @@ export async function getReadyBundleList(filters, pagination) {
   // Exams first (session + optional selections) → rooms linked via capacities
   const scheduleWhere = {
     examinationSessionId: Number(examinationSessionId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (examDate) scheduleWhere.examDate = examDate;
   if (examinationSessionSlotId) {
@@ -815,7 +821,10 @@ export async function getReceivedRoomsQuery(filters, options = {}) {
     selections,
   } = filters;
 
-  const scheduleWhere = { examinationSessionId };
+  const scheduleWhere = {
+    examinationSessionId,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+  };
   if (examDate) scheduleWhere.examDate = examDate;
   if (examinationSessionSlotId) {
     scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
@@ -925,6 +934,7 @@ export async function findRoomCapacitiesForBundleRoom(
     ...buildScope(model.examScheduleModel),
     examDate,
     examinationSessionSlotId: Number(examinationSessionSlotId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (options.examinationSessionId != null) {
     scheduleWhere.examinationSessionId = Number(options.examinationSessionId);

@@ -43,8 +43,8 @@ export async function getStudentsMissingRollNumbers(
     attributes: ["studentId", "firstName", "lastName", "rollNumber"],
     include: [
       {
-        model: model.examinationSessionEligibilityModel,
-        as: "examinationSessionEligibilities",
+        model: model.examinationSessionStudentModel,
+        as: "examinationSessionStudents",
         required: false,
         where: { examinationSessionId: Number(examinationSessionId) },
         attributes: ["temporaryRollNumber"],
@@ -56,9 +56,9 @@ export async function getStudentsMissingRollNumbers(
   const missing = [];
   for (const student of students) {
     const eligibility =
-      student.examinationSessionEligibilities &&
-      student.examinationSessionEligibilities.length > 0
-        ? student.examinationSessionEligibilities[0]
+      student.examinationSessionStudents &&
+      student.examinationSessionStudents.length > 0
+        ? student.examinationSessionStudents[0]
         : null;
     const rollInfo = resolveStudentExamRollNumber(student, eligibility);
     if (!rollInfo.hasRollNumber) {
@@ -86,8 +86,8 @@ export async function getStudentIdsWithRollNumber(
     attributes: ["studentId", "rollNumber"],
     include: [
       {
-        model: model.examinationSessionEligibilityModel,
-        as: "examinationSessionEligibilities",
+        model: model.examinationSessionStudentModel,
+        as: "examinationSessionStudents",
         required: false,
         where: { examinationSessionId: Number(examinationSessionId) },
         attributes: ["temporaryRollNumber"],
@@ -99,9 +99,9 @@ export async function getStudentIdsWithRollNumber(
   const validIds = [];
   for (const student of students) {
     const eligibility =
-      student.examinationSessionEligibilities &&
-      student.examinationSessionEligibilities.length > 0
-        ? student.examinationSessionEligibilities[0]
+      student.examinationSessionStudents &&
+      student.examinationSessionStudents.length > 0
+        ? student.examinationSessionStudents[0]
         : null;
     const rollInfo = resolveStudentExamRollNumber(student, eligibility);
     if (rollInfo.hasRollNumber) {
@@ -122,7 +122,7 @@ export async function bulkApproveEligibility(
   options = {},
 ) {
   const eligibleRows = await scoped(
-    model.examinationSessionEligibilityModel,
+    model.examinationSessionStudentModel,
   ).findAll({
     where: {
       examinationSessionId,
@@ -131,7 +131,7 @@ export async function bulkApproveEligibility(
       isActive: true,
       ...buildHasRollNumberWhereClause(),
     },
-    attributes: ["examinationSessionEligibilityId"],
+    attributes: ["examinationSessionStudentId"],
     include: [
       {
         model: model.studentModel,
@@ -147,12 +147,12 @@ export async function bulkApproveEligibility(
   });
 
   const validRecordIds = eligibleRows.map(
-    (row) => row.examinationSessionEligibilityId,
+    (row) => row.examinationSessionStudentId,
   );
   if (!validRecordIds.length) return 0;
 
   const [affectedCount] = await scoped(
-    model.examinationSessionEligibilityModel,
+    model.examinationSessionStudentModel,
   ).update(
     {
       status: ELIGIBILITY_STATUS.APPROVED,
@@ -162,7 +162,7 @@ export async function bulkApproveEligibility(
     },
     {
       where: {
-        examinationSessionEligibilityId: { [Op.in]: validRecordIds },
+        examinationSessionStudentId: { [Op.in]: validRecordIds },
       },
       transaction: options.transaction,
     },
@@ -191,7 +191,7 @@ export async function getEligibleStudentsForGeneration(
     whereClause.studentId = { [Op.in]: requestedStudentIds };
   }
 
-  const records = await scoped(model.examinationSessionEligibilityModel).findAll({
+  const records = await scoped(model.examinationSessionStudentModel).findAll({
     where: whereClause,
     attributes: ["studentId", "temporaryRollNumber"],
     include: [
@@ -253,7 +253,7 @@ export async function getUsedRollNumbersForSessionPrefix(
   const likePattern = `${escapedPrefix}%`;
 
   const [eligRows, hallTicketRows, studentRows] = await Promise.all([
-    scoped(model.examinationSessionEligibilityModel).findAll({
+    scoped(model.examinationSessionStudentModel).findAll({
       where: {
         examinationSessionId: Number(examinationSessionId),
         temporaryRollNumber: { [Op.like]: likePattern },
@@ -304,7 +304,7 @@ export async function getEligibilityInstancesBySessionAndStudents(
   options = {},
 ) {
   if (!studentIds || studentIds.length === 0) return [];
-  return scoped(model.examinationSessionEligibilityModel).findAll({
+  return scoped(model.examinationSessionStudentModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
       studentId: { [Op.in]: studentIds.map(Number) },
@@ -323,7 +323,7 @@ export async function findRollNumberConflictForSession(
   const studentId = Number(excludeStudentId);
 
   const [eligConflict, ticketConflict, studentConflict] = await Promise.all([
-    scoped(model.examinationSessionEligibilityModel).findOne({
+    scoped(model.examinationSessionStudentModel).findOne({
       where: {
         examinationSessionId: sessionId,
         temporaryRollNumber: rollNumber,
@@ -377,7 +377,7 @@ export async function getTemporaryHallTicketsBySessionAndStudents(
 
 export async function createEligibilityRecordsWithAudit(records, options = {}) {
   if (!records || records.length === 0) return [];
-  return scoped(model.examinationSessionEligibilityModel).bulkCreate(records, {
+  return scoped(model.examinationSessionStudentModel).bulkCreate(records, {
     transaction: options.transaction,
   });
 }
@@ -422,7 +422,7 @@ export async function syncPermanentRollNumberForStudent(
     updatedTickets++;
   }
 
-  const eligRows = await scoped(model.examinationSessionEligibilityModel).findAll({
+  const eligRows = await scoped(model.examinationSessionStudentModel).findAll({
     where: { studentId: numericStudentId },
     transaction,
   });
@@ -461,18 +461,20 @@ export async function getSingleEligibilityRecord(
   studentId,
   options = {},
 ) {
-  return scoped(model.examinationSessionEligibilityModel).findOne({
+  return scoped(model.examinationSessionStudentModel).findOne({
     where: {
       examinationSessionId,
       studentId,
     },
     attributes: [
-      "examinationSessionEligibilityId",
+      "examinationSessionStudentId",
       "studentId",
       "examinationSessionId",
+      "classSectionTermId",
       "examinationSessionTermId",
       "status",
       "isActive",
+      "isAddedAdditionally",
       "reviewReason",
       "approvedBy",
       "approvedAt",
@@ -486,15 +488,17 @@ export async function getExistingEligibilityMapForSync(
   options = {},
 ) {
   const existingRecords = await scoped(
-    model.examinationSessionEligibilityModel,
+    model.examinationSessionStudentModel,
   ).findAll({
     where: { examinationSessionId: Number(examinationSessionId) },
     attributes: [
-      "examinationSessionEligibilityId",
+      "examinationSessionStudentId",
       "studentId",
+      "classSectionTermId",
       "examinationSessionTermId",
       "status",
       "isActive",
+      "isAddedAdditionally",
     ],
     transaction: options.transaction,
     raw: true,
@@ -503,27 +507,30 @@ export async function getExistingEligibilityMapForSync(
   const existingMap = new Map();
   for (const row of existingRecords) {
     existingMap.set(Number(row.studentId), {
-      examinationSessionEligibilityId: Number(row.examinationSessionEligibilityId),
+      examinationSessionStudentId: Number(row.examinationSessionStudentId),
       studentId: Number(row.studentId),
+      classSectionTermId:
+        row.classSectionTermId != null ? Number(row.classSectionTermId) : null,
       examinationSessionTermId:
         row.examinationSessionTermId != null
           ? Number(row.examinationSessionTermId)
           : null,
       status: row.status,
       isActive: row.isActive !== false,
+      isAddedAdditionally: row.isAddedAdditionally === true,
     });
   }
   return existingMap;
 }
 
 export async function updateEligibilityFieldsById(
-  examinationSessionEligibilityId,
+  examinationSessionStudentId,
   patch,
   options = {},
 ) {
-  return scoped(model.examinationSessionEligibilityModel).update(patch, {
+  return scoped(model.examinationSessionStudentModel).update(patch, {
     where: {
-      examinationSessionEligibilityId: Number(examinationSessionEligibilityId),
+      examinationSessionStudentId: Number(examinationSessionStudentId),
     },
     transaction: options.transaction,
     individualHooks: Boolean(options.individualHooks),
@@ -590,16 +597,46 @@ export async function findStudentsWithHallTicketOrSeatInSession(
   return Array.from(blockedSet);
 }
 
+async function cleanupStudentSubjectMappingsForStudents(
+  whereClause,
+  options = {},
+) {
+  if (
+    !model.examinationSessionStudentSubjectModel?.destroy ||
+    !model.examinationSessionStudentModel?.findAll
+  ) {
+    return;
+  }
+  const essRows = await scoped(model.examinationSessionStudentModel).findAll({
+    where: whereClause,
+    attributes: ["examinationSessionStudentId"],
+    raw: true,
+    transaction: options.transaction,
+  });
+  const essIds = (essRows || [])
+    .map((r) => Number(r.examinationSessionStudentId))
+    .filter(Boolean);
+  if (essIds.length > 0) {
+    await scoped(model.examinationSessionStudentSubjectModel).destroy({
+      where: { examinationSessionStudentId: { [Op.in]: essIds } },
+      transaction: options.transaction,
+      individualHooks: true,
+    });
+  }
+}
+
 export async function deleteEligibilityRecordsBySessionAndTerm(
   examinationSessionId,
   examinationSessionTermId,
   options = {},
 ) {
-  return scoped(model.examinationSessionEligibilityModel).destroy({
-    where: {
-      examinationSessionId: Number(examinationSessionId),
-      examinationSessionTermId: Number(examinationSessionTermId),
-    },
+  const whereClause = {
+    examinationSessionId: Number(examinationSessionId),
+    examinationSessionTermId: Number(examinationSessionTermId),
+  };
+  await cleanupStudentSubjectMappingsForStudents(whereClause, options);
+  return scoped(model.examinationSessionStudentModel).destroy({
+    where: whereClause,
     transaction: options.transaction,
   });
 }
@@ -609,7 +646,7 @@ export async function getEligibilityIdsBySessionAndTerm(
   examinationSessionTermId,
   options = {},
 ) {
-  const rows = await scoped(model.examinationSessionEligibilityModel).findAll({
+  const rows = await scoped(model.examinationSessionStudentModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
       examinationSessionTermId: Number(examinationSessionTermId),
@@ -630,7 +667,7 @@ export async function getEligibilityStatusesMap(
   options = {},
 ) {
   const existingRecords = await scoped(
-    model.examinationSessionEligibilityModel,
+    model.examinationSessionStudentModel,
   ).findAll({
     where: { examinationSessionId },
     attributes: ["studentId", "status"],
@@ -666,9 +703,11 @@ export async function syncEligibilityRecords(
       academicYearId: student.academicYearId,
       studentId: student.studentId,
       examinationSessionId: Number(examinationSessionId),
+      classSectionTermId: student.classSectionTermId ?? null,
       examinationSessionTermId: student.examinationSessionTermId ?? null,
       status: isReady ? ELIGIBILITY_STATUS.READY : ELIGIBILITY_STATUS.REVIEW,
       isActive: student.isActive !== undefined ? Boolean(student.isActive) : true,
+      isAddedAdditionally: Boolean(student.isAddedAdditionally),
       reviewReason: isReady ? null : student.reviewReason,
     });
     existingMap.set(
@@ -686,7 +725,7 @@ export async function syncEligibilityRecords(
 
 export async function bulkCreateRecords(records, options = {}) {
   if (!records.length) return [];
-  return scoped(model.examinationSessionEligibilityModel).bulkCreate(records, {
+  return scoped(model.examinationSessionStudentModel).bulkCreate(records, {
     ignoreDuplicates: true,
     transaction: options.transaction,
   });
@@ -700,10 +739,14 @@ export async function deleteEligibilityRecordsBySessionAndStudents(
   const whereClause = {
     examinationSessionId: Number(examinationSessionId),
   };
+  if (!options.includeAdditional) {
+    whereClause.isAddedAdditionally = false;
+  }
   if (studentIds && studentIds.length > 0) {
     whereClause.studentId = { [Op.in]: studentIds.map(Number) };
   }
-  return scoped(model.examinationSessionEligibilityModel).destroy({
+  await cleanupStudentSubjectMappingsForStudents(whereClause, options);
+  return scoped(model.examinationSessionStudentModel).destroy({
     where: whereClause,
     transaction: options.transaction,
   });

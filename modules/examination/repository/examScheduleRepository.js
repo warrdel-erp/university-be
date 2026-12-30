@@ -3,7 +3,12 @@ import { Op } from "sequelize";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { lookupStudentCount, buildTermCohortGroupKey } from "../../../utility/studentCount.js";
 import * as studentCountRepository from "../../../modules/student/repository/studentCountRepository.js";
+import * as examinationSessionStudentSubjectRepository from "./examinationSessionStudentSubjectRepository.js";
 import { curriculumBatchTermScheduleInclude } from "../../../modules/academics/repository/curriculumBatchTermRepository.js";
+import {
+    EXAM_SCHEDULE_ACTIVE_STATUSES,
+    EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 
 async function assertScopedRoomCapacity(examScheduleRoomCapacityId, transaction) {
     return model.examScheduleRoomCapacityModel.findOne({
@@ -22,7 +27,7 @@ async function assertScopedRoomCapacity(examScheduleRoomCapacityId, transaction)
 
 export async function getExamSchedules(filters = {}) {
     try {
-        const { subjectId, examSetupTypeTermId, courseId, term, sessionId, batchId } = filters;
+        const { subjectId, examSetupTypeTermId, courseId, term, sessionId, batchId, scheduledStatus, includeAll } = filters;
 
         const result = await scoped(model.examScheduleModel).findAll({
             where: {
@@ -30,6 +35,11 @@ export async function getExamSchedules(filters = {}) {
                 ...(term && { term: Number(term) }),
                 ...(examSetupTypeTermId && { examSetupTypeTermId }),
                 ...(batchId && { batchId: Number(batchId) }),
+                ...(scheduledStatus
+                    ? { scheduledStatus }
+                    : !includeAll && {
+                          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+                      }),
             },
             attributes: { exclude: ["createdAt", "updatedAt", "deletedAt"] },
             include: [
@@ -346,6 +356,7 @@ export async function getExamScheduleIdBySubject(subjectId, sessionId, batchId) 
     const schedule = await scoped(model.examScheduleModel).findOne({
         where: {
             subjectId,
+            scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
             ...(batchId && { batchId }),
         },
         include: sessionId ? [
@@ -541,6 +552,79 @@ export async function findStudentsByBatchAndTerm(batchId, term, options = {}) {
     });
 }
 
+/**
+ * Fetch additionally added (copied) students mapped to an examination session
+ * and optional term from `examination_session_student`.
+ */
+export async function findAdditionalStudentsBySessionAndTerm(
+    examinationSessionId,
+    term = null,
+    options = {},
+) {
+    const tx = options?.transaction || (options && options.commit ? options : undefined);
+    const essId = Number(examinationSessionId);
+    if (!essId) return [];
+
+    const essWhere = {
+        examinationSessionId: essId,
+        isAddedAdditionally: true,
+        isActive: true,
+    };
+
+    const tNum = term != null ? Number(term) : null;
+    if (tNum) {
+        const estRows = await scoped(model.examinationSessionTermModel).findAll({
+            where: {
+                examinationSessionId: essId,
+                term: tNum,
+            },
+            attributes: ["examinationSessionTermId"],
+            raw: true,
+            transaction: tx,
+        });
+        const estIds = estRows
+            .map((r) => Number(r.examinationSessionTermId))
+            .filter(Boolean);
+        if (!estIds.length) {
+            return [];
+        }
+        essWhere.examinationSessionTermId = { [Op.in]: estIds };
+    }
+
+    const rows = await scoped(model.examinationSessionStudentModel).findAll({
+        where: essWhere,
+        attributes: ["studentId"],
+        include: [
+            {
+                model: model.studentModel,
+                as: "student",
+                required: true,
+                where: buildScope(model.studentModel),
+                attributes: [
+                    "studentId",
+                    "scholarNumber",
+                    "enrollNumber",
+                    "firstName",
+                    "middleName",
+                    "lastName",
+                    "batchId",
+                    "studyBatchId",
+                    "classSectionTermId",
+                ],
+            },
+        ],
+        transaction: tx,
+    });
+
+    const students = [];
+    for (const row of rows) {
+        if (row.student) {
+            students.push(row.student);
+        }
+    }
+    return students;
+}
+
 export async function findStudentsByBatchAndTermPaginated(batchId, term, {
     page = 1,
     limit = 10,
@@ -651,7 +735,9 @@ export async function getExamScheduleForRoomAssignment(examScheduleId, options =
             "subjectId",
             "term",
             "examinationSessionId",
+            "assessmentPlanSubjectMappingId",
             "published",
+            "scheduledStatus",
         ],
         include: [
             {
@@ -723,6 +809,7 @@ export async function getOccupiedRoomSlotCapacity(classRoomSectionId, examDate, 
     };
     const scheduleWhere = {
         examDate,
+        scheduledStatus: { [Op.notIn]: EXAM_SCHEDULE_INACTIVE_STATUSES },
     };
     if (examinationSessionSlotId != null) {
         scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
@@ -793,4 +880,40 @@ export async function getRoomsByExamScheduleId(examScheduleId, options = {}) {
         order: [["orderKey", "ASC"]],
         transaction: tx,
     });
+}
+
+export async function hasStudentSubjectMappings(
+    examScheduleId,
+    examinationSessionId = null,
+    options = {},
+) {
+    return examinationSessionStudentSubjectRepository.hasMappingsForExamSchedule(
+        examScheduleId,
+        examinationSessionId,
+        options,
+    );
+}
+
+export async function getMappedSessionIds(examinationSessionIds = [], options = {}) {
+    return examinationSessionStudentSubjectRepository.getMappedSessionIds(
+        examinationSessionIds,
+        options,
+    );
+}
+
+export async function countActiveMappedStudentsByExamScheduleIds(
+    examScheduleIds = [],
+    options = {},
+) {
+    return examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds(
+        examScheduleIds,
+        options,
+    );
+}
+
+export async function findMappedStudentsByExamScheduleId(examScheduleId, options = {}) {
+    return examinationSessionStudentSubjectRepository.findActiveMappedStudentsByExamScheduleId(
+        examScheduleId,
+        options,
+    );
 }

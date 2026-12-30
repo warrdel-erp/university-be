@@ -1,11 +1,19 @@
 import * as examScheduleServices from "../services/examScheduleServices.js";
 import * as teacherExamAssignmentServices from "../services/teacherExamAssignmentServices.js";
+import * as examStructureScheduleMappingServices from "../services/examStructureScheduleMappingServices.js";
 import { SuccessResponse, ErrorResponse } from "../../../utility/response.js";
 
 export const getExamSchedules = async (req, res) => {
   try {
-    const { subjectId, examSetupTypeTermId, courseId, term, sessionId } =
-      req.query;
+    const {
+      subjectId,
+      examSetupTypeTermId,
+      courseId,
+      term,
+      sessionId,
+      scheduledStatus,
+      includeAll,
+    } = req.query;
 
     const filters = {
       ...(subjectId && { subjectId: parseInt(subjectId, 10) }),
@@ -15,6 +23,8 @@ export const getExamSchedules = async (req, res) => {
       ...(courseId && { courseId: parseInt(courseId, 10) }),
       ...(term && { term: parseInt(term, 10) }),
       ...(sessionId && { sessionId: parseInt(sessionId, 10) }),
+      ...(scheduledStatus && { scheduledStatus }),
+      ...(includeAll === "true" && { includeAll: true }),
     };
 
     const result = await examScheduleServices.getExamSchedules(filters);
@@ -153,5 +163,30 @@ export const getExamScheduleStudents = async (req, res) => {
   } catch (error) {
     console.error("Error in getExamScheduleStudents controller:", error);
     return ErrorResponse(res, 500, error.message || "Internal Server Error");
+  }
+};
+
+export const updateExamScheduleStatus = async (req, res) => {
+  try {
+    const { examScheduleId, scheduledStatus } = req.body;
+    const result =
+      await examStructureScheduleMappingServices.updateExamScheduleStatus({
+        examScheduleId,
+        scheduledStatus,
+        updatedBy: req.user?.userId ?? null,
+      });
+    return SuccessResponse(
+      res,
+      200,
+      "Exam schedule status updated successfully",
+      result,
+    );
+  } catch (error) {
+    console.error("Error in updateExamScheduleStatus controller:", error);
+    return ErrorResponse(
+      res,
+      error.statusCode || 500,
+      error.message || "Failed to update exam schedule status",
+    );
   }
 };

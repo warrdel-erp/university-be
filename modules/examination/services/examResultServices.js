@@ -3,10 +3,12 @@ import crypto from "crypto";
 import { mean, standardDeviation, zScore } from "simple-statistics";
 import sequelize from "../../../database/sequelizeConfig.js";
 import * as examResultRepository from "../repository/examResultRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import * as model from "../../../models/index.js";
 import { scoped } from "../../../utility/scoped.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 import {
   buildStudentGroupFromSchedule,
   lookupStudentCount,
@@ -87,6 +89,116 @@ function schedulesForStudent(schedules, courseId, sessionId, term) {
     applicable.push(plain);
   }
   return applicable;
+}
+
+/**
+ * Resolve per-student applicable schedules from `examination_session_student_subject`
+ * when mappings exist for the session, falling back to `schedulesForStudent` otherwise.
+ */
+async function buildApplicableSchedulesMapForStudents(
+  examinationSessionId,
+  studentEntries = [],
+  cohortSchedules = [],
+  transaction = null,
+) {
+  const resultMap = new Map();
+  const cleanIds = [];
+  const seen = new Set();
+  for (const entry of studentEntries || []) {
+    const sid = Number(entry?.studentId);
+    if (sid && !seen.has(sid)) {
+      seen.add(sid);
+      cleanIds.push(sid);
+    }
+  }
+  if (!cleanIds.length) return resultMap;
+
+  const canUseMappings =
+    typeof examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents ===
+      "function" &&
+    typeof examinationSessionStudentSubjectRepository.findSchedulesByIdsWithSubjects ===
+      "function";
+
+  const mappedRes = canUseMappings
+    ? await examinationSessionStudentSubjectRepository.findActiveMappedExamScheduleIdsForStudents(
+        examinationSessionId,
+        cleanIds,
+        { transaction },
+      )
+    : { hasSessionMappings: false, scheduleIdsByStudentId: new Map() };
+
+  if (!mappedRes?.hasSessionMappings) {
+    for (const entry of studentEntries || []) {
+      const sid = Number(entry?.studentId);
+      if (!sid || resultMap.has(sid)) continue;
+      resultMap.set(
+        sid,
+        schedulesForStudent(
+          cohortSchedules,
+          entry.courseId,
+          entry.sessionId,
+          entry.term,
+        ),
+      );
+    }
+    return resultMap;
+  }
+
+  const scheduleById = new Map();
+  for (const sched of cohortSchedules || []) {
+    const plain = sched.get ? sched.get({ plain: true }) : sched;
+    if (plain?.examScheduleId != null) {
+      scheduleById.set(Number(plain.examScheduleId), plain);
+    }
+  }
+
+  const missingIds = [];
+  for (const sid of cleanIds) {
+    const schedSet = mappedRes.scheduleIdsByStudentId.get(sid);
+    if (!schedSet) continue;
+    for (const schedId of schedSet) {
+      if (!scheduleById.has(schedId)) {
+        missingIds.push(schedId);
+      }
+    }
+  }
+
+  if (missingIds.length > 0) {
+    const extraRows =
+      await examinationSessionStudentSubjectRepository.findSchedulesByIdsWithSubjects(
+        missingIds,
+        {
+          examinationSessionId,
+          requireExamDate: false,
+          transaction,
+        },
+      );
+    for (const row of extraRows || []) {
+      const plain = row.get ? row.get({ plain: true }) : row;
+      if (plain?.examScheduleId != null) {
+        scheduleById.set(Number(plain.examScheduleId), plain);
+      }
+    }
+  }
+
+  for (const sid of cleanIds) {
+    const schedSet = mappedRes.scheduleIdsByStudentId.get(sid);
+    const list = [];
+    if (schedSet) {
+      for (const schedId of schedSet) {
+        const sched = scheduleById.get(schedId);
+        if (sched) list.push(sched);
+      }
+      list.sort((a, b) => {
+        const da = a.examDate || "";
+        const db = b.examDate || "";
+        if (da !== db) return String(da).localeCompare(String(db));
+        return Number(a.examScheduleId) - Number(b.examScheduleId);
+      });
+    }
+    resultMap.set(sid, list);
+  }
+  return resultMap;
 }
 
 function sheetMapForStudent(sheets, studentId) {
@@ -479,6 +591,12 @@ export async function listStudents(query) {
       ),
     ]);
 
+    const applicableByStudent = await buildApplicableSchedulesMapForStudents(
+      examinationSessionId,
+      items,
+      schedules,
+    );
+
     const publishedByKey = new Map();
     for (const result of publishedRows) {
       const plain = result.get ? result.get({ plain: true }) : result;
@@ -487,12 +605,7 @@ export async function listStudents(query) {
     }
 
     for (const item of items) {
-      const applicable = schedulesForStudent(
-        schedules,
-        item.courseId,
-        item.sessionId,
-        item.term,
-      );
+      const applicable = applicableByStudent.get(Number(item.studentId)) || [];
       const { readiness } = calculateResultReadiness(
         applicable,
         sheetMapForStudent(sheets, item.studentId),
@@ -602,12 +715,12 @@ export async function getStudentById(studentId, query) {
     ),
   ]);
 
-  const applicable = schedulesForStudent(
+  const applicableByStudent = await buildApplicableSchedulesMapForStudents(
+    examinationSessionId,
+    [student],
     schedules,
-    student.courseId,
-    student.sessionId,
-    student.term,
   );
+  const applicable = applicableByStudent.get(Number(student.studentId)) || [];
   const { readiness, exams } = calculateResultReadiness(
     applicable,
     sheetMapForStudent(sheets, student.studentId),
@@ -767,6 +880,25 @@ export async function getSku(query) {
     submitSet.add(`${Number(pair.studentId)}-${Number(pair.examScheduleId)}`);
   }
 
+  const skuStudentEntries = [];
+  const skuSeen = new Set();
+  for (const row of studentRows) {
+    const sid = Number(row.studentId);
+    if (!sid || skuSeen.has(sid)) continue;
+    skuSeen.add(sid);
+    skuStudentEntries.push({
+      studentId: sid,
+      courseId: Number(row.courseId),
+      sessionId: Number(row.sessionId),
+      term: Number(row.studentClassSectionTerm.term),
+    });
+  }
+  const applicableByStudentInSku = await buildApplicableSchedulesMapForStudents(
+    examinationSessionId,
+    skuStudentEntries,
+    schedules,
+  );
+
   let ready = 0;
   let notReady = 0;
   let generated = 0;
@@ -798,13 +930,7 @@ export async function getSku(query) {
       continue;
     }
 
-    const applicable = [];
-    for (const schedule of schedules) {
-      if (schedule.courseId != null && schedule.courseId !== courseId) continue;
-      if (schedule.sessionId != null && schedule.sessionId !== sessionId) continue;
-      if (schedule.term != null && schedule.term !== term) continue;
-      applicable.push(schedule);
-    }
+    const applicable = applicableByStudentInSku.get(studentId) || [];
 
     // No applicable exams => NOT_READY (same as list/detail readiness)
     if (!applicable.length) {
@@ -910,12 +1036,14 @@ export async function createExaminationSessionResult(body) {
         ),
       ]);
 
-      const applicable = schedulesForStudent(
+      const applicableByStudent = await buildApplicableSchedulesMapForStudents(
+        examinationSessionId,
+        [student],
         schedules,
-        student.courseId,
-        student.sessionId,
-        student.term,
+        transaction,
       );
+      const applicable =
+        applicableByStudent.get(Number(student.studentId)) || [];
       const { readiness, exams } = calculateResultReadiness(
         applicable,
         sheetMapForStudent(sheets, student.studentId),
@@ -1156,12 +1284,19 @@ export async function getStudentResultDetails(query) {
     ),
   ]);
 
-  const applicable = schedulesForStudent(
+  const applicableByStudent = await buildApplicableSchedulesMapForStudents(
+    examinationSessionId,
+    [
+      {
+        studentId,
+        courseId: plainResult.courseId,
+        sessionId: plainResult.sessionId,
+        term: plainResult.term,
+      },
+    ],
     schedules,
-    plainResult.courseId,
-    plainResult.sessionId,
-    plainResult.term,
   );
+  const applicable = applicableByStudent.get(Number(studentId)) || [];
   const { readiness, exams } = calculateResultReadiness(
     applicable,
     sheetMapForStudent(sheets, studentId),
@@ -1381,12 +1516,13 @@ export async function getCalculationBreakdown(body) {
       ),
     ]);
 
-    const applicable = schedulesForStudent(
+    const applicableByStudent = await buildApplicableSchedulesMapForStudents(
+      examinationSessionId,
+      [student],
       schedules,
-      student.courseId,
-      student.sessionId,
-      student.term,
+      transaction,
     );
+    const applicable = applicableByStudent.get(Number(student.studentId)) || [];
     const { readiness, exams } = calculateResultReadiness(
       applicable,
       sheetMapForStudent(sheets, student.studentId),
@@ -1779,12 +1915,14 @@ export async function getSubjectCalculationBreakdown(body) {
   const scheduleWhere = {
     examinationSessionId,
     subjectId,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (requestedTerm != null) {
     scheduleWhere.term = requestedTerm;
   }
   if (requestedExamScheduleId) {
     scheduleWhere.examScheduleId = requestedExamScheduleId;
+    delete scheduleWhere.scheduledStatus;
   }
   if (requestedBatchId) {
     scheduleWhere.batchId = requestedBatchId;
@@ -2359,7 +2497,10 @@ export async function getTeacherZScoreList(body) {
   }
 
   const schedules = await scoped(model.examScheduleModel).findAll({
-    where: { examinationSessionId },
+    where: {
+      examinationSessionId,
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+    },
     include: [
       {
         model: model.subjectModel,
@@ -2464,6 +2605,7 @@ export async function getSubjectStudentsWithSubmittedAnswerSheets(body) {
 
   const scheduleWhere = {
     examinationSessionId,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (subjectId != null) {
     scheduleWhere.subjectId = subjectId;

@@ -43,8 +43,8 @@ export function checkDocuments(st, reviewReasons) {
 export function checkRegistration(st, reviewReasons, eligibilityRecord = null) {
   const resolvedEligibility =
     eligibilityRecord ??
-    (st.examinationSessionEligibilities && st.examinationSessionEligibilities.length > 0
-      ? st.examinationSessionEligibilities[0]
+    (st.examinationSessionStudents && st.examinationSessionStudents.length > 0
+      ? st.examinationSessionStudents[0]
       : null);
   const rollInfo = resolveStudentExamRollNumber(st, resolvedEligibility);
 
@@ -175,7 +175,7 @@ export function calculateStudentEligibility(rawRecord) {
 
   const attendances = [];
   for (const a of st.attendances || []) {
-    if (a.classSectionTermId === cst.classSectionTermId) {
+    if (cst?.classSectionTermId != null && a.classSectionTermId === cst.classSectionTermId) {
       attendances.push(a);
     }
   }
@@ -241,8 +241,8 @@ export function calculateStudentEligibility(rawRecord) {
   const reviewReasons = [];
   const eligibilityRecord =
     rawRecord.eligibilityRecord ??
-    (st.examinationSessionEligibilities && st.examinationSessionEligibilities.length > 0
-      ? st.examinationSessionEligibilities[0]
+    (st.examinationSessionStudents && st.examinationSessionStudents.length > 0
+      ? st.examinationSessionStudents[0]
       : null);
 
   // Break down into checks
@@ -292,11 +292,11 @@ export function calculateStudentEligibility(rawRecord) {
 
     sessionName: session?.sessionName ?? null,
 
-    term: cst.term,
+    term: cst?.term ?? est?.term ?? null,
 
     examinationSessionTermId: est?.examinationSessionTermId ?? null,
 
-    classSectionTermId: cst.classSectionTermId,
+    classSectionTermId: cst?.classSectionTermId ?? null,
   };
 
   const regulationInfo = activeRegulation

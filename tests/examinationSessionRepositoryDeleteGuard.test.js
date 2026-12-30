@@ -7,7 +7,7 @@ const modelMocks = {
   examSessionAnswerSheetModel: { findAll: jest.fn(async () => []) },
   studentHallTicketModel: { findAll: jest.fn(async () => []) },
   examScheduleModel: { findAll: jest.fn(async () => []) },
-  examinationSessionEligibilityModel: {
+  examinationSessionStudentModel: {
     findAll: jest.fn(async () => []),
     destroy: jest.fn(async () => 0),
   },
@@ -103,7 +103,7 @@ describe("examinationSessionRepository deletion blockers & draft cleanup", () =>
   });
 
   test("detects eligibility approvals, blocks, or temporary roll number assignments", async () => {
-    modelMocks.examinationSessionEligibilityModel.findAll.mockResolvedValueOnce([
+    modelMocks.examinationSessionStudentModel.findAll.mockResolvedValueOnce([
       { examinationSessionId: 30 },
     ]);
 
@@ -111,11 +111,20 @@ describe("examinationSessionRepository deletion blockers & draft cleanup", () =>
     expect(blocker).toBe("eligibility approvals or temporary roll numbers");
   });
 
-  test("deleteDraftSessionSetupRecords removes eligibility, terms, and slots inside transaction", async () => {
+  test("deleteDraftSessionSetupRecords removes unscheduled exam schedules, eligibility, terms, and slots inside transaction", async () => {
     const tx = { id: "tx-clean" };
+    modelMocks.examScheduleModel.destroy = jest.fn(async () => 2);
     await repo.deleteDraftSessionSetupRecords(44, { transaction: tx });
 
-    expect(modelMocks.examinationSessionEligibilityModel.destroy).toHaveBeenCalledWith({
+    expect(modelMocks.examScheduleModel.destroy).toHaveBeenCalledWith({
+      where: {
+        examinationSessionId: 44,
+        scheduledStatus: "unscheduled",
+      },
+      transaction: tx,
+      individualHooks: true,
+    });
+    expect(modelMocks.examinationSessionStudentModel.destroy).toHaveBeenCalledWith({
       where: { examinationSessionId: 44 },
       transaction: tx,
       individualHooks: true,
@@ -130,5 +139,14 @@ describe("examinationSessionRepository deletion blockers & draft cleanup", () =>
       transaction: tx,
       individualHooks: true,
     });
+  });
+
+  test("findDeletionBlockersBySessionIds excludes unscheduled schedules via where clause", async () => {
+    await repo.findSessionDeletionBlocker(55);
+
+    const examScheduleCall = modelMocks.examScheduleModel.findAll.mock.calls[0][0];
+    expect(examScheduleCall.where.examinationSessionId).toBeTruthy();
+    const orSym = Object.getOwnPropertySymbols(examScheduleCall.where)[0];
+    expect(examScheduleCall.where[orSym]).toBeDefined();
   });
 });

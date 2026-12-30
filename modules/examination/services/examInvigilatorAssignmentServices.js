@@ -1,4 +1,5 @@
 import * as examInvigilatorAssignmentRepository from "../repository/examInvigilatorAssignmentRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { decimalAdd, toIntegerNumber } from "../../../utility/decimalMoney.js";
 import { formatDateKey } from "../../../utility/dateFormat.js";
@@ -811,14 +812,43 @@ export async function getListOfRoomsRoomWise(
   }
 
   const studentGroups = [];
+  const scheduleIds = [];
+  const sessionIds = [];
   for (const rc of allRows) {
     if (!rc.examSchedule) continue;
     const group = buildStudentGroupFromSchedule(rc.examSchedule);
     if (group) studentGroups.push(group);
+    if (rc.examSchedule.examScheduleId != null) {
+      scheduleIds.push(Number(rc.examSchedule.examScheduleId));
+    }
+    if (rc.examSchedule.examinationSessionId != null) {
+      sessionIds.push(Number(rc.examSchedule.examinationSessionId));
+    }
   }
-  const studentCountMap = studentGroups.length
-    ? await getStudentCountMapByGroups(studentGroups, options)
-    : new Map();
+
+  const canUseMappedCounts =
+    typeof examinationSessionStudentSubjectRepository.getMappedSessionIds ===
+      "function" &&
+    typeof examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds ===
+      "function";
+
+  const [studentCountMap, mappedSessionSet, mappedCountMap] = await Promise.all([
+    studentGroups.length
+      ? getStudentCountMapByGroups(studentGroups, options)
+      : Promise.resolve(new Map()),
+    canUseMappedCounts && sessionIds.length
+      ? examinationSessionStudentSubjectRepository.getMappedSessionIds(
+          sessionIds,
+          options,
+        )
+      : Promise.resolve(new Set()),
+    canUseMappedCounts && scheduleIds.length
+      ? examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds(
+          scheduleIds,
+          options,
+        )
+      : Promise.resolve(new Map()),
+  ]);
 
   // Group by classRoomSectionId + examDate + examinationSessionSlotId
   const roomMap = new Map();
@@ -867,12 +897,21 @@ export async function getListOfRoomsRoomWise(
       });
     }
 
-    const studentCount = schedule
-      ? lookupStudentCount(
-          studentCountMap,
-          buildStudentGroupFromSchedule(schedule),
-        )
-      : 0;
+    const schedId =
+      schedule?.examScheduleId != null ? Number(schedule.examScheduleId) : null;
+    const sessId =
+      schedule?.examinationSessionId != null
+        ? Number(schedule.examinationSessionId)
+        : null;
+    const studentCount =
+      schedId && sessId && mappedSessionSet.has(sessId)
+        ? mappedCountMap.get(schedId) ?? 0
+        : schedule
+          ? lookupStudentCount(
+              studentCountMap,
+              buildStudentGroupFromSchedule(schedule),
+            )
+          : 0;
 
     roomMap.get(key).studentCount = toIntegerNumber(
       decimalAdd(roomMap.get(key).studentCount, studentCount),

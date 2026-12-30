@@ -3,7 +3,10 @@ import { buildScope, scoped } from "../../../utility/scoped.js";
 import { Op } from "sequelize";
 import sequelize from "../../../database/sequelizeConfig.js";
 import { getSeatCountsByCapacityIds } from "../../../utility/roomCapacity.js";
-import { INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES } from "../../../constant.js";
+import {
+  INVIGILATOR_ASSIGNMENT_INACTIVE_STATUSES,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+} from "../../../constant.js";
 import { findExamScheduleIdsBySelections } from "../../../utility/examScheduleSelection.js";
 import { formatDateKey } from "../../../utility/dateFormat.js";
 import { curriculumBatchTermScheduleInclude } from "../../../modules/academics/repository/curriculumBatchTermRepository.js";
@@ -236,6 +239,7 @@ export async function getScheduledRoomsWithDetails(
   const { examDate, examinationSessionSlotId } = filters;
   const scheduleWhere = {
     examinationSessionId: parsedSessionId,
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     ...buildScope(model.examScheduleModel),
   };
   if (examDate) {
@@ -367,6 +371,7 @@ export async function getSchedulesFiltered(
   const { page, limit } = pagination;
 
   const examScheduleWhere = {
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     ...buildScope(model.examScheduleModel),
   };
   if (examDate) {
@@ -563,6 +568,7 @@ export async function getDuplicateChecks(
         where: {
           examDate: { [Op.in]: examDates },
           examinationSessionSlotId: { [Op.in]: slotIds },
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
         },
       },
     ],
@@ -889,6 +895,7 @@ export async function getRoomsWithExams(filters = {}, options = {}) {
   const scheduleWhere = {
     ...buildScope(model.examScheduleModel),
     examinationSessionId: Number(examinationSessionId),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (examDate) {
     scheduleWhere.examDate = examDate;
@@ -937,6 +944,7 @@ export async function getRoomsWithExams(filters = {}, options = {}) {
     examinationSessionId: Number(examinationSessionId),
     examDate: { [Op.in]: examDates },
     examinationSessionSlotId: { [Op.in]: slotIds },
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
 
   const expandedRows = await fetchRoomCapacityRows(expandedWhere, {
@@ -1058,6 +1066,7 @@ export async function getRoomCapacitiesByRoom(
 
   const scheduleWhere = {
     ...buildScope(model.examScheduleModel),
+    scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
   };
   if (examinationSessionId != null) {
     scheduleWhere.examinationSessionId = Number(examinationSessionId);
@@ -1276,7 +1285,7 @@ export async function getEligibilitiesForSessionStudents(
   options = {},
 ) {
   if (!studentIds || studentIds.length === 0) return [];
-  return scoped(model.examinationSessionEligibilityModel).findAll({
+  return scoped(model.examinationSessionStudentModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
       studentId: { [Op.in]: studentIds.map(Number) },

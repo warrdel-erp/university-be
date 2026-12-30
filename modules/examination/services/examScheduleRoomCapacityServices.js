@@ -127,6 +127,7 @@ export async function updateExamRoomCapacity(examScheduleRoomCapacityId, data, u
     if (!examSchedule) {
         throw createStatusError("Exam schedule not found", 404);
     }
+    examScheduleServices.assertScheduleAllowsRoomAndSeatChanges?.(examSchedule);
 
     return withAuditEvent(AUDIT_EVENTS.EXAM_ROOM_CAPACITY_UPDATE, async ({ transaction }) => {
         const markedAttendanceCount =
@@ -320,6 +321,7 @@ export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId)
     if (!examSchedule) {
         throw new Error("Exam schedule not found");
     }
+    examScheduleServices.assertScheduleAllowsRoomAndSeatChanges?.(examSchedule);
 
     return withAuditEvent(AUDIT_EVENTS.EXAM_ROOM_CAPACITY_DELETE, async ({ transaction }) => {
         const markedAttendanceCount = await examRoomCapacityRepository.countMarkedAttendanceByRoomCapacityId(
@@ -389,6 +391,7 @@ export async function deleteExamRoomCapacity(examScheduleRoomCapacityId, userId)
 export async function getAvailableRoomsForExamSchedule(examScheduleId) {
     const examSchedule = await examRoomCapacityRepository.getExamScheduleSlot(examScheduleId);
     if (!examSchedule) throw new Error("Exam schedule not found");
+    examScheduleServices.assertScheduleAllowsRoomAndSeatChanges?.(examSchedule);
 
     const slot = getExamSlot(
         examSchedule.examDate,

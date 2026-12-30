@@ -6,6 +6,7 @@ import userAuth from "../../../middleware/authUser.js";
 import { validate } from "../../../utility/validation.js";
 import { checkAccess } from "../../../middleware/checkAccess.js";
 import { PERMISSIONS } from "../../../const/permissions.js";
+import { EXAM_SCHEDULE_STATUSES } from "../../../constant.js";
 
 const router = Router();
 
@@ -116,7 +117,20 @@ const examScheduleIdParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+const updateScheduleStatusSchema = z.object({
+  examScheduleId: z.coerce.number().int().positive(),
+  scheduledStatus: z.enum(EXAM_SCHEDULE_STATUSES),
+});
+
 router.get("/", userAuth, examScheduleController.getExamSchedules);
+
+router.patch(
+  "/status",
+  userAuth,
+  checkAccess(PERMISSIONS.EXAM_TIME_TABLE_CREATE_ADD.value, null),
+  validate({ body: updateScheduleStatusSchema }),
+  examScheduleController.updateExamScheduleStatus,
+);
 
 router.get(
   "/availableRooms",

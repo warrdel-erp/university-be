@@ -14,7 +14,7 @@ jest.unstable_mockModule("../utility/scoped.js", () => ({
 }));
 
 jest.unstable_mockModule("../models/index.js", () => ({
-  examinationSessionEligibilityModel: mockModel,
+  examinationSessionStudentModel: mockModel,
   studentHallTicketModel: mockModel,
   studentExamSeatModel: mockModel,
   examScheduleRoomCapacityModel: {},
@@ -33,7 +33,7 @@ describe("examinationSessionEligibilityRepository isActive filtering", () => {
 
   test("bulkApproveEligibility restricts findAll to isActive: true rows before approving", async () => {
     findAllMock.mockResolvedValueOnce([
-      { examinationSessionEligibilityId: 91 },
+      { examinationSessionStudentId: 91 },
     ]);
 
     const affected = await repo.bulkApproveEligibility(10, [101, 102], 5);
@@ -46,7 +46,7 @@ describe("examinationSessionEligibilityRepository isActive filtering", () => {
 
     expect(updateMock).toHaveBeenCalledTimes(1);
     const [_payload, updateOptions] = updateMock.mock.calls[0];
-    expect(updateOptions.where.examinationSessionEligibilityId).toBeTruthy();
+    expect(updateOptions.where.examinationSessionStudentId).toBeTruthy();
   });
 
   test("getEligibleStudentsForGeneration filters strictly by isActive: true", async () => {

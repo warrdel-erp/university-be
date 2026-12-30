@@ -273,6 +273,131 @@ const updateSessionStudentsStatusSchema = {
       },
     ),
 };
+
+const examScheduleIdArraySchema = z
+  .array(positiveIntIdSchema)
+  .min(1, "At least one examScheduleId is required")
+  .optional()
+  .transform((arr) =>
+    arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
+  );
+
+const getSessionStudentSubjectsSchema = {
+  query: z.object({
+    examinationSessionId: z.coerce
+      .number({ required_error: "examinationSessionId is required" })
+      .int()
+      .positive("examinationSessionId must be a positive number"),
+    studentId: z.coerce
+      .number({ required_error: "studentId is required" })
+      .int()
+      .positive("studentId must be a positive number"),
+  }),
+};
+
+const assignSessionStudentSubjectsSchema = {
+  body: z.object({
+    examinationSessionId: z.coerce
+      .number({ required_error: "examinationSessionId is required" })
+      .int()
+      .positive("examinationSessionId must be a positive number"),
+    studentId: z.coerce
+      .number({ required_error: "studentId is required" })
+      .int()
+      .positive("studentId must be a positive number"),
+    examScheduleIds: z
+      .array(positiveIntIdSchema)
+      .min(1, "examScheduleIds must contain at least one examScheduleId")
+      .transform((arr) => Array.from(new Set(arr.map((id) => Number(id))))),
+    isAddedAdditionally: z.boolean().optional(),
+    examinationSessionTermId: z.coerce
+      .number()
+      .int()
+      .positive("examinationSessionTermId must be a positive number")
+      .optional(),
+    academicYearId: z.coerce
+      .number()
+      .int()
+      .positive("academicYearId must be a positive number")
+      .optional(),
+  }),
+};
+
+const updateSessionStudentSubjectsStatusSchema = {
+  body: z
+    .object({
+      examinationSessionId: z.coerce
+        .number({ required_error: "examinationSessionId is required" })
+        .int()
+        .positive("examinationSessionId must be a positive number"),
+      studentId: z.coerce
+        .number({ required_error: "studentId is required" })
+        .int()
+        .positive("studentId must be a positive number"),
+      examScheduleIds: examScheduleIdArraySchema,
+      isActive: z.boolean().optional(),
+      activeExamScheduleIds: examScheduleIdArraySchema,
+      inactiveExamScheduleIds: examScheduleIdArraySchema,
+    })
+    .refine(
+      (data) => {
+        const hasSingle =
+          data.examScheduleIds !== undefined || data.isActive !== undefined;
+        const hasSplit =
+          data.activeExamScheduleIds !== undefined ||
+          data.inactiveExamScheduleIds !== undefined;
+        if (hasSingle && hasSplit) return false;
+        if (hasSingle) {
+          return (
+            Array.isArray(data.examScheduleIds) &&
+            data.examScheduleIds.length > 0 &&
+            typeof data.isActive === "boolean"
+          );
+        }
+        if (hasSplit) {
+          const activeCount = data.activeExamScheduleIds?.length || 0;
+          const inactiveCount = data.inactiveExamScheduleIds?.length || 0;
+          return activeCount + inactiveCount > 0;
+        }
+        return false;
+      },
+      {
+        message:
+          "Provide either (examScheduleIds with isActive) or at least one of activeExamScheduleIds / inactiveExamScheduleIds, not mixed.",
+      },
+    )
+    .refine(
+      (data) => {
+        if (!data.activeExamScheduleIds || !data.inactiveExamScheduleIds) {
+          return true;
+        }
+        const activeSet = new Set(data.activeExamScheduleIds);
+        return !data.inactiveExamScheduleIds.some((id) => activeSet.has(id));
+      },
+      {
+        message:
+          "An examScheduleId cannot appear in both activeExamScheduleIds and inactiveExamScheduleIds",
+      },
+    ),
+};
+
+const removeSessionStudentSubjectsSchema = {
+  body: z.object({
+    examinationSessionId: z.coerce
+      .number({ required_error: "examinationSessionId is required" })
+      .int()
+      .positive("examinationSessionId must be a positive number"),
+    studentId: z.coerce
+      .number({ required_error: "studentId is required" })
+      .int()
+      .positive("studentId must be a positive number"),
+    examScheduleIds: z
+      .array(positiveIntIdSchema)
+      .min(1, "examScheduleIds must contain at least one examScheduleId")
+      .transform((arr) => Array.from(new Set(arr.map((id) => Number(id))))),
+  }),
+};
+
 const deleteTermSchema = {
   query: z.object({
     examinationSessionTermId: positiveIntegerQueryId.optional(),
@@ -630,6 +755,34 @@ router.patch(
   userAuth,
   validate(updateSessionStudentsStatusSchema),
   examinationSessionController.updateExaminationSessionStudentsStatus,
+);
+
+router.get(
+  "/students/subjects",
+  userAuth,
+  validate(getSessionStudentSubjectsSchema),
+  examinationSessionController.getExaminationSessionStudentSubjects,
+);
+
+router.post(
+  "/students/subjects",
+  userAuth,
+  validate(assignSessionStudentSubjectsSchema),
+  examinationSessionController.assignExaminationSessionStudentSubjects,
+);
+
+router.patch(
+  "/students/subjects/status",
+  userAuth,
+  validate(updateSessionStudentSubjectsStatusSchema),
+  examinationSessionController.updateExaminationSessionStudentSubjectsStatus,
+);
+
+router.delete(
+  "/students/subjects",
+  userAuth,
+  validate(removeSessionStudentSubjectsSchema),
+  examinationSessionController.removeExaminationSessionStudentSubjects,
 );
 
 export default router;

@@ -2,6 +2,7 @@ import { Op } from "sequelize";
 import * as model from "../models/index.js";
 import { buildScope, scoped } from "./scoped.js";
 import * as examinationSessionRepository from "../modules/examination/repository/examinationSessionRepository.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../constant.js";
 
 /**
  * Resolve selections (batchId, courseId, sessionId, terms) → { batchId, courseId, sessionId, terms }[].
@@ -97,6 +98,7 @@ export async function findExamScheduleIdsBySelections(
   for (const comb of combinations) {
     const where = {
       examinationSessionId: Number(examinationSessionId),
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       ...buildScope(model.examScheduleModel),
     };
     if (comb.batchId != null) where.batchId = comb.batchId;

@@ -361,14 +361,19 @@ const mockEligibilityRepo = {
     for (const row of sessionState.eligibilityRows) {
       if (Number(row.examinationSessionId) === Number(examSessionId)) {
         map.set(Number(row.studentId), {
-          examinationSessionEligibilityId: row.examinationSessionEligibilityId,
+          examinationSessionStudentId: row.examinationSessionStudentId,
           studentId: Number(row.studentId),
+          classSectionTermId:
+            row.classSectionTermId != null
+              ? Number(row.classSectionTermId)
+              : null,
           examinationSessionTermId:
             row.examinationSessionTermId != null
               ? Number(row.examinationSessionTermId)
               : null,
           status: row.status,
           isActive: row.isActive !== false,
+          isAddedAdditionally: row.isAddedAdditionally === true,
         });
       }
     }
@@ -386,7 +391,7 @@ const mockEligibilityRepo = {
   ),
   updateEligibilityFieldsById: jest.fn(async (id, patch) => {
     const row = sessionState.eligibilityRows.find(
-      (r) => Number(r.examinationSessionEligibilityId) === Number(id),
+      (r) => Number(r.examinationSessionStudentId) === Number(id),
     );
     if (!row) return [0];
     Object.assign(row, patch);
@@ -417,6 +422,7 @@ const mockEligibilityRepo = {
         (r) =>
           !(
             Number(r.examinationSessionId) === Number(examSessionId) &&
+            r.isAddedAdditionally !== true &&
             idSet.has(Number(r.studentId))
           ),
       );
@@ -460,7 +466,7 @@ const mockEligibilityRepo = {
         );
       }
       const inserted = {
-        examinationSessionEligibilityId: sessionState.nextEligId++,
+        examinationSessionStudentId: sessionState.nextEligId++,
         ...r,
       };
       sessionState.eligibilityRows.push(inserted);

@@ -211,7 +211,7 @@ describe("GET /studentHallTicket/preview/:examinationSessionId/:studentId", () =
             studentId: 3101,
             sessionId: 34,
             studentClassSectionTerm: { classSectionTermId: 135, term: 1 },
-            examinationSessionEligibilities: [
+            examinationSessionStudents: [
               {
                 examinationSessionId: 8,
                 status: "REVIEW",
@@ -387,7 +387,7 @@ describe("GET /studentHallTicket/preview/:examinationSessionId/:studentId", () =
         })),
         getStudentsByExaminationSessionId: jest.fn(async () => [
           {
-            student: { studentId: 2352, sessionId: 33, examinationSessionEligibilities: [] },
+            student: { studentId: 2352, sessionId: 33, examinationSessionStudents: [] },
             classSectionTerm: { classSectionTermId: 129, term: 3 },
             mapperSessionId: 33,
           },

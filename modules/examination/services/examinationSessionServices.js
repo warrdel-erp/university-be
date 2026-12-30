@@ -4,6 +4,7 @@ import * as examinationSessionRepository from "../repository/examinationSessionR
 import * as studentHallTicketRepository from "../repository/studentHallTicketRepository.js";
 import * as examinationSessionEligibilityServices from "./examinationSessionEligibilityServices.js";
 import * as examinationSessionEligibilityRepo from "../repository/examinationSessionEligibilityRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import {
   lookupStudentCount,
   buildStudentGroupFromSchedule,
@@ -19,6 +20,9 @@ import {
 import {
   EXAMINATION_SESSION_STATUS,
   EXAM_SCHEDULE_FILTER_STATUS,
+  EXAM_SCHEDULE_STATUS,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
   QUESTION_STATUS,
   ELIGIBILITY_STATUS,
   ELIGIBILITY_STATUS_LABEL,
@@ -51,7 +55,7 @@ function createBadRequestError(message) {
 }
 
 /**
- * Block unmapping when exam schedules already exist for the term on this session.
+ * Block unmapping when active/cancelled exam schedules (or teacher/QP links) exist for the term on this session.
  */
 async function assertTermsCanBeUnmapped(
   examinationSessionId,
@@ -60,17 +64,19 @@ async function assertTermsCanBeUnmapped(
 ) {
   if (!termsBeingRemoved.length) return;
 
-  const checkedTerms = new Set();
+  const checkedKeys = new Set();
   for (const sessionTerm of termsBeingRemoved) {
     const term = Number(sessionTerm.term);
-    if (checkedTerms.has(term)) continue;
-    checkedTerms.add(term);
+    const batchId = sessionTerm.batchId != null ? Number(sessionTerm.batchId) : null;
+    const key = `${term}_${batchId ?? "all"}`;
+    if (checkedKeys.has(key)) continue;
+    checkedKeys.add(key);
 
     const hasSchedules =
       await examinationSessionRepository.hasExamSchedulesForTerm(
         examinationSessionId,
         term,
-        options,
+        { ...options, batchId },
       );
 
     if (hasSchedules) {
@@ -79,6 +85,128 @@ async function assertTermsCanBeUnmapped(
       );
     }
   }
+}
+
+function buildSessionTermMatchContext(
+  sessionTermRows,
+  filterCourseIds = [],
+  filterSessionIds = [],
+) {
+  const sessionTermCourseIds = [];
+  const sessionTermNumbers = [];
+  const sessionTermSessionIds = [];
+  const sessionTermBatchIds = [];
+  const sessionTermMatchKeys = new Set();
+  const sessionTermByCourseTerm = new Map();
+
+  for (const row of sessionTermRows || []) {
+    const courseId = row.courseId != null ? Number(row.courseId) : null;
+    const term = Number(row.term);
+    const sessionId = row.sessionId != null ? Number(row.sessionId) : null;
+    const batchId = row.batchId != null ? Number(row.batchId) : null;
+    if (courseId == null || !decimalGreaterThan(term, 0)) continue;
+
+    if (filterCourseIds.length > 0 && !filterCourseIds.includes(courseId)) {
+      continue;
+    }
+    if (
+      filterSessionIds.length > 0 &&
+      sessionId != null &&
+      !filterSessionIds.includes(sessionId)
+    ) {
+      continue;
+    }
+
+    sessionTermCourseIds.push(courseId);
+    sessionTermNumbers.push(term);
+    if (sessionId != null) {
+      sessionTermSessionIds.push(sessionId);
+    }
+    if (batchId != null) {
+      sessionTermBatchIds.push(batchId);
+    }
+    if (batchId != null) {
+      sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}_${batchId}`);
+      sessionTermMatchKeys.add(`${courseId}_${term}_${batchId}`);
+    } else {
+      sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}`);
+      sessionTermMatchKeys.add(`${courseId}_${term}`);
+    }
+    sessionTermByCourseTerm.set(`${courseId}_${term}`, {
+      sessionId: sessionId || null,
+      batchId: batchId || null,
+    });
+  }
+
+  return {
+    sessionTermCourseIds,
+    sessionTermNumbers,
+    sessionTermSessionIds,
+    sessionTermBatchIds,
+    sessionTermMatchKeys,
+    sessionTermByCourseTerm,
+  };
+}
+
+function extractMatchedMappingDetails(mapping, sessionTermMatchKeys) {
+  const plain = mapping.get ? mapping.get({ plain: true }) : mapping;
+  const cstm = plain.curriculumSubjectTermMapping;
+  const subject = cstm?.subject;
+  const courseId =
+    plain.batch?.session?.courseId ||
+    cstm?.curriculum?.courseId ||
+    plain.assessmentPlan?.courseId;
+  const sessionId =
+    plain.batch?.sessionId || plain.batch?.session?.sessionId || null;
+  const term = cstm?.term != null ? Number(cstm.term) : null;
+  const batchId =
+    plain.batchId != null
+      ? Number(plain.batchId)
+      : plain.batch?.batchId != null
+        ? Number(plain.batch.batchId)
+        : null;
+  const batchYear =
+    plain.batch?.batch != null ? Number(plain.batch.batch) : null;
+  const subjectId =
+    cstm?.subjectId || subject?.subjectId || plain.subjectId || null;
+  const cstmId =
+    plain.curriculumSubjectTermMappingId != null
+      ? Number(plain.curriculumSubjectTermMappingId)
+      : cstm?.curriculumSubjectTermMappingId != null
+        ? Number(cstm.curriculumSubjectTermMappingId)
+        : null;
+
+  if (!courseId || !term || !subjectId) return null;
+
+  const matchesSessionTerm =
+    sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}_${batchId || 0}`) ||
+    sessionTermMatchKeys.has(`${courseId}_${term}_${batchId || 0}`) ||
+    sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}`) ||
+    sessionTermMatchKeys.has(`${courseId}_${term}`);
+  if (!matchesSessionTerm) return null;
+
+  return {
+    plain,
+    cstm,
+    subject,
+    courseId: Number(courseId),
+    sessionId: sessionId != null ? Number(sessionId) : null,
+    term,
+    batchId,
+    batchYear,
+    subjectId: Number(subjectId),
+    cstmId,
+    assessmentPlanId:
+      plain.assessmentPlanId != null ? Number(plain.assessmentPlanId) : null,
+    assessmentPlanSubjectMappingId:
+      plain.assessmentPlanSubjectMappingId != null
+        ? Number(plain.assessmentPlanSubjectMappingId)
+        : null,
+    subjectComponentMappingId:
+      plain.subjectComponentMappingId != null
+        ? Number(plain.subjectComponentMappingId)
+        : null,
+  };
 }
 
 
@@ -420,50 +548,20 @@ async function countMappedCoursesForSessionTerms(
   );
   if (!assessmentPlanIds.length) return 0;
 
-  const sessionTermCourseIds = [];
-  const sessionTermNumbers = [];
-  const sessionTermSessionIds = [];
-  const sessionTermBatchIds = [];
-  const sessionTermMatchKeys = new Set();
-
-  for (const row of termsList) {
-    const courseId = row.courseId != null ? Number(row.courseId) : null;
-    const term = Number(row.term);
-    const sessionId = row.sessionId != null ? Number(row.sessionId) : null;
-    const batchId = row.batchId != null ? Number(row.batchId) : null;
-    if (courseId == null || !decimalGreaterThan(term, 0)) continue;
-
-    sessionTermCourseIds.push(courseId);
-    sessionTermNumbers.push(term);
-    if (sessionId != null) {
-      sessionTermSessionIds.push(sessionId);
-    }
-    if (batchId != null) {
-      sessionTermBatchIds.push(batchId);
-    }
-
-    if (batchId != null) {
-      sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}_${batchId}`);
-      sessionTermMatchKeys.add(`${courseId}_${term}_${batchId}`);
-    } else {
-      sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}`);
-      sessionTermMatchKeys.add(`${courseId}_${term}`);
-    }
-  }
-
-  if (!sessionTermCourseIds.length) return 0;
+  const matchCtx = buildSessionTermMatchContext(termsList);
+  if (!matchCtx.sessionTermCourseIds.length) return 0;
 
   const mappingWhere = {
     assessmentPlanId: { [Op.in]: assessmentPlanIds },
   };
-  if (sessionTermBatchIds.length > 0) {
-    mappingWhere.batchId = { [Op.in]: uniqueValues(sessionTermBatchIds) };
+  if (matchCtx.sessionTermBatchIds.length > 0) {
+    mappingWhere.batchId = { [Op.in]: uniqueValues(matchCtx.sessionTermBatchIds) };
   }
-  if (sessionTermCourseIds.length > 0) {
-    mappingWhere.courseId = { [Op.in]: uniqueValues(sessionTermCourseIds) };
+  if (matchCtx.sessionTermCourseIds.length > 0) {
+    mappingWhere.courseId = { [Op.in]: uniqueValues(matchCtx.sessionTermCourseIds) };
   }
-  if (sessionTermSessionIds.length > 0) {
-    mappingWhere.sessionId = { [Op.in]: uniqueValues(sessionTermSessionIds) };
+  if (matchCtx.sessionTermSessionIds.length > 0) {
+    mappingWhere.sessionId = { [Op.in]: uniqueValues(matchCtx.sessionTermSessionIds) };
   }
 
   const subjectMappings =
@@ -475,34 +573,12 @@ async function countMappedCoursesForSessionTerms(
 
   const matchedSubjectIds = new Set();
   for (const mapping of subjectMappings) {
-    const plain = mapping.get ? mapping.get({ plain: true }) : mapping;
-    const cstm = plain.curriculumSubjectTermMapping;
-    const subject = cstm?.subject;
-    const courseId =
-      plain.batch?.session?.courseId ||
-      cstm?.curriculum?.courseId ||
-      plain.assessmentPlan?.courseId;
-    const sessionId =
-      plain.batch?.sessionId || plain.batch?.session?.sessionId;
-    const term = cstm?.term != null ? Number(cstm.term) : null;
-    const batchId =
-      plain.batchId != null
-        ? Number(plain.batchId)
-        : plain.batch?.batchId != null
-          ? Number(plain.batch.batchId)
-          : null;
-    const subjectId =
-      cstm?.subjectId || subject?.subjectId || plain.subjectId;
-
-    if (!courseId || !term || !subjectId) continue;
-    const matchesSessionTerm =
-      sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}_${batchId || 0}`) ||
-      sessionTermMatchKeys.has(`${courseId}_${term}_${batchId || 0}`) ||
-      sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}`) ||
-      sessionTermMatchKeys.has(`${courseId}_${term}`);
-    if (!matchesSessionTerm) continue;
-
-    matchedSubjectIds.add(subjectId);
+    const info = extractMatchedMappingDetails(
+      mapping,
+      matchCtx.sessionTermMatchKeys,
+    );
+    if (!info) continue;
+    matchedSubjectIds.add(info.subjectId);
   }
 
   return matchedSubjectIds.size;
@@ -536,6 +612,7 @@ async function resolveSessionWorkflowProgress(examinationSessionId, status, opti
       where: {
         examinationSessionId: sessionId,
         examDate: { [Op.ne]: null },
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       },
       attributes: ["examScheduleId", "examDate"],
       raw: true,
@@ -1051,8 +1128,13 @@ function buildCohortStudentLookup(rawStudentsList = [], sessionTerms = []) {
       matchedEst?.examinationSessionTermId != null
         ? Number(matchedEst.examinationSessionTermId)
         : null;
+    const rawCstId =
+      raw?.classSectionTerm?.classSectionTermId ??
+      student.classSectionTermId ??
+      null;
+    const matchedCstId = rawCstId != null ? Number(rawCstId) : null;
 
-    cohortByStudentId.set(studentId, { raw, matchedEstId });
+    cohortByStudentId.set(studentId, { raw, matchedEstId, matchedCstId });
 
     if (!cohortStudentIdsByEstId.has(matchedEstId)) {
       cohortStudentIdsByEstId.set(matchedEstId, new Set());
@@ -1191,8 +1273,10 @@ async function initializeEligibilityRecords(
   }
 
   // Handle students previously in eligibility who are no longer in any session cohort
+  // Never delete rows that were added additionally (copied / backlog / ex-students).
   const removedStudentIds = [];
-  for (const existingStudentId of existingMap.keys()) {
+  for (const [existingStudentId, existingRow] of existingMap.entries()) {
+    if (existingRow?.isAddedAdditionally === true) continue;
     if (!cohortByStudentId.has(Number(existingStudentId))) {
       removedStudentIds.push(Number(existingStudentId));
     }
@@ -1214,7 +1298,7 @@ async function initializeEligibilityRecords(
           const patch = { isActive: false };
           if (actorUserId != null) patch.updatedBy = actorUserId;
           await examinationSessionEligibilityRepo.updateEligibilityFieldsById(
-            existing.examinationSessionEligibilityId,
+            existing.examinationSessionStudentId,
             patch,
             { transaction },
           );
@@ -1238,7 +1322,7 @@ async function initializeEligibilityRecords(
   const eligibilityRecords = [];
 
   for (const [studentId, entry] of cohortByStudentId.entries()) {
-    const { raw, matchedEstId } = entry;
+    const { raw, matchedEstId, matchedCstId } = entry;
     const student = raw.student;
     const selection =
       matchedEstId != null ? explicitSelectionByEstId.get(matchedEstId) : null;
@@ -1267,18 +1351,23 @@ async function initializeEligibilityRecords(
 
     if (existing) {
       const estChanged = existing.examinationSessionTermId !== matchedEstId;
+      const cstChanged =
+        !existing.isAddedAdditionally &&
+        existing.classSectionTermId !== undefined &&
+        existing.classSectionTermId !== matchedCstId;
       const activeChanged = Boolean(existing.isActive) !== desiredIsActive;
-      if (estChanged || activeChanged) {
+      if (estChanged || cstChanged || activeChanged) {
         if (existing.isActive && !desiredIsActive && selection) {
           existingDeactivatingIds.push(studentId);
         }
         const patch = {};
         if (estChanged) patch.examinationSessionTermId = matchedEstId;
+        if (cstChanged) patch.classSectionTermId = matchedCstId;
         if (activeChanged) patch.isActive = desiredIsActive;
         if (actorUserId != null) patch.updatedBy = actorUserId;
         updatesToApply.push({
-          examinationSessionEligibilityId:
-            existing.examinationSessionEligibilityId,
+          examinationSessionStudentId:
+            existing.examinationSessionStudentId,
           patch,
         });
       }
@@ -1293,10 +1382,12 @@ async function initializeEligibilityRecords(
       academicYearId,
       studentId,
       examinationSessionId: Number(examinationSessionId),
+      classSectionTermId: matchedCstId,
       examinationSessionTermId: matchedEstId,
       status: initialStatus,
       reviewReason,
       isActive: desiredIsActive,
+      isAddedAdditionally: false,
     };
     if (actorUserId != null) {
       newRecord.createdBy = actorUserId;
@@ -1321,7 +1412,7 @@ async function initializeEligibilityRecords(
 
   for (const item of updatesToApply) {
     await examinationSessionEligibilityRepo.updateEligibilityFieldsById(
-      item.examinationSessionEligibilityId,
+      item.examinationSessionStudentId,
       item.patch,
       { transaction },
     );
@@ -1333,6 +1424,310 @@ async function initializeEligibilityRecords(
       { transaction },
     );
   }
+}
+
+async function syncExamSchedulesForSession(examinationSessionId, options = {}) {
+  if (
+    typeof examinationSessionRepository.findAssessmentPlanSubjectMappings !==
+    "function"
+  ) {
+    return;
+  }
+
+  const session = await examinationSessionRepository.getExaminationSessionById(
+    examinationSessionId,
+    options,
+  );
+  if (!session || !session.assessmentTypeId) return;
+
+  const sessionTerms =
+    session.examinationSessionTerms?.length > 0
+      ? session.examinationSessionTerms
+      : await examinationSessionRepository.findExaminationSessionTerms(
+          examinationSessionId,
+          options,
+        );
+  if (!sessionTerms?.length) return;
+
+  const matchCtx = buildSessionTermMatchContext(sessionTerms);
+  if (!matchCtx.sessionTermCourseIds.length) return;
+
+  const assessmentPlanIds = await getAssessmentPlanIds(
+    Number(session.assessmentTypeId),
+    options,
+  );
+  if (!assessmentPlanIds.length) return;
+
+  const mappingWhere = {
+    assessmentPlanId: { [Op.in]: assessmentPlanIds },
+  };
+  if (matchCtx.sessionTermBatchIds.length > 0) {
+    mappingWhere.batchId = {
+      [Op.in]: uniqueValues(matchCtx.sessionTermBatchIds),
+    };
+  }
+  if (matchCtx.sessionTermCourseIds.length > 0) {
+    mappingWhere.courseId = {
+      [Op.in]: uniqueValues(matchCtx.sessionTermCourseIds),
+    };
+  }
+  if (matchCtx.sessionTermSessionIds.length > 0) {
+    mappingWhere.sessionId = {
+      [Op.in]: uniqueValues(matchCtx.sessionTermSessionIds),
+    };
+  }
+
+  const subjectMappings =
+    await examinationSessionRepository.findAssessmentPlanSubjectMappings(
+      mappingWhere,
+      options,
+    );
+  if (!subjectMappings?.length) return;
+
+  const candidates = [];
+  const seenDedup = new Set();
+  const planIdsForComp = [];
+  for (const mapping of subjectMappings) {
+    const info = extractMatchedMappingDetails(
+      mapping,
+      matchCtx.sessionTermMatchKeys,
+    );
+    if (!info) continue;
+    const dedupeKey = `${info.cstmId || info.term}_${info.subjectId}_${info.batchId || 0}_${info.sessionId || 0}`;
+    if (seenDedup.has(dedupeKey)) continue;
+    seenDedup.add(dedupeKey);
+    candidates.push(info);
+    if (info.assessmentPlanId) planIdsForComp.push(info.assessmentPlanId);
+  }
+  if (!candidates.length) return;
+
+  const components =
+    typeof examinationSessionRepository.findAssessmentPlanComponentsByPlanIdsAndSetupType ===
+    "function"
+      ? await examinationSessionRepository.findAssessmentPlanComponentsByPlanIdsAndSetupType(
+          uniqueValues(planIdsForComp),
+          Number(session.assessmentTypeId),
+          options,
+        )
+      : [];
+  const componentByPlanId = new Map();
+  for (const comp of components || []) {
+    if (!componentByPlanId.has(Number(comp.assessmentPlanId))) {
+      componentByPlanId.set(Number(comp.assessmentPlanId), comp);
+    }
+  }
+
+  const existingRows =
+    typeof examinationSessionRepository.findExamSchedulesForSessionSync ===
+    "function"
+      ? await examinationSessionRepository.findExamSchedulesForSessionSync(
+          examinationSessionId,
+          options,
+        )
+      : [];
+
+  const byApsmId = new Map();
+  const bySubjectBatchCstm = new Map();
+  const bySubjectCstm = new Map();
+  const bySubjectBatchTerm = new Map();
+  for (const row of existingRows || []) {
+    if (row.assessmentPlanSubjectMappingId != null) {
+      byApsmId.set(Number(row.assessmentPlanSubjectMappingId), row);
+    }
+    if (row.curriculumSubjectTermMappingId != null) {
+      bySubjectBatchCstm.set(
+        `${Number(row.subjectId)}_${Number(row.batchId || 0)}_${Number(row.curriculumSubjectTermMappingId)}`,
+        row,
+      );
+      if (!bySubjectCstm.has(`${Number(row.subjectId)}_${Number(row.curriculumSubjectTermMappingId)}`)) {
+        bySubjectCstm.set(
+          `${Number(row.subjectId)}_${Number(row.curriculumSubjectTermMappingId)}`,
+          row,
+        );
+      }
+    }
+    if (row.term != null) {
+      bySubjectBatchTerm.set(
+        `${Number(row.subjectId)}_${Number(row.batchId || 0)}_${Number(row.term)}`,
+        row,
+      );
+    }
+  }
+
+  const actorUserId =
+    options.userId ?? session.updatedBy ?? session.createdBy ?? null;
+  const rowsToCreate = [];
+
+  for (const item of candidates) {
+    const comp = item.assessmentPlanId
+      ? componentByPlanId.get(item.assessmentPlanId)
+      : null;
+    const resolvedDuration =
+      comp?.duration != null ? String(comp.duration) : null;
+    const resolvedMaxMarks =
+      comp?.weightagePercentage != null
+        ? Number(comp.weightagePercentage)
+        : null;
+    const resolvedType = item.subject?.subjectCategory || "Theory";
+
+    const existing =
+      (item.assessmentPlanSubjectMappingId != null &&
+        byApsmId.get(item.assessmentPlanSubjectMappingId)) ||
+      (item.cstmId != null &&
+        bySubjectBatchCstm.get(
+          `${item.subjectId}_${item.batchId || 0}_${item.cstmId}`,
+        )) ||
+      (item.cstmId != null &&
+        bySubjectCstm.get(`${item.subjectId}_${item.cstmId}`)) ||
+      bySubjectBatchTerm.get(
+        `${item.subjectId}_${item.batchId || 0}_${item.term}`,
+      ) ||
+      null;
+
+    if (existing) {
+      const patch = {};
+      if (
+        existing.assessmentPlanSubjectMappingId == null &&
+        item.assessmentPlanSubjectMappingId != null
+      ) {
+        patch.assessmentPlanSubjectMappingId =
+          item.assessmentPlanSubjectMappingId;
+      }
+      if (existing.batchId == null && item.batchId != null) {
+        patch.batchId = item.batchId;
+      }
+      if (
+        existing.curriculumSubjectTermMappingId == null &&
+        item.cstmId != null
+      ) {
+        patch.curriculumSubjectTermMappingId = item.cstmId;
+      }
+      if (existing.term == null && item.term != null) {
+        patch.term = item.term;
+      }
+      if (
+        existing.scheduledStatus === EXAM_SCHEDULE_STATUS.UNSCHEDULED &&
+        existing.duration == null &&
+        resolvedDuration != null
+      ) {
+        patch.duration = resolvedDuration;
+      }
+      if (
+        existing.scheduledStatus === EXAM_SCHEDULE_STATUS.UNSCHEDULED &&
+        existing.maximumMarks == null &&
+        resolvedMaxMarks != null
+      ) {
+        patch.maximumMarks = resolvedMaxMarks;
+      }
+      if (Object.keys(patch).length > 0 && actorUserId != null) {
+        patch.updatedBy = actorUserId;
+      }
+      if (
+        Object.keys(patch).length > 0 &&
+        typeof examinationSessionRepository.updateExamScheduleFieldsById ===
+          "function"
+      ) {
+        await examinationSessionRepository.updateExamScheduleFieldsById(
+          existing.examScheduleId,
+          patch,
+          options,
+        );
+      }
+      continue;
+    }
+
+    if (actorUserId == null) continue;
+
+    rowsToCreate.push({
+      universityId: session.universityId,
+      instituteId: session.instituteId,
+      examinationSessionId: Number(examinationSessionId),
+      assessmentPlanSubjectMappingId: item.assessmentPlanSubjectMappingId,
+      subjectId: item.subjectId,
+      batchId: item.batchId,
+      curriculumSubjectTermMappingId: item.cstmId,
+      term: item.term,
+      subjectComponentMappingId: item.subjectComponentMappingId,
+      type: resolvedType,
+      duration: resolvedDuration,
+      maximumMarks: resolvedMaxMarks,
+      examDate: null,
+      examTime: null,
+      examinationSessionSlotId: null,
+      published: false,
+      scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+      createdBy: actorUserId,
+      updatedBy: actorUserId,
+    });
+  }
+
+  if (
+    rowsToCreate.length > 0 &&
+    typeof examinationSessionRepository.bulkCreateExamSchedules === "function"
+  ) {
+    await examinationSessionRepository.bulkCreateExamSchedules(
+      rowsToCreate,
+      options,
+    );
+  }
+}
+
+/**
+ * Resolve mapped active student counts by `examScheduleId` when the session uses
+ * `examination_session_student_subject`, returning `{ useMappedCounts, countByScheduleId }`.
+ */
+async function resolveSessionMappedScheduleCounts(
+  examinationSessionId,
+  examScheduleIds = [],
+  options = {},
+) {
+  if (
+    typeof examinationSessionStudentSubjectRepository.getMappedSessionIds !==
+      "function" ||
+    typeof examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds !==
+      "function"
+  ) {
+    return { useMappedCounts: false, countByScheduleId: new Map() };
+  }
+
+  const sessId = Number(examinationSessionId);
+  const mappedSessionSet =
+    await examinationSessionStudentSubjectRepository.getMappedSessionIds(
+      [sessId],
+      options,
+    );
+  if (!mappedSessionSet.has(sessId)) {
+    return { useMappedCounts: false, countByScheduleId: new Map() };
+  }
+
+  const countByScheduleId =
+    await examinationSessionStudentSubjectRepository.countActiveMappedStudentsByExamScheduleIds(
+      examScheduleIds,
+      options,
+    );
+  return { useMappedCounts: true, countByScheduleId };
+}
+
+/**
+ * Idempotently sync default subject mappings in `examination_session_student_subject`
+ * for active regular (`isAddedAdditionally = false`) session students.
+ * Preserves existing mappings (including `is_active = false` opt-outs) and never
+ * auto-maps additional/backlog students across full-term cohorts.
+ */
+export async function syncStudentSubjectsForSession(
+  examinationSessionId,
+  options = {},
+) {
+  if (
+    typeof examinationSessionStudentSubjectRepository.syncStudentSubjectsForSession !==
+    "function"
+  ) {
+    return { createdCount: 0 };
+  }
+  return examinationSessionStudentSubjectRepository.syncStudentSubjectsForSession(
+    examinationSessionId,
+    options,
+  );
 }
 
 export async function createExaminationSession(sessionData, options = {}) {
@@ -1380,16 +1775,25 @@ export async function createExaminationSession(sessionData, options = {}) {
         termsToCreate,
         tx,
       );
+      const actorUserId =
+        mainData.updatedBy ?? mainData.createdBy ?? options.userId ?? null;
       await initializeEligibilityRecords(
         record.examinationSessionId,
         academicYearId ?? mainData.academicYearId,
         {
           ...tx,
           termSelections: resolvedTerms,
-          userId:
-            mainData.updatedBy ?? mainData.createdBy ?? options.userId ?? null,
+          userId: actorUserId,
         },
       );
+      await syncExamSchedulesForSession(record.examinationSessionId, {
+        ...tx,
+        userId: actorUserId,
+      });
+      await syncStudentSubjectsForSession(record.examinationSessionId, {
+        ...tx,
+        userId: actorUserId,
+      });
     }
 
     return getExaminationSessionById(record.examinationSessionId, tx);
@@ -1616,15 +2020,24 @@ export async function updateExaminationSession(
       }
     }
 
+    const actorUserId = mainUpdateData.updatedBy ?? options.userId ?? null;
     await initializeEligibilityRecords(
       sessionId,
       academicYearId ?? mainUpdateData.academicYearId,
       {
         ...tx,
         termSelections: resolvedTermsForSync || undefined,
-        userId: mainUpdateData.updatedBy ?? options.userId ?? null,
+        userId: actorUserId,
       },
     );
+    await syncExamSchedulesForSession(sessionId, {
+      ...tx,
+      userId: actorUserId,
+    });
+    await syncStudentSubjectsForSession(sessionId, {
+      ...tx,
+      userId: actorUserId,
+    });
 
     return getExaminationSessionById(sessionId, tx);
   });
@@ -1773,6 +2186,10 @@ export async function createExaminationSessionTerm(termData, options = {}) {
               ],
             },
           );
+          await syncStudentSubjectsForSession(examinationSessionId, {
+            ...tx,
+            userId: actorUserId,
+          });
         }
         return existing;
       }
@@ -1875,6 +2292,14 @@ export async function createExaminationSessionTerm(termData, options = {}) {
         ],
       },
     );
+    await syncExamSchedulesForSession(examinationSessionId, {
+      ...tx,
+      userId: actorUserId,
+    });
+    await syncStudentSubjectsForSession(examinationSessionId, {
+      ...tx,
+      userId: actorUserId,
+    });
 
     return record;
   });
@@ -1960,6 +2385,17 @@ export async function deleteExaminationSessionTerm(
         existing.examinationSessionId,
         existing.examinationSessionTermId,
         { ...options, transaction },
+      );
+    }
+
+    if (
+      typeof examinationSessionRepository.deleteUnscheduledExamSchedulesForTerm ===
+      "function"
+    ) {
+      await examinationSessionRepository.deleteUnscheduledExamSchedulesForTerm(
+        existing.examinationSessionId,
+        existing.term,
+        { ...options, transaction, batchId: existing.batchId ?? null },
       );
     }
 
@@ -2229,10 +2665,19 @@ export async function updateExaminationSessionStudentsStatus(
           if (targetEstId != null && existingEstId !== targetEstId) {
             patch.examinationSessionTermId = targetEstId;
           }
+          if (
+            !existing.isAddedAdditionally &&
+            existing.classSectionTermId !== undefined &&
+            cohortEntry?.matchedCstId != null &&
+            (existing.classSectionTermId == null ||
+              Number(existing.classSectionTermId) !== cohortEntry.matchedCstId)
+          ) {
+            patch.classSectionTermId = cohortEntry.matchedCstId;
+          }
           if (Object.keys(patch).length > 0) {
             if (actorUserId != null) patch.updatedBy = Number(actorUserId);
             await examinationSessionEligibilityRepo.updateEligibilityFieldsById(
-              existing.examinationSessionEligibilityId,
+              existing.examinationSessionStudentId,
               patch,
               tx,
             );
@@ -2250,10 +2695,12 @@ export async function updateExaminationSessionStudentsStatus(
           academicYearId,
           studentId: sid,
           examinationSessionId,
+          classSectionTermId: cohortEntry.matchedCstId ?? null,
           examinationSessionTermId: requestedEstId ?? cohortEntry.matchedEstId,
           status: initialStatus,
           reviewReason,
           isActive: targetIsActive,
+          isAddedAdditionally: false,
         };
         if (actorUserId != null) {
           record.createdBy = Number(actorUserId);
@@ -2267,6 +2714,14 @@ export async function updateExaminationSessionStudentsStatus(
           recordsToCreate,
           tx,
         );
+      }
+
+      if (activeIdsToActivate.length > 0) {
+        await syncStudentSubjectsForSession(examinationSessionId, {
+          ...tx,
+          studentIds: activeIdsToActivate,
+          userId: actorUserId,
+        });
       }
 
       if (hasSplitMode) {
@@ -3472,50 +3927,18 @@ export async function getMappedSubjectsBySessionAndTerm(
   } else {
     if (!sessionTermRows.length) return [];
 
-    const sessionTermCourseIds = [];
-    const sessionTermNumbers = [];
-    const sessionTermSessionIds = [];
-    const sessionTermBatchIds = [];
-    const sessionTermMatchKeys = new Set();
-    const sessionTermByCourseTerm = new Map();
-
-    for (const row of sessionTermRows) {
-      const courseId = row.courseId != null ? Number(row.courseId) : null;
-      const term = Number(row.term);
-      const sessionId = row.sessionId != null ? Number(row.sessionId) : null;
-      const batchId = row.batchId != null ? Number(row.batchId) : null;
-      if (courseId == null || !decimalGreaterThan(term, 0)) continue;
-
-      if (filterCourseIds.length > 0 && !filterCourseIds.includes(courseId))
-        continue;
-      if (
-        filterSessionIds.length > 0 &&
-        sessionId != null &&
-        !filterSessionIds.includes(sessionId)
-      ) {
-        continue;
-      }
-
-      sessionTermCourseIds.push(courseId);
-      sessionTermNumbers.push(term);
-      if (sessionId != null) {
-        sessionTermSessionIds.push(sessionId);
-      }
-      if (batchId != null) {
-        sessionTermBatchIds.push(batchId);
-      }
-      if (batchId != null) {
-        sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}_${batchId}`);
-        sessionTermMatchKeys.add(`${courseId}_${term}_${batchId}`);
-      } else {
-        sessionTermMatchKeys.add(`${courseId}_${sessionId || 0}_${term}`);
-        sessionTermMatchKeys.add(`${courseId}_${term}`);
-      }
-      sessionTermByCourseTerm.set(`${courseId}_${term}`, {
-        sessionId: sessionId || null,
-        batchId: batchId || null,
-      });
-    }
+    const matchCtx = buildSessionTermMatchContext(
+      sessionTermRows,
+      filterCourseIds,
+      filterSessionIds,
+    );
+    const {
+      sessionTermCourseIds,
+      sessionTermNumbers,
+      sessionTermSessionIds,
+      sessionTermBatchIds,
+      sessionTermMatchKeys,
+    } = matchCtx;
 
     if (!sessionTermCourseIds.length || !sessionTermNumbers.length) return [];
 
@@ -3553,40 +3976,21 @@ export async function getMappedSubjectsBySessionAndTerm(
 
     const seenMapped = new Set();
     for (const mapping of subjectMappings) {
-      const plain = mapping.get ? mapping.get({ plain: true }) : mapping;
-      const cstm = plain.curriculumSubjectTermMapping;
-      const subject = cstm?.subject;
-      const courseId =
-        plain.batch?.session?.courseId ||
-        cstm?.curriculum?.courseId ||
-        plain.assessmentPlan?.courseId;
-      const sessionId =
-        plain.batch?.sessionId || plain.batch?.session?.sessionId;
-      const term = cstm?.term != null ? Number(cstm.term) : null;
-      const batchId =
-        plain.batchId != null
-          ? Number(plain.batchId)
-          : plain.batch?.batchId != null
-            ? Number(plain.batch.batchId)
-            : null;
-      const batchYear =
-        plain.batch?.batch != null ? Number(plain.batch.batch) : null;
-      const subjectId =
-        cstm?.subjectId || subject?.subjectId || plain.subjectId;
-      const cstmId =
-        plain.curriculumSubjectTermMappingId != null
-          ? Number(plain.curriculumSubjectTermMappingId)
-          : cstm?.curriculumSubjectTermMappingId != null
-            ? Number(cstm.curriculumSubjectTermMappingId)
-            : null;
+      const info = extractMatchedMappingDetails(mapping, sessionTermMatchKeys);
+      if (!info) continue;
 
-      if (!courseId || !term || !subjectId) continue;
-      const matchesSessionTerm =
-        sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}_${batchId || 0}`) ||
-        sessionTermMatchKeys.has(`${courseId}_${term}_${batchId || 0}`) ||
-        sessionTermMatchKeys.has(`${courseId}_${sessionId || 0}_${term}`) ||
-        sessionTermMatchKeys.has(`${courseId}_${term}`);
-      if (!matchesSessionTerm) continue;
+      const {
+        subject,
+        courseId,
+        sessionId,
+        term,
+        batchId,
+        batchYear,
+        subjectId,
+        cstmId,
+        assessmentPlanSubjectMappingId,
+        subjectComponentMappingId,
+      } = info;
 
       if (filterCombinations.length > 0) {
         let allowed = false;
@@ -3628,6 +4032,8 @@ export async function getMappedSubjectsBySessionAndTerm(
 
       mappedSubjects.push({
         subjectId: Number(subjectId),
+        assessmentPlanSubjectMappingId,
+        subjectComponentMappingId,
         curriculumSubjectTermMappingId: cstmId,
         curriculumBatchTermMappingId: cstmId,
         batchId,
@@ -3723,6 +4129,7 @@ export async function getMappedSubjectsBySessionAndTerm(
     }
   }
 
+  const scheduleByApsmId = new Map();
   const scheduleBySubjectCbtm = new Map();
   const examScheduleIds = [];
   const studentGroups = [];
@@ -3743,8 +4150,47 @@ export async function getMappedSubjectsBySessionAndTerm(
       }`;
   }
 
+  function findMatchedSchedule(subject) {
+    if (subject?.assessmentPlanSubjectMappingId != null) {
+      const byApsm = scheduleByApsmId.get(
+        Number(subject.assessmentPlanSubjectMappingId),
+      );
+      if (byApsm) return byApsm;
+    }
+    const mId = extractMappingId(subject);
+    const key = subjectCbtmKey(subject.subjectId, mId);
+    return (
+      scheduleBySubjectCbtm.get(key) ||
+      scheduleBySubjectCbtm.get(`${Number(subject.subjectId)}_0`) ||
+      null
+    );
+  }
+
+  function resolveScheduleFlags(plainSched) {
+    const status =
+      plainSched?.scheduledStatus ||
+      (plainSched?.examDate && plainSched?.examTime
+        ? EXAM_SCHEDULE_STATUS.SCHEDULED
+        : EXAM_SCHEDULE_STATUS.UNSCHEDULED);
+    const isCancelled = status === EXAM_SCHEDULE_STATUS.CANCEL;
+    const isDateTimeScheduled = Boolean(
+      plainSched &&
+        !isCancelled &&
+        status !== EXAM_SCHEDULE_STATUS.UNSCHEDULED &&
+        plainSched.examDate &&
+        plainSched.examTime,
+    );
+    return { status, isCancelled, isDateTimeScheduled };
+  }
+
   for (const sched of allSchedules) {
     const plain = toPlain(sched);
+    if (plain.assessmentPlanSubjectMappingId != null) {
+      const apsmId = Number(plain.assessmentPlanSubjectMappingId);
+      if (!scheduleByApsmId.has(apsmId)) {
+        scheduleByApsmId.set(apsmId, plain);
+      }
+    }
     const mId = extractMappingId(plain);
     const key = subjectCbtmKey(
       plain.subjectId,
@@ -3760,14 +4206,7 @@ export async function getMappedSubjectsBySessionAndTerm(
   }
 
   for (const subject of mappedSubjects) {
-    const mId = extractMappingId(subject);
-    const key = subjectCbtmKey(
-      subject.subjectId,
-      mId,
-    );
-    const plainSched =
-      scheduleBySubjectCbtm.get(key) ||
-      scheduleBySubjectCbtm.get(`${Number(subject.subjectId)}_0`);
+    const plainSched = findMatchedSchedule(subject);
     if (plainSched) {
       const group = buildStudentGroupFromSchedule(plainSched, subject);
       if (group) studentGroups.push(group);
@@ -3809,20 +4248,29 @@ export async function getMappedSubjectsBySessionAndTerm(
   }
 
   if (needsSchedulingOnly) {
-    const countMap = studentGroups.length
-      ? await getStudentCountMapByGroups(studentGroups, options)
-      : new Map();
+    const needScheduleIds = [];
+    for (const subject of mappedSubjects) {
+      const matched = findMatchedSchedule(subject);
+      if (matched?.examScheduleId != null) {
+        needScheduleIds.push(Number(matched.examScheduleId));
+      }
+    }
+    const [countMap, mappedCounts] = await Promise.all([
+      studentGroups.length
+        ? getStudentCountMapByGroups(studentGroups, options)
+        : Promise.resolve(new Map()),
+      resolveSessionMappedScheduleCounts(
+        parsedExaminationSessionId,
+        needScheduleIds,
+        options,
+      ),
+    ]);
     const result = [];
     for (const subject of mappedSubjects) {
-      const mId = extractMappingId(subject);
-      const key = subjectCbtmKey(
-        subject.subjectId,
-        mId,
-      );
-      if (
-        scheduleBySubjectCbtm.has(key) ||
-        scheduleBySubjectCbtm.has(`${Number(subject.subjectId)}_0`)
-      ) {
+      const plainSched = findMatchedSchedule(subject);
+      const { status: schedStatus, isCancelled, isDateTimeScheduled } =
+        resolveScheduleFlags(plainSched);
+      if (plainSched && (isDateTimeScheduled || isCancelled)) {
         continue;
       }
 
@@ -3831,33 +4279,49 @@ export async function getMappedSubjectsBySessionAndTerm(
         ? courseSessionMappingMap.get(`${subject.courseId}_${subjectSessionId}`)
         : null;
 
-      const studentCount = lookupStudentCount(countMap, {
-        sessionId: subjectSessionId,
-        courseId: subject.courseId,
-        term: subject.term,
-        batchId: subject.batchId,
-        batchYear: subject.batch,
-        yearNumber: subject.yearNumber,
-        curriculumBatchTermMappingId: subject.curriculumBatchTermMappingId,
-        curriculumSubjectTermMappingId: subject.curriculumSubjectTermMappingId,
-      });
+      const studentCount =
+        mappedCounts.useMappedCounts && plainSched?.examScheduleId != null
+          ? mappedCounts.countByScheduleId.get(Number(plainSched.examScheduleId)) ??
+            0
+          : lookupStudentCount(countMap, {
+              sessionId: subjectSessionId,
+              courseId: subject.courseId,
+              term: subject.term,
+              batchId: subject.batchId,
+              batchYear: subject.batch,
+              yearNumber: subject.yearNumber,
+              curriculumBatchTermMappingId:
+                subject.curriculumBatchTermMappingId,
+              curriculumSubjectTermMappingId:
+                subject.curriculumSubjectTermMappingId,
+            });
+
+      const resolvedApsmId =
+        plainSched?.assessmentPlanSubjectMappingId ??
+        subject.assessmentPlanSubjectMappingId ??
+        null;
 
       result.push({
         subjectId: subject.subjectId,
-        batchId: subject.batchId || null,
+        batchId: plainSched?.batchId || subject.batchId || null,
+        assessmentPlanSubjectMappingId: resolvedApsmId,
         curriculumSubjectTermMappingId:
+          plainSched?.curriculumSubjectTermMappingId ||
           subject.curriculumSubjectTermMappingId ||
           subject.curriculumBatchTermMappingId ||
           null,
         curriculumBatchTermMappingId:
+          plainSched?.curriculumSubjectTermMappingId ||
           subject.curriculumSubjectTermMappingId ||
           subject.curriculumBatchTermMappingId ||
           null,
         curriculumSubjectTermMapping:
+          plainSched?.curriculumSubjectTermMappingId ||
           subject.curriculumSubjectTermMappingId ||
             subject.curriculumBatchTermMappingId
             ? {
               curriculumSubjectTermMappingId:
+                plainSched?.curriculumSubjectTermMappingId ||
                 subject.curriculumSubjectTermMappingId ||
                 subject.curriculumBatchTermMappingId,
               term: subject.term,
@@ -3878,7 +4342,8 @@ export async function getMappedSubjectsBySessionAndTerm(
           : null,
         studentCount,
         isExamScheduled: false,
-        examScheduleId: null,
+        examScheduleId: plainSched ? plainSched.examScheduleId : null,
+        scheduledStatus: schedStatus,
         needsScheduling: true,
         roomPending: false,
         needsRoom: false,
@@ -3901,6 +4366,11 @@ export async function getMappedSubjectsBySessionAndTerm(
     studentGroups.length
       ? getStudentCountMapByGroups(studentGroups, options)
       : Promise.resolve(new Map()),
+    resolveSessionMappedScheduleCounts(
+      parsedExaminationSessionId,
+      examScheduleIds,
+      options,
+    ),
   ];
 
   if (examScheduleIds.length > 0) {
@@ -3927,15 +4397,19 @@ export async function getMappedSubjectsBySessionAndTerm(
 
   const enrichmentResults = await Promise.all(enrichmentPromises);
   studentCountMap = enrichmentResults[0];
+  const mappedScheduleCounts = enrichmentResults[1] || {
+    useMappedCounts: false,
+    countByScheduleId: new Map(),
+  };
 
   if (examScheduleIds.length > 0) {
-    const roomCapacities = enrichmentResults[1];
+    const roomCapacities = enrichmentResults[2];
     const teacherAssignments = skipTeacherAndPaper
       ? []
-      : enrichmentResults[2] || [];
+      : enrichmentResults[3] || [];
     const questionPapers = skipTeacherAndPaper
       ? []
-      : enrichmentResults[3] || [];
+      : enrichmentResults[4] || [];
 
     const capacityMap = capacityMapFromRows(roomCapacities);
     for (const [scheduleId, capacity] of capacityMap) {
@@ -3980,18 +4454,10 @@ export async function getMappedSubjectsBySessionAndTerm(
   const finalResponse = [];
 
   for (const subject of mappedSubjects) {
-    const mId = extractMappingId(subject);
-    const subjectKey = subjectCbtmKey(
-      subject.subjectId,
-      mId,
-    );
-    const plainSched =
-      scheduleBySubjectCbtm.get(subjectKey) ||
-      scheduleBySubjectCbtm.get(`${Number(subject.subjectId)}_0`);
+    const plainSched = findMatchedSchedule(subject);
     const hasSchedule = !!plainSched;
-    const isDateTimeScheduled = Boolean(
-      plainSched && plainSched.examDate && plainSched.examTime,
-    );
+    const { status: schedStatus, isCancelled, isDateTimeScheduled } =
+      resolveScheduleFlags(plainSched);
 
     if (isExamScheduled === true && !isDateTimeScheduled) continue;
     if (isExamScheduled === false && isDateTimeScheduled) continue;
@@ -4015,10 +4481,14 @@ export async function getMappedSubjectsBySessionAndTerm(
 
       const roomCapacity =
         roomCapacityByScheduleId.get(Number(plainSched.examScheduleId)) || 0;
-      const studentCount = lookupStudentCount(
-        studentCountMap,
-        buildStudentGroupFromSchedule(plainSched, subject),
-      );
+      const studentCount = mappedScheduleCounts.useMappedCounts
+        ? mappedScheduleCounts.countByScheduleId.get(
+            Number(plainSched.examScheduleId),
+          ) ?? 0
+        : lookupStudentCount(
+            studentCountMap,
+            buildStudentGroupFromSchedule(plainSched, subject),
+          );
       const roomFlags = deriveScheduleRoomFlags({
         roomCapacity,
         studentCount,
@@ -4078,8 +4548,15 @@ export async function getMappedSubjectsBySessionAndTerm(
 
       schedInfo = {
         examScheduleId: plainSched.examScheduleId,
+        batchId: plainSched.batchId || null,
+        curriculumSubjectTermMappingId:
+          plainSched.curriculumSubjectTermMappingId || null,
         curriculumBatchTermMappingId:
-          plainSched.curriculumBatchTermMappingId || null,
+          plainSched.curriculumBatchTermMappingId ||
+          plainSched.curriculumSubjectTermMappingId ||
+          null,
+        assessmentPlanSubjectMappingId:
+          plainSched.assessmentPlanSubjectMappingId || null,
         examDate: plainSched.examDate,
         examTime: plainSched.examTime,
         duration: plainSched.duration,
@@ -4092,6 +4569,7 @@ export async function getMappedSubjectsBySessionAndTerm(
         needsRoom: roomFlags.roomCapacity < studentCount,
         confirmed: roomFlags.confirmed,
         published: plainSched.published || false,
+        scheduledStatus: schedStatus,
         teacherAssignment,
         isModerationActive: moderationActive,
         isApproved,
@@ -4102,7 +4580,7 @@ export async function getMappedSubjectsBySessionAndTerm(
     const studentCount = hasSchedule && schedInfo
       ? schedInfo.studentCount
       : lookupStudentCount(studentCountMap, subjectGroup);
-    const published = schedInfo ? schedInfo.published : false;
+    const published = schedInfo && !isCancelled ? schedInfo.published : false;
     const flags = deriveScheduleRoomFlags({
       roomCapacity,
       studentCount,
@@ -4110,7 +4588,7 @@ export async function getMappedSubjectsBySessionAndTerm(
       hasSchedule: isDateTimeScheduled,
     });
 
-    const needsScheduling = !isDateTimeScheduled;
+    const needsScheduling = !isDateTimeScheduled && !isCancelled;
     const roomPending = flags.roomPending;
     const needsRoom = flags.needsRoom;
     // ready = scheduled + enough room capacity + not yet published (publishable only)
@@ -4212,9 +4690,16 @@ export async function getMappedSubjectsBySessionAndTerm(
       subject.curriculumBatchTermMappingId ||
       null;
 
+    const resolvedApsmId = hasSchedule
+      ? schedInfo?.assessmentPlanSubjectMappingId ||
+        subject.assessmentPlanSubjectMappingId ||
+        null
+      : subject.assessmentPlanSubjectMappingId || null;
+
     finalResponse.push({
       subjectId: subject.subjectId,
       batchId: resolvedBatchId,
+      assessmentPlanSubjectMappingId: resolvedApsmId,
       curriculumSubjectTermMappingId: resolvedCstmId,
       curriculumBatchTermMappingId: resolvedCstmId,
       curriculumSubjectTermMapping: resolvedCstmId
@@ -4238,6 +4723,7 @@ export async function getMappedSubjectsBySessionAndTerm(
       studentCount,
       isExamScheduled: isDateTimeScheduled,
       examScheduleId: schedInfo ? schedInfo.examScheduleId : null,
+      scheduledStatus: schedStatus,
       needsScheduling,
       roomPending,
       needsRoom,
@@ -4247,6 +4733,7 @@ export async function getMappedSubjectsBySessionAndTerm(
       examDetails: hasSchedule
         ? {
           batchId: resolvedBatchId,
+          assessmentPlanSubjectMappingId: resolvedApsmId,
           curriculumSubjectTermMappingId: resolvedCstmId,
           curriculumBatchTermMappingId:
             schedInfo.curriculumBatchTermMappingId || resolvedCstmId || null,
@@ -4262,6 +4749,7 @@ export async function getMappedSubjectsBySessionAndTerm(
           duration: schedInfo.duration,
           maximumMarks: schedInfo.maximumMarks,
           type: schedInfo.type,
+          scheduledStatus: schedStatus,
           examinationSessionSlot: schedInfo.examinationSessionSlot,
           questionPapers:
             questionPapersByScheduleId.get(schedInfo.examScheduleId) || [],
@@ -4303,13 +4791,18 @@ export async function getQuestionPaperSummary(
 
   const schedules = await scoped(model.examScheduleModel).findAll({
     where: { examinationSessionId: parsedSessionId },
-    attributes: ["examScheduleId", "subjectId", "examDate", "examTime"],
+    attributes: ["examScheduleId", "subjectId", "examDate", "examTime", "scheduledStatus"],
     transaction: options.transaction,
   });
-  const totalExamSchedule = schedules.length;
-  const unscheduledCount = Math.max(0, totalCourses - totalExamSchedule);
+  const activeSchedules = schedules.filter(
+    (s) =>
+      s.examDate != null &&
+      !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(s.scheduledStatus),
+  );
+  const totalExamSchedule = activeSchedules.length;
+  const unscheduledCount = Math.max(0, totalCourses - schedules.length);
 
-  if (totalExamSchedule === 0) {
+  if (schedules.length === 0) {
     return {
       totalCourses,
       totalExamSchedule: 0,
@@ -4324,7 +4817,10 @@ export async function getQuestionPaperSummary(
     };
   }
 
-  const examScheduleIds = schedules.map((s) => s.examScheduleId);
+  const activeRowsForPapers = schedules.filter(
+    (s) => s.scheduledStatus !== EXAM_SCHEDULE_STATUS.CANCEL,
+  );
+  const examScheduleIds = activeRowsForPapers.map((s) => s.examScheduleId);
 
   const [teacherAssignments, questionPapers] = await Promise.all([
     scoped(model.teacherExamAssignmentModel).findAll({
@@ -4361,7 +4857,7 @@ export async function getQuestionPaperSummary(
   let readyForEncryption = 0;
   let readyToPrint = 0;
 
-  for (const schedule of schedules) {
+  for (const schedule of activeRowsForPapers) {
     const sId = schedule.examScheduleId;
     const hasTeacher = assignedScheduleIds.has(sId);
     const papers = questionPapersByScheduleId.get(sId) || [];
@@ -4506,7 +5002,11 @@ export async function getSessionSkuStats(examinationSessionId, options = {}) {
     ),
   ]);
 
-  const schedules = allSchedules.filter((schedule) => schedule.examDate != null);
+  const schedules = allSchedules.filter(
+    (schedule) =>
+      schedule.examDate != null &&
+      !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(schedule.scheduledStatus),
+  );
 
   let scheduledSubjectsCount = 0;
   let needsSchedulingSubjectsCount = 0;
@@ -4772,6 +5272,7 @@ export async function getExaminationTimeline(examinationSessionId) {
       academicYearId: plain.academicYearId,
       examinationSessionSlotId: plain.examinationSessionSlotId,
       published: plain.published,
+      scheduledStatus: plain.scheduledStatus,
       subject: plain.subjectSchedule || null,
       slot: plain.examinationSessionSlot || null,
       rooms: roomNumbers,
@@ -5608,6 +6109,49 @@ export async function getExaminationSessionSubjectStudents(
       : 100;
   const componentAssessmentType = matchedComponent?.assessmentType || null;
 
+  // Narrow to explicitly mapped students when `examination_session_student_subject` exists
+  if (
+    typeof examinationSessionStudentSubjectRepository.findMappedSubjectStudentIds ===
+    "function"
+  ) {
+    const mappedScope =
+      await examinationSessionStudentSubjectRepository.findMappedSubjectStudentIds(
+        examinationSessionId,
+        subjectId,
+        {
+          batchId,
+          term,
+          curriculumSubjectTermMappingId,
+          transaction: options.transaction,
+        },
+      );
+    if (mappedScope?.hasSessionMappings) {
+      delete studentWhere.studyBatchId;
+      delete studentWhere.courseId;
+      delete studentWhere[Op.or];
+      delete studentWhere[Op.and];
+      studentWhere.studentId = {
+        [Op.in]: mappedScope.studentIds.length ? mappedScope.studentIds : [-1],
+      };
+      if (search) {
+        const query = `%${search}%`;
+        studentWhere[Op.and] = [
+          {
+            [Op.or]: [
+              { scholarNumber: { [Op.like]: query } },
+              { enrollNumber: { [Op.like]: query } },
+              { admissionNumber: { [Op.like]: query } },
+              { firstName: { [Op.like]: query } },
+              { middleName: { [Op.like]: query } },
+              { lastName: { [Op.like]: query } },
+              { fatherName: { [Op.like]: query } },
+            ],
+          },
+        ];
+      }
+    }
+  }
+
   // Calculate total students in cohort (matching studentWhere before marksStatus filter)
   const totalCohortCount = await scoped(model.studentModel).count({
     where: studentWhere,
@@ -5677,7 +6221,17 @@ export async function getExaminationSessionSubjectStudents(
           };
         } else if (filterMarksStatus === "PENDING") {
           if (enteredStudentIds.length > 0) {
-            studentWhere.studentId = { [Op.notIn]: enteredStudentIds };
+            if (studentWhere.studentId?.[Op.in]) {
+              const enteredSet = new Set(enteredStudentIds.map(Number));
+              const remaining = studentWhere.studentId[Op.in].filter(
+                (id) => !enteredSet.has(Number(id)),
+              );
+              studentWhere.studentId = {
+                [Op.in]: remaining.length ? remaining : [-1],
+              };
+            } else {
+              studentWhere.studentId = { [Op.notIn]: enteredStudentIds };
+            }
           }
         }
       }
@@ -5744,7 +6298,7 @@ export async function getExaminationSessionSubjectStudents(
 
   if (studentIds.length > 0) {
     const [eligibilityRecords, marksRecords] = await Promise.all([
-      scoped(model.examinationSessionEligibilityModel).findAll({
+      scoped(model.examinationSessionStudentModel).findAll({
         where: {
           examinationSessionId,
           studentId: { [Op.in]: studentIds },
@@ -6164,6 +6718,40 @@ export async function saveExaminationSessionSubjectMarks(
         : matchedComponent?.weightagePercentage != null
           ? Number(matchedComponent.weightagePercentage)
           : 100;
+
+    if (
+      typeof examinationSessionStudentSubjectRepository.findMappedSubjectStudentIds ===
+      "function"
+    ) {
+      const mappedScope =
+        await examinationSessionStudentSubjectRepository.findMappedSubjectStudentIds(
+          examinationSessionId,
+          subjectId,
+          {
+            batchId,
+            term,
+            curriculumSubjectTermMappingId,
+            transaction,
+          },
+        );
+      if (mappedScope?.hasSessionMappings) {
+        const allowedStudentSet = new Set(mappedScope.studentIds);
+        const unmappedIds = [];
+        for (const item of marks) {
+          const sid = Number(item.studentId);
+          if (!allowedStudentSet.has(sid)) {
+            unmappedIds.push(sid);
+          }
+        }
+        if (unmappedIds.length > 0) {
+          const error = new Error(
+            `Student ID(s) [${[...new Set(unmappedIds)].join(", ")}] are not mapped to subject ID ${subjectId} in this examination session.`,
+          );
+          error.statusCode = 400;
+          throw error;
+        }
+      }
+    }
 
     // 5. Upsert Marks for each student
     const savedResults = [];
@@ -6610,5 +7198,663 @@ export async function updateExaminationSessionSubjectMarksStatus(
       records,
     };
   });
+}
+
+function collectUniquePositiveIds(rawList, fieldName) {
+  const list = [];
+  const seen = new Set();
+  for (const rawId of rawList || []) {
+    const numericId = Number(rawId);
+    if (!Number.isInteger(numericId) || numericId <= 0) {
+      throw createBadRequestError(
+        `${fieldName} must contain positive integers.`,
+      );
+    }
+    if (!seen.has(numericId)) {
+      seen.add(numericId);
+      list.push(numericId);
+    }
+  }
+  return list;
+}
+
+async function resolveOrCreateSessionStudentForMapping({
+  examinationSessionId,
+  studentId,
+  isAddedAdditionally = false,
+  examinationSessionTermId = null,
+  academicYearId = null,
+  validSchedules = [],
+  actorUserId = null,
+  tx = {},
+}) {
+  const existingInstances =
+    await examinationSessionEligibilityRepo.getEligibilityInstancesBySessionAndStudents(
+      examinationSessionId,
+      [studentId],
+      tx,
+    );
+  const existingEss = existingInstances?.[0] || null;
+  if (existingEss) {
+    if (existingEss.isActive === false) {
+      throw createBadRequestError(
+        `Student ID ${studentId} is inactive in examination session ${examinationSessionId}. Activate the student first.`,
+      );
+    }
+    return existingEss;
+  }
+
+  if (isAddedAdditionally !== true) {
+    const error = new Error(
+      `Student ID ${studentId} is not enrolled in examination session ${examinationSessionId}. Pass isAddedAdditionally: true to enroll an additional student.`,
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const session = await examinationSessionRepository.getExaminationSessionById(
+    examinationSessionId,
+    tx,
+  );
+  if (!session) {
+    const error = new Error("Examination session not found.");
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const student = await scoped(model.studentModel).findByPk(studentId, {
+    attributes: [
+      "studentId",
+      "universityId",
+      "instituteId",
+      "courseId",
+      "sessionId",
+      "batchId",
+      "studyBatchId",
+      "classSectionTermId",
+    ],
+    transaction: tx.transaction,
+  });
+  if (!student) {
+    const error = new Error(`Student ID ${studentId} not found.`);
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const sessionTerms =
+    await examinationSessionRepository.findExaminationSessionTerms(
+      examinationSessionId,
+      tx,
+    );
+
+  let resolvedEstId =
+    examinationSessionTermId != null ? Number(examinationSessionTermId) : null;
+  if (resolvedEstId != null) {
+    const matchedEst = (sessionTerms || []).find(
+      (t) => Number(t.examinationSessionTermId) === resolvedEstId,
+    );
+    if (!matchedEst) {
+      throw createBadRequestError(
+        "examinationSessionTermId does not belong to this examination session.",
+      );
+    }
+  } else if (validSchedules.length > 0 && sessionTerms?.length) {
+    const firstSched = validSchedules[0];
+    const matchedEst = sessionTerms.find(
+      (t) =>
+        (firstSched.batchId != null &&
+          t.batchId != null &&
+          Number(t.batchId) === Number(firstSched.batchId) &&
+          Number(t.term) === Number(firstSched.term)) ||
+        (firstSched.term != null && Number(t.term) === Number(firstSched.term)),
+    );
+    resolvedEstId = matchedEst ? Number(matchedEst.examinationSessionTermId) : null;
+  }
+
+  const resolvedAcademicYearId = await resolveSessionAcademicYearId(
+    session,
+    academicYearId ?? session.academicYearId,
+    tx.transaction,
+  );
+
+  const record = {
+    universityId: student.universityId || session.universityId,
+    instituteId: student.instituteId || session.instituteId,
+    academicYearId: resolvedAcademicYearId,
+    studentId,
+    examinationSessionId,
+    classSectionTermId: student.classSectionTermId ?? null,
+    examinationSessionTermId: resolvedEstId,
+    status: ELIGIBILITY_STATUS.REVIEW,
+    reviewReason: "Additional student added manually for subject mapping",
+    isActive: true,
+    isAddedAdditionally: true,
+  };
+  if (actorUserId != null) {
+    record.createdBy = Number(actorUserId);
+    record.updatedBy = Number(actorUserId);
+  }
+
+  await examinationSessionEligibilityRepo.bulkCreateRecords([record], tx);
+  const createdInstances =
+    await examinationSessionEligibilityRepo.getEligibilityInstancesBySessionAndStudents(
+      examinationSessionId,
+      [studentId],
+      tx,
+    );
+  const createdEss = createdInstances?.[0] || null;
+  if (!createdEss) {
+    throw new Error("Failed to create examination session student record.");
+  }
+  return createdEss;
+}
+
+/**
+ * List mapped subjects from `examination_session_student_subject` for a student in an examination session.
+ */
+export async function getExaminationSessionStudentSubjects(
+  filters = {},
+  options = {},
+) {
+  const examinationSessionId = Number(filters.examinationSessionId);
+  const studentId = Number(filters.studentId);
+  if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+    throw createBadRequestError("Valid examinationSessionId is required.");
+  }
+  if (!studentId || Number.isNaN(studentId)) {
+    throw createBadRequestError("Valid studentId is required.");
+  }
+
+  const details =
+    await examinationSessionStudentSubjectRepository.findStudentSubjectMappingsWithDetails(
+      examinationSessionId,
+      studentId,
+      options,
+    );
+  if (!details) {
+    const error = new Error(
+      `Student ID ${studentId} is not enrolled in examination session ${examinationSessionId}.`,
+    );
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const { sessionStudent, mappings } = details;
+  const plainEss = toPlain(sessionStudent);
+
+  const subjects = [];
+  for (const m of mappings || []) {
+    const plain = toPlain(m);
+    const sched = plain.examSchedule || null;
+    subjects.push({
+      id: Number(plain.id),
+      examinationSessionStudentId: Number(plain.examinationSessionStudentId),
+      examScheduleId: Number(plain.examScheduleId),
+      isActive: Boolean(plain.isActive),
+      createdAt: plain.createdAt || null,
+      updatedAt: plain.updatedAt || null,
+      subjectId: sched?.subjectId ?? null,
+      batchId: sched?.batchId ?? null,
+      term: sched?.term ?? null,
+      examDate: sched?.examDate ?? null,
+      examTime: sched?.examTime ?? null,
+      duration: sched?.duration ?? null,
+      maximumMarks: sched?.maximumMarks ?? null,
+      type: sched?.type ?? null,
+      scheduledStatus: sched?.scheduledStatus ?? null,
+      subject: sched?.subjectSchedule || null,
+      batch: sched?.batch || null,
+      examinationSessionSlot: sched?.examinationSessionSlot || null,
+    });
+  }
+
+  return {
+    examinationSessionId,
+    studentId,
+    examinationSessionStudentId: Number(plainEss.examinationSessionStudentId),
+    examinationSessionTermId: plainEss.examinationSessionTermId ?? null,
+    isActive: plainEss.isActive !== false,
+    isAddedAdditionally: plainEss.isAddedAdditionally === true,
+    status: plainEss.status || null,
+    student: plainEss.student || null,
+    subjects,
+  };
+}
+
+/**
+ * Map or reactivate one or more `examScheduleId`s for a student in an examination session
+ * (supports enrolling an `isAddedAdditionally: true` student simultaneously).
+ */
+export async function assignExaminationSessionStudentSubjects(
+  data = {},
+  options = {},
+) {
+  return withAuditEvent(
+    AUDIT_EVENTS.EXAMINATION_SESSION_STUDENT_SUBJECTS_UPDATE,
+    async ({ transaction }) => {
+      const examinationSessionId = Number(data.examinationSessionId);
+      const studentId = Number(data.studentId);
+      const actorUserId =
+        options.userId ??
+        options.user?.userId ??
+        options.user?.id ??
+        data.userId ??
+        null;
+
+      if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+        throw createBadRequestError("Valid examinationSessionId is required.");
+      }
+      if (!studentId || Number.isNaN(studentId)) {
+        throw createBadRequestError("Valid studentId is required.");
+      }
+
+      const cleanScheduleIds = collectUniquePositiveIds(
+        data.examScheduleIds,
+        "examScheduleIds",
+      );
+      if (!cleanScheduleIds.length) {
+        throw createBadRequestError(
+          "examScheduleIds must contain at least one positive integer.",
+        );
+      }
+
+      const tx = { ...options, transaction };
+      const validSchedules =
+        await examinationSessionStudentSubjectRepository.findValidExamSchedulesInSession(
+          examinationSessionId,
+          cleanScheduleIds,
+          tx,
+        );
+      const validSet = new Set(validSchedules.map((s) => Number(s.examScheduleId)));
+      const invalidIds = cleanScheduleIds.filter((id) => !validSet.has(id));
+      if (invalidIds.length > 0) {
+        throw createBadRequestError(
+          `Exam schedule ID(s) [${invalidIds.join(", ")}] do not exist as active/unscheduled schedules in examination session ${examinationSessionId}.`,
+        );
+      }
+
+      const sessionStudent = await resolveOrCreateSessionStudentForMapping({
+        examinationSessionId,
+        studentId,
+        isAddedAdditionally: Boolean(data.isAddedAdditionally),
+        examinationSessionTermId: data.examinationSessionTermId ?? null,
+        academicYearId: data.academicYearId ?? null,
+        validSchedules,
+        actorUserId,
+        tx,
+      });
+
+      const essId = Number(sessionStudent.examinationSessionStudentId);
+      const existingRows =
+        await examinationSessionStudentSubjectRepository.findExistingMappingsByStudentAndSchedules(
+          essId,
+          cleanScheduleIds,
+          tx,
+        );
+      const existingBySchedId = new Map();
+      for (const row of existingRows || []) {
+        existingBySchedId.set(Number(row.examScheduleId), row);
+      }
+
+      const toReactivateIds = [];
+      const toCreateRecords = [];
+      let alreadyActiveCount = 0;
+
+      for (const schedId of cleanScheduleIds) {
+        const existing = existingBySchedId.get(schedId);
+        if (existing) {
+          if (existing.isActive === false) {
+            toReactivateIds.push(Number(existing.id));
+          } else {
+            alreadyActiveCount += 1;
+          }
+          continue;
+        }
+        const rec = {
+          examinationSessionStudentId: essId,
+          examScheduleId: schedId,
+          isActive: true,
+          universityId: sessionStudent.universityId,
+          instituteId: sessionStudent.instituteId,
+        };
+        if (actorUserId != null) {
+          rec.createdBy = Number(actorUserId);
+          rec.updatedBy = Number(actorUserId);
+        }
+        toCreateRecords.push(rec);
+      }
+
+      if (toReactivateIds.length > 0) {
+        await examinationSessionStudentSubjectRepository.updateMappingsActiveByIds(
+          toReactivateIds,
+          true,
+          actorUserId,
+          tx,
+        );
+      }
+      if (toCreateRecords.length > 0) {
+        await examinationSessionStudentSubjectRepository.bulkCreateMappings(
+          toCreateRecords,
+          tx,
+        );
+      }
+
+      return {
+        examinationSessionId,
+        studentId,
+        examinationSessionStudentId: essId,
+        isAddedAdditionally: sessionStudent.isAddedAdditionally === true,
+        createdCount: toCreateRecords.length,
+        reactivatedCount: toReactivateIds.length,
+        alreadyActiveCount,
+        examScheduleIds: cleanScheduleIds,
+      };
+    },
+  );
+}
+
+/**
+ * Activate or deactivate subject mappings for a student inside an examination session.
+ * Guards against deactivating schedules that already have an exam seat, attendance, or answer sheet QR.
+ */
+export async function updateExaminationSessionStudentSubjectsStatus(
+  data = {},
+  options = {},
+) {
+  return withAuditEvent(
+    AUDIT_EVENTS.EXAMINATION_SESSION_STUDENT_SUBJECTS_UPDATE,
+    async ({ transaction }) => {
+      const examinationSessionId = Number(data.examinationSessionId);
+      const studentId = Number(data.studentId);
+      const actorUserId =
+        options.userId ??
+        options.user?.userId ??
+        options.user?.id ??
+        data.userId ??
+        null;
+
+      if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+        throw createBadRequestError("Valid examinationSessionId is required.");
+      }
+      if (!studentId || Number.isNaN(studentId)) {
+        throw createBadRequestError("Valid studentId is required.");
+      }
+
+      const hasSingleMode =
+        data.examScheduleIds !== undefined || data.isActive !== undefined;
+      const hasSplitMode =
+        data.activeExamScheduleIds !== undefined ||
+        data.inactiveExamScheduleIds !== undefined;
+
+      if (hasSingleMode && hasSplitMode) {
+        throw createBadRequestError(
+          "Provide either (examScheduleIds with isActive) or activeExamScheduleIds/inactiveExamScheduleIds, not mixed.",
+        );
+      }
+
+      const desiredStatusByScheduleId = new Map();
+      const targetScheduleIds = [];
+      const activeScheduleIds = [];
+      const inactiveScheduleIds = [];
+
+      if (hasSplitMode) {
+        const activeList = collectUniquePositiveIds(
+          data.activeExamScheduleIds,
+          "activeExamScheduleIds",
+        );
+        const inactiveList = collectUniquePositiveIds(
+          data.inactiveExamScheduleIds,
+          "inactiveExamScheduleIds",
+        );
+        const activeSet = new Set(activeList);
+        const overlap = inactiveList.filter((id) => activeSet.has(id));
+        if (overlap.length > 0) {
+          throw createBadRequestError(
+            `Exam schedule ID(s) [${overlap.join(", ")}] cannot appear in both activeExamScheduleIds and inactiveExamScheduleIds.`,
+          );
+        }
+        for (const id of activeList) {
+          desiredStatusByScheduleId.set(id, true);
+          targetScheduleIds.push(id);
+          activeScheduleIds.push(id);
+        }
+        for (const id of inactiveList) {
+          desiredStatusByScheduleId.set(id, false);
+          targetScheduleIds.push(id);
+          inactiveScheduleIds.push(id);
+        }
+        if (!targetScheduleIds.length) {
+          throw createBadRequestError(
+            "Provide at least one examScheduleId in activeExamScheduleIds or inactiveExamScheduleIds.",
+          );
+        }
+      } else {
+        if (typeof data.isActive !== "boolean") {
+          throw createBadRequestError("isActive boolean is required.");
+        }
+        const list = collectUniquePositiveIds(
+          data.examScheduleIds,
+          "examScheduleIds",
+        );
+        if (!list.length) {
+          throw createBadRequestError(
+            "examScheduleIds must contain at least one positive integer.",
+          );
+        }
+        for (const id of list) {
+          desiredStatusByScheduleId.set(id, data.isActive);
+          targetScheduleIds.push(id);
+          if (data.isActive) activeScheduleIds.push(id);
+          else inactiveScheduleIds.push(id);
+        }
+      }
+
+      const tx = { ...options, transaction };
+      const existingInstances =
+        await examinationSessionEligibilityRepo.getEligibilityInstancesBySessionAndStudents(
+          examinationSessionId,
+          [studentId],
+          tx,
+        );
+      const sessionStudent = existingInstances?.[0] || null;
+      if (!sessionStudent) {
+        const error = new Error(
+          `Student ID ${studentId} is not enrolled in examination session ${examinationSessionId}.`,
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const validSchedules =
+        await examinationSessionStudentSubjectRepository.findValidExamSchedulesInSession(
+          examinationSessionId,
+          targetScheduleIds,
+          tx,
+        );
+      const validSet = new Set(validSchedules.map((s) => Number(s.examScheduleId)));
+      const invalidIds = targetScheduleIds.filter((id) => !validSet.has(id));
+      if (invalidIds.length > 0) {
+        throw createBadRequestError(
+          `Exam schedule ID(s) [${invalidIds.join(", ")}] do not exist as active/unscheduled schedules in examination session ${examinationSessionId}.`,
+        );
+      }
+
+      if (inactiveScheduleIds.length > 0) {
+        const blockedIds =
+          await examinationSessionStudentSubjectRepository.findProtectedStudentSchedulePairs(
+            studentId,
+            inactiveScheduleIds,
+            tx,
+          );
+        if (blockedIds.size > 0) {
+          throw createBadRequestError(
+            `Cannot deactivate examScheduleId(s) [${[...blockedIds].join(", ")}] for student ${studentId} because an exam seat, attendance, or answer sheet QR already exists.`,
+          );
+        }
+      }
+
+      const essId = Number(sessionStudent.examinationSessionStudentId);
+      const existingRows =
+        await examinationSessionStudentSubjectRepository.findExistingMappingsByStudentAndSchedules(
+          essId,
+          targetScheduleIds,
+          tx,
+        );
+      const existingBySchedId = new Map();
+      for (const row of existingRows || []) {
+        existingBySchedId.set(Number(row.examScheduleId), row);
+      }
+
+      const toActivateIds = [];
+      const toDeactivateIds = [];
+      const toCreateRecords = [];
+
+      for (const schedId of targetScheduleIds) {
+        const desiredActive = desiredStatusByScheduleId.get(schedId);
+        const existing = existingBySchedId.get(schedId);
+
+        if (existing) {
+          const currentActive = Boolean(existing.isActive);
+          if (currentActive !== desiredActive) {
+            if (desiredActive) toActivateIds.push(Number(existing.id));
+            else toDeactivateIds.push(Number(existing.id));
+          }
+          continue;
+        }
+
+        if (desiredActive) {
+          const rec = {
+            examinationSessionStudentId: essId,
+            examScheduleId: schedId,
+            isActive: true,
+            universityId: sessionStudent.universityId,
+            instituteId: sessionStudent.instituteId,
+          };
+          if (actorUserId != null) {
+            rec.createdBy = Number(actorUserId);
+            rec.updatedBy = Number(actorUserId);
+          }
+          toCreateRecords.push(rec);
+        }
+      }
+
+      if (toActivateIds.length > 0) {
+        await examinationSessionStudentSubjectRepository.updateMappingsActiveByIds(
+          toActivateIds,
+          true,
+          actorUserId,
+          tx,
+        );
+      }
+      if (toDeactivateIds.length > 0) {
+        await examinationSessionStudentSubjectRepository.updateMappingsActiveByIds(
+          toDeactivateIds,
+          false,
+          actorUserId,
+          tx,
+        );
+      }
+      if (toCreateRecords.length > 0) {
+        await examinationSessionStudentSubjectRepository.bulkCreateMappings(
+          toCreateRecords,
+          tx,
+        );
+      }
+
+      const updatedCount = toActivateIds.length + toDeactivateIds.length;
+      return {
+        examinationSessionId,
+        studentId,
+        examinationSessionStudentId: essId,
+        ...(hasSplitMode
+          ? {
+              activeExamScheduleIds: activeScheduleIds,
+              inactiveExamScheduleIds: inactiveScheduleIds,
+            }
+          : { isActive: Boolean(data.isActive) }),
+        updatedCount,
+        createdCount: toCreateRecords.length,
+        examScheduleIds: targetScheduleIds,
+      };
+    },
+  );
+}
+
+/**
+ * Remove student-subject mappings for a student when no exam seat, attendance,
+ * or answer sheet QR exists for those schedules.
+ */
+export async function removeExaminationSessionStudentSubjects(
+  data = {},
+  options = {},
+) {
+  return withAuditEvent(
+    AUDIT_EVENTS.EXAMINATION_SESSION_STUDENT_SUBJECTS_UPDATE,
+    async ({ transaction }) => {
+      const examinationSessionId = Number(data.examinationSessionId);
+      const studentId = Number(data.studentId);
+      if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+        throw createBadRequestError("Valid examinationSessionId is required.");
+      }
+      if (!studentId || Number.isNaN(studentId)) {
+        throw createBadRequestError("Valid studentId is required.");
+      }
+
+      const cleanScheduleIds = collectUniquePositiveIds(
+        data.examScheduleIds,
+        "examScheduleIds",
+      );
+      if (!cleanScheduleIds.length) {
+        throw createBadRequestError(
+          "examScheduleIds must contain at least one positive integer.",
+        );
+      }
+
+      const tx = { ...options, transaction };
+      const existingInstances =
+        await examinationSessionEligibilityRepo.getEligibilityInstancesBySessionAndStudents(
+          examinationSessionId,
+          [studentId],
+          tx,
+        );
+      const sessionStudent = existingInstances?.[0] || null;
+      if (!sessionStudent) {
+        const error = new Error(
+          `Student ID ${studentId} is not enrolled in examination session ${examinationSessionId}.`,
+        );
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const blockedIds =
+        await examinationSessionStudentSubjectRepository.findProtectedStudentSchedulePairs(
+          studentId,
+          cleanScheduleIds,
+          tx,
+        );
+      if (blockedIds.size > 0) {
+        throw createBadRequestError(
+          `Cannot remove examScheduleId(s) [${[...blockedIds].join(", ")}] for student ${studentId} because an exam seat, attendance, or answer sheet QR already exists.`,
+        );
+      }
+
+      const deletedCount =
+        await examinationSessionStudentSubjectRepository.deleteMappingsBySessionStudentIdAndScheduleIds(
+          sessionStudent.examinationSessionStudentId,
+          cleanScheduleIds,
+          tx,
+        );
+
+      return {
+        examinationSessionId,
+        studentId,
+        examinationSessionStudentId: Number(
+          sessionStudent.examinationSessionStudentId,
+        ),
+        deletedCount: Number(deletedCount) || 0,
+        examScheduleIds: cleanScheduleIds,
+      };
+    },
+  );
 }
 

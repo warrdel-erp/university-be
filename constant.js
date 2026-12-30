@@ -478,7 +478,7 @@ export const EXAMINATION_SESSION_STATUS = {
 
 export const EXAMINATION_SESSION_STATUSES = Object.values(EXAMINATION_SESSION_STATUS);
 
-/** Stored eligibility statuses (examination_session_eligibility.status) */
+/** Stored eligibility statuses (examination_session_student.status) */
 export const ELIGIBILITY_STATUS = {
   READY: "READY",
   REVIEW: "REVIEW",
@@ -558,6 +558,30 @@ export const EXAM_SCHEDULE_FILTER_STATUS = {
 };
 
 export const EXAM_SCHEDULE_FILTER_STATUSES = Object.values(EXAM_SCHEDULE_FILTER_STATUS);
+
+/** Stored exam schedule lifecycle status (exam_schedule.scheduled_status) */
+export const EXAM_SCHEDULE_STATUS = {
+  UNSCHEDULED: "unscheduled",
+  SCHEDULED: "scheduled",
+  START: "start",
+  END: "end",
+  CANCEL: "cancel",
+};
+
+export const EXAM_SCHEDULE_STATUSES = Object.values(EXAM_SCHEDULE_STATUS);
+
+/** Active (date/slot assigned) exam schedule statuses */
+export const EXAM_SCHEDULE_ACTIVE_STATUSES = [
+  EXAM_SCHEDULE_STATUS.SCHEDULED,
+  EXAM_SCHEDULE_STATUS.START,
+  EXAM_SCHEDULE_STATUS.END,
+];
+
+/** Excluded from operational scheduled views, counts, and slot/room conflicts */
+export const EXAM_SCHEDULE_INACTIVE_STATUSES = [
+  EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+  EXAM_SCHEDULE_STATUS.CANCEL,
+];
 
 /** Invigilator assignment statuses */
 export const INVIGILATOR_ASSIGNMENT_STATUS = {

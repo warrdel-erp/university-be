@@ -3,6 +3,7 @@ import { Op } from "sequelize";
 import { scoped } from "../../../utility/scoped.js";
 import * as examStructureScheduleRepository from "../repository/examStructureScheduleMappingRepository.js";
 import * as examinationSessionRepository from "../repository/examinationSessionRepository.js";
+import * as examinationSessionStudentSubjectRepository from "../repository/examinationSessionStudentSubjectRepository.js";
 import {
   getTimeSlotRange,
   minutesToTime,
@@ -18,6 +19,11 @@ import {
   lookupStudentCount,
 } from "../../../utility/studentCount.js";
 import { getStudentCountMapByGroups, countStudentsForExamGroup } from "../../../modules/student/services/studentCountServices.js";
+import {
+  EXAM_SCHEDULE_STATUS,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 
 const studentListFields = [
   "studentId",
@@ -108,6 +114,12 @@ async function resolveDurationFromAssessmentPlan(examDetail, options = {}) {
       ],
       transaction: options.transaction,
     });
+
+    if (planMapping?.assessmentPlanSubjectMappingId && !examDetail.assessmentPlanSubjectMappingId) {
+      examDetail.assessmentPlanSubjectMappingId = Number(
+        planMapping.assessmentPlanSubjectMappingId,
+      );
+    }
 
     if (planMapping?.assessmentPlanId) {
       component = await scoped(model.assessmentPlanComponentModel).findOne({
@@ -213,6 +225,7 @@ async function assertNoSlotTimeOverlap(
     where: {
       examinationSessionId: Number(examinationSessionId),
       examDate,
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       ...(excludeExamScheduleId && {
         examScheduleId: { [Op.ne]: Number(excludeExamScheduleId) },
       }),
@@ -499,17 +512,22 @@ export async function getExamStructureSchedule(examSetupTypeId) {
 
   const examScheduleRows = subjectIds.length
     ? await scoped(model.examScheduleModel).findAll({
-        where: { subjectId: { [Op.in]: [...new Set(subjectIds)] } },
+        where: {
+          subjectId: { [Op.in]: [...new Set(subjectIds)] },
+          scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+        },
         attributes: [
           "examScheduleId",
           "subjectId",
           "term",
           "batchId",
           "curriculumSubjectTermMappingId",
+          "assessmentPlanSubjectMappingId",
           "examDate",
           "examTime",
           "duration",
           "type",
+          "scheduledStatus",
         ],
         include: [
           {
@@ -718,6 +736,8 @@ async function assertUniqueExamScheduleMapping(
       where: {
         examinationSessionId: Number(examinationSessionId),
         subjectId: Number(examDetail.subjectId),
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+        examDate: { [Op.ne]: null },
         ...(examDetail.batchId && { batchId: Number(examDetail.batchId) }),
         ...(examDetail.curriculumSubjectTermMappingId && {
           curriculumSubjectTermMappingId: Number(
@@ -732,17 +752,183 @@ async function assertUniqueExamScheduleMapping(
       raw: true,
     });
     if (directConflict) {
-      throw new Error(
+      const err = new Error(
         "An exam schedule is already scheduled for this subject.",
       );
+      err.statusCode = 400;
+      throw err;
     }
   }
+}
+
+function createScheduleStatusError(message, statusCode = 400) {
+  const err = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
+const ALLOWED_STATUS_TRANSITIONS = {
+  [EXAM_SCHEDULE_STATUS.UNSCHEDULED]: new Set([
+    EXAM_SCHEDULE_STATUS.SCHEDULED,
+    EXAM_SCHEDULE_STATUS.CANCEL,
+  ]),
+  [EXAM_SCHEDULE_STATUS.SCHEDULED]: new Set([
+    EXAM_SCHEDULE_STATUS.START,
+    EXAM_SCHEDULE_STATUS.END,
+    EXAM_SCHEDULE_STATUS.CANCEL,
+    EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+  ]),
+  [EXAM_SCHEDULE_STATUS.START]: new Set([
+    EXAM_SCHEDULE_STATUS.END,
+    EXAM_SCHEDULE_STATUS.CANCEL,
+  ]),
+  [EXAM_SCHEDULE_STATUS.END]: new Set([]),
+  [EXAM_SCHEDULE_STATUS.CANCEL]: new Set([
+    EXAM_SCHEDULE_STATUS.SCHEDULED,
+    EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+  ]),
+};
+
+async function validateStatusTransitionAndEffects({
+  existing,
+  targetStatus,
+  effectiveDate,
+  effectiveTime,
+  effectiveSlotId,
+  transaction,
+}) {
+  const currentStatus =
+    existing.scheduledStatus ||
+    (existing.examDate ? EXAM_SCHEDULE_STATUS.SCHEDULED : EXAM_SCHEDULE_STATUS.UNSCHEDULED);
+
+  if (targetStatus === currentStatus) {
+    return {};
+  }
+
+  const allowedTargets = ALLOWED_STATUS_TRANSITIONS[currentStatus];
+  if (!allowedTargets || !allowedTargets.has(targetStatus)) {
+    throw createScheduleStatusError(
+      `Invalid scheduled_status transition from '${currentStatus}' to '${targetStatus}'.`,
+      400,
+    );
+  }
+
+  const id = Number(existing.examScheduleId);
+
+  if (targetStatus === EXAM_SCHEDULE_STATUS.SCHEDULED) {
+    if (!effectiveDate || !effectiveTime || !effectiveSlotId) {
+      throw createScheduleStatusError(
+        "examDate, examTime, and examinationSessionSlotId are required to set status to 'scheduled'.",
+        400,
+      );
+    }
+    return {};
+  }
+
+  if (
+    targetStatus === EXAM_SCHEDULE_STATUS.START ||
+    targetStatus === EXAM_SCHEDULE_STATUS.END
+  ) {
+    if (!effectiveDate || !effectiveTime || !effectiveSlotId) {
+      throw createScheduleStatusError(
+        `Cannot mark exam schedule as '${targetStatus}' before date, time, and slot are assigned.`,
+        400,
+      );
+    }
+    return {};
+  }
+
+  if (targetStatus === EXAM_SCHEDULE_STATUS.CANCEL) {
+    const hasOps =
+      await examStructureScheduleRepository.hasOperationalActivityForSchedule(
+        id,
+        { transaction },
+      );
+    if (hasOps) {
+      throw createScheduleStatusError(
+        "Cannot cancel exam schedule because attendance or answer sheet evaluation has already been recorded.",
+        400,
+      );
+    }
+    await examStructureScheduleRepository.clearRoomsAndSeatsForSchedule(id, {
+      transaction,
+    });
+    return { published: false };
+  }
+
+  if (targetStatus === EXAM_SCHEDULE_STATUS.UNSCHEDULED) {
+    const hasOps =
+      await examStructureScheduleRepository.hasOperationalActivityForSchedule(
+        id,
+        { transaction },
+      );
+    if (hasOps) {
+      throw createScheduleStatusError(
+        "Cannot reset exam schedule to 'unscheduled' because attendance or answer sheet evaluation has already been recorded.",
+        400,
+      );
+    }
+    const [roomCount, seatCount] = await Promise.all([
+      examStructureScheduleRepository.countRoomAssignmentsByExamScheduleId(id, {
+        transaction,
+      }),
+      examStructureScheduleRepository.countAllocatedSeatsByExamScheduleId(id, {
+        transaction,
+      }),
+    ]);
+    if (roomCount > 0 || seatCount > 0) {
+      throw createScheduleStatusError(
+        "Cannot reset exam schedule to 'unscheduled' until room allocations and seats are removed.",
+        400,
+      );
+    }
+    return {
+      examDate: null,
+      examTime: null,
+      examinationSessionSlotId: null,
+      published: false,
+    };
+  }
+
+  return {};
 }
 
 export async function addExamSchedule(examDetail, createdBy, updatedBy) {
   return withAuditEvent(AUDIT_EVENTS.EXAM_SCHEDULE_CREATE, async ({ transaction }) => {
     examDetail.createdBy = createdBy;
     examDetail.updatedBy = updatedBy;
+
+    if (examDetail.examScheduleId) {
+      const preExisting =
+        await examStructureScheduleRepository.findScopedExamScheduleById(
+          Number(examDetail.examScheduleId),
+          { transaction },
+        );
+      if (!preExisting) {
+        throw createScheduleStatusError("Exam schedule not found", 404);
+      }
+      if (
+        preExisting.scheduledStatus &&
+        !EXAM_SCHEDULE_INACTIVE_STATUSES.includes(preExisting.scheduledStatus)
+      ) {
+        throw createScheduleStatusError(
+          "An exam schedule is already scheduled for this subject.",
+          400,
+        );
+      }
+      examDetail.subjectId = examDetail.subjectId || preExisting.subjectId;
+      examDetail.batchId = examDetail.batchId ?? preExisting.batchId;
+      examDetail.curriculumSubjectTermMappingId =
+        examDetail.curriculumSubjectTermMappingId ??
+        preExisting.curriculumSubjectTermMappingId;
+      examDetail.assessmentPlanSubjectMappingId =
+        examDetail.assessmentPlanSubjectMappingId ??
+        preExisting.assessmentPlanSubjectMappingId;
+      examDetail.term = examDetail.term ?? preExisting.term;
+      examDetail.examinationSessionId =
+        examDetail.examinationSessionId ?? preExisting.examinationSessionId;
+      examDetail.type = examDetail.type || preExisting.type || "Theory";
+    }
 
     // Do NOT accept duration from frontend — always resolve from assessment plan
     delete examDetail.duration;
@@ -758,20 +944,26 @@ export async function addExamSchedule(examDetail, createdBy, updatedBy) {
 
     delete examDetail.semesterId;
 
-    await assertNoSlotTimeOverlap(examDetail, null, { transaction });
-    await assertNoStudentExamTimeConflict(examDetail);
-    await assertUniqueExamScheduleMapping(examDetail);
+    await assertNoSlotTimeOverlap(examDetail, examDetail.examScheduleId || null, { transaction });
+    await assertNoStudentExamTimeConflict(examDetail, examDetail.examScheduleId || null);
+    await assertUniqueExamScheduleMapping(examDetail, examDetail.examScheduleId || null);
 
     const payload = {
+      ...(examDetail.examScheduleId
+        ? { examScheduleId: Number(examDetail.examScheduleId) }
+        : {}),
       subjectId: Number(examDetail.subjectId),
       batchId: examDetail.batchId ? Number(examDetail.batchId) : null,
       curriculumSubjectTermMappingId: examDetail.curriculumSubjectTermMappingId
         ? Number(examDetail.curriculumSubjectTermMappingId)
         : null,
+      assessmentPlanSubjectMappingId: examDetail.assessmentPlanSubjectMappingId
+        ? Number(examDetail.assessmentPlanSubjectMappingId)
+        : null,
       term: examDetail.term != null ? Number(examDetail.term) : null,
       examDate: examDetail.examDate,
       examTime: examDetail.examTime,
-      type: examDetail.type,
+      type: examDetail.type || "Theory",
       duration: examDetail.duration,
       maximumMarks: examDetail.maximumMarks || null,
       examinationSessionSlotId: examDetail.examinationSessionSlotId
@@ -780,13 +972,28 @@ export async function addExamSchedule(examDetail, createdBy, updatedBy) {
       examinationSessionId: examDetail.examinationSessionId
         ? Number(examDetail.examinationSessionId)
         : null,
+      scheduledStatus: EXAM_SCHEDULE_STATUS.SCHEDULED,
       createdBy: examDetail.createdBy,
       updatedBy: examDetail.updatedBy,
     };
 
-    return await examStructureScheduleRepository.addExamSchedule(payload, {
-      transaction,
-    });
+    const savedSchedule = await examStructureScheduleRepository.addExamSchedule(
+      payload,
+      { transaction },
+    );
+
+    if (
+      payload.examinationSessionId &&
+      typeof examinationSessionStudentSubjectRepository.syncStudentSubjectsForSession ===
+        "function"
+    ) {
+      await examinationSessionStudentSubjectRepository.syncStudentSubjectsForSession(
+        payload.examinationSessionId,
+        { transaction, userId: updatedBy ?? createdBy ?? null },
+      );
+    }
+
+    return savedSchedule;
   });
 }
 
@@ -805,17 +1012,53 @@ export async function updateExamSchedule(
         transaction,
       });
     if (!existing) {
-      const error = new Error("Exam schedule not found");
-      error.statusCode = 404;
-      throw error;
+      throw createScheduleStatusError("Exam schedule not found", 404);
     }
 
-    if (existing.published) {
-      const error = new Error(
-        "Cannot edit exam schedule because it is already published.",
+    const currentStatus =
+      existing.scheduledStatus ||
+      (existing.examDate
+        ? EXAM_SCHEDULE_STATUS.SCHEDULED
+        : EXAM_SCHEDULE_STATUS.UNSCHEDULED);
+
+    if (currentStatus === EXAM_SCHEDULE_STATUS.END) {
+      throw createScheduleStatusError(
+        "Cannot update exam schedule because it has already ended.",
+        400,
       );
-      error.statusCode = 400;
-      throw error;
+    }
+
+    const requestedStatus = examDetail.scheduledStatus;
+    if (
+      currentStatus === EXAM_SCHEDULE_STATUS.CANCEL &&
+      requestedStatus !== EXAM_SCHEDULE_STATUS.SCHEDULED &&
+      requestedStatus !== EXAM_SCHEDULE_STATUS.UNSCHEDULED
+    ) {
+      throw createScheduleStatusError(
+        "Cancelled exam schedule cannot be updated unless rescheduling its status to 'scheduled' or 'unscheduled'.",
+        400,
+      );
+    }
+
+    if (
+      currentStatus === EXAM_SCHEDULE_STATUS.START &&
+      (requestedDate !== undefined ||
+        requestedSlotId !== undefined ||
+        examDetail.examTime !== undefined ||
+        examDetail.subjectId !== undefined ||
+        examDetail.batchId !== undefined)
+    ) {
+      throw createScheduleStatusError(
+        "Cannot modify schedule date, slot, or subject while exam is in 'start' status.",
+        400,
+      );
+    }
+
+    if (existing.published && requestedStatus !== EXAM_SCHEDULE_STATUS.CANCEL && requestedStatus !== EXAM_SCHEDULE_STATUS.START && requestedStatus !== EXAM_SCHEDULE_STATUS.END) {
+      throw createScheduleStatusError(
+        "Cannot edit exam schedule because it is already published.",
+        400,
+      );
     }
 
     const isDateChanging =
@@ -840,11 +1083,10 @@ export async function updateExamSchedule(
         );
 
       if (roomAssignmentCount > 0 || allocatedSeatCount > 0) {
-        const error = new Error(
+        throw createScheduleStatusError(
           "Cannot change exam date or slot until room allocation is removed and all allocated seats are deleted.",
+          400,
         );
-        error.statusCode = 400;
-        throw error;
       }
     }
 
@@ -858,6 +1100,9 @@ export async function updateExamSchedule(
     }
     if (!examDetail.curriculumSubjectTermMappingId && existing.curriculumSubjectTermMappingId) {
       examDetail.curriculumSubjectTermMappingId = existing.curriculumSubjectTermMappingId;
+    }
+    if (!examDetail.assessmentPlanSubjectMappingId && existing.assessmentPlanSubjectMappingId) {
+      examDetail.assessmentPlanSubjectMappingId = existing.assessmentPlanSubjectMappingId;
     }
     if (!examDetail.examinationSessionId && existing.examinationSessionId) {
       examDetail.examinationSessionId = existing.examinationSessionId;
@@ -881,9 +1126,31 @@ export async function updateExamSchedule(
 
     delete examDetail.semesterId;
 
-    await assertNoSlotTimeOverlap(examDetail, id, { transaction });
-    await assertNoStudentExamTimeConflict(examDetail, id);
-    await assertUniqueExamScheduleMapping(examDetail, id);
+    let targetStatus = requestedStatus || currentStatus;
+    if (
+      !requestedStatus &&
+      currentStatus === EXAM_SCHEDULE_STATUS.UNSCHEDULED &&
+      examDetail.examDate &&
+      examDetail.examTime &&
+      examDetail.examinationSessionSlotId
+    ) {
+      targetStatus = EXAM_SCHEDULE_STATUS.SCHEDULED;
+    }
+
+    const statusEffects = await validateStatusTransitionAndEffects({
+      existing,
+      targetStatus,
+      effectiveDate: examDetail.examDate,
+      effectiveTime: examDetail.examTime,
+      effectiveSlotId: examDetail.examinationSessionSlotId,
+      transaction,
+    });
+
+    if (!EXAM_SCHEDULE_INACTIVE_STATUSES.includes(targetStatus)) {
+      await assertNoSlotTimeOverlap(examDetail, id, { transaction });
+      await assertNoStudentExamTimeConflict(examDetail, id);
+      await assertUniqueExamScheduleMapping(examDetail, id);
+    }
 
     const updatePayload = {
       ...(examDetail.subjectId && { subjectId: Number(examDetail.subjectId) }),
@@ -893,6 +1160,11 @@ export async function updateExamSchedule(
       ...(examDetail.curriculumSubjectTermMappingId !== undefined && {
         curriculumSubjectTermMappingId: examDetail.curriculumSubjectTermMappingId
           ? Number(examDetail.curriculumSubjectTermMappingId)
+          : null,
+      }),
+      ...(examDetail.assessmentPlanSubjectMappingId !== undefined && {
+        assessmentPlanSubjectMappingId: examDetail.assessmentPlanSubjectMappingId
+          ? Number(examDetail.assessmentPlanSubjectMappingId)
           : null,
       }),
       ...(examDetail.term !== undefined && {
@@ -913,6 +1185,8 @@ export async function updateExamSchedule(
           ? Number(examDetail.examinationSessionId)
           : null,
       }),
+      scheduledStatus: targetStatus,
+      ...statusEffects,
       updatedBy: examDetail.updatedBy,
     };
 
@@ -922,7 +1196,68 @@ export async function updateExamSchedule(
   });
 }
 
-export async function deleteExamSchedule(examScheduleId) {
+export async function updateExamScheduleStatus({
+  examScheduleId,
+  scheduledStatus,
+  updatedBy,
+}) {
+  return withAuditEvent(
+    AUDIT_EVENTS.EXAM_SCHEDULE_STATUS_UPDATE,
+    async ({ transaction }) => {
+      const id = Number(examScheduleId);
+      const existing =
+        await examStructureScheduleRepository.findScopedExamScheduleById(id, {
+          transaction,
+        });
+      if (!existing) {
+        throw createScheduleStatusError("Exam schedule not found", 404);
+      }
+
+      const statusEffects = await validateStatusTransitionAndEffects({
+        existing,
+        targetStatus: scheduledStatus,
+        effectiveDate: existing.examDate,
+        effectiveTime: existing.examTime,
+        effectiveSlotId: existing.examinationSessionSlotId,
+        transaction,
+      });
+
+      if (scheduledStatus === EXAM_SCHEDULE_STATUS.SCHEDULED) {
+        const detail = {
+          subjectId: existing.subjectId,
+          batchId: existing.batchId,
+          curriculumSubjectTermMappingId: existing.curriculumSubjectTermMappingId,
+          term: existing.term,
+          examinationSessionId: existing.examinationSessionId,
+          examinationSessionSlotId: existing.examinationSessionSlotId,
+          examDate: existing.examDate,
+          examTime: existing.examTime,
+          duration: existing.duration,
+        };
+        await resolveBatchAndCurriculumSubjectTerm(detail, { transaction });
+        await assertNoSlotTimeOverlap(detail, id, { transaction });
+        await assertNoStudentExamTimeConflict(detail, id);
+        await assertUniqueExamScheduleMapping(detail, id);
+      }
+
+      const patch = {
+        scheduledStatus,
+        ...statusEffects,
+        updatedBy,
+      };
+
+      await examStructureScheduleRepository.updateExamSchedule(id, patch, {
+        transaction,
+      });
+
+      return examStructureScheduleRepository.findScopedExamScheduleById(id, {
+        transaction,
+      });
+    },
+  );
+}
+
+export async function deleteExamSchedule(examScheduleId, updatedBy = null) {
   return withAuditEvent(AUDIT_EVENTS.EXAM_SCHEDULE_DELETE, async ({ transaction }) => {
     const id = Number(examScheduleId);
 
@@ -931,9 +1266,17 @@ export async function deleteExamSchedule(examScheduleId) {
       { transaction },
     );
     if (!existing) {
-      const error = new Error("Exam schedule not found");
-      error.statusCode = 404;
-      throw error;
+      throw createScheduleStatusError("Exam schedule not found", 404);
+    }
+
+    if (
+      existing.scheduledStatus === EXAM_SCHEDULE_STATUS.START ||
+      existing.scheduledStatus === EXAM_SCHEDULE_STATUS.END
+    ) {
+      throw createScheduleStatusError(
+        `Cannot delete exam schedule because its status is '${existing.scheduledStatus}'.`,
+        400,
+      );
     }
 
     const allocatedSeatCount =
@@ -942,11 +1285,10 @@ export async function deleteExamSchedule(examScheduleId) {
         { transaction },
       );
     if (allocatedSeatCount > 0) {
-      const error = new Error(
+      throw createScheduleStatusError(
         "Cannot delete exam schedule because seats have already been allocated.",
+        400,
       );
-      error.statusCode = 400;
-      throw error;
     }
 
     const roomAssignmentCount =
@@ -955,11 +1297,53 @@ export async function deleteExamSchedule(examScheduleId) {
         { transaction },
       );
     if (roomAssignmentCount > 0) {
-      const error = new Error(
+      throw createScheduleStatusError(
         "Cannot delete exam schedule because room assignment has already been done.",
+        400,
       );
-      error.statusCode = 400;
-      throw error;
+    }
+
+    const hasOps =
+      await examStructureScheduleRepository.hasOperationalActivityForSchedule(
+        id,
+        { transaction },
+      );
+    if (hasOps) {
+      throw createScheduleStatusError(
+        "Cannot delete exam schedule because attendance or answer sheet evaluation already exists.",
+        400,
+      );
+    }
+
+    const hasLinks =
+      await examStructureScheduleRepository.hasTeacherOrQuestionPaperForSchedule(
+        id,
+        { transaction },
+      );
+    if (existing.assessmentPlanSubjectMappingId != null || hasLinks) {
+      await examStructureScheduleRepository.updateExamSchedule(
+        id,
+        {
+          examDate: null,
+          examTime: null,
+          examinationSessionSlotId: null,
+          published: false,
+          scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+          ...(updatedBy != null ? { updatedBy } : {}),
+        },
+        { transaction },
+      );
+      return true;
+    }
+
+    if (
+      typeof examinationSessionStudentSubjectRepository.deleteMappingsByExamScheduleIds ===
+      "function"
+    ) {
+      await examinationSessionStudentSubjectRepository.deleteMappingsByExamScheduleIds(
+        [id],
+        { transaction },
+      );
     }
 
     await examStructureScheduleRepository.deleteExamSchedule(id, { transaction });
@@ -987,6 +1371,8 @@ export async function getExamDetailByStudentId(studentId) {
     termName: termRow.term != null ? `Term ${termRow.term}` : null,
     classSectionTermId: termRow.classSectionTermId,
     exams: (termRow.examSchedules || []).map((exam) => ({
+      examScheduleId: exam.examScheduleId ?? null,
+      examinationSessionId: exam.examinationSessionId ?? null,
       subjectId: exam.subjectId,
       subjectName: exam.subjectSchedule?.subjectName,
       subjectCode: exam.subjectSchedule?.subjectCode,
@@ -995,6 +1381,7 @@ export async function getExamDetailByStudentId(studentId) {
       examDate: exam.examDate,
       examTime: exam.examTime,
       duration: exam.duration,
+      scheduledStatus: exam.scheduledStatus || null,
     })),
   };
 }

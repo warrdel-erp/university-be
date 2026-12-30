@@ -41,7 +41,7 @@ const mockExamScheduleRoomCapacityModel = defineStubModel(
 const mockStudentExamSeatModel = defineStubModel("student_exam_seat", {
   primaryKeyAttribute: "studentExamSeatId",
 });
-const mockEligibilityModel = defineStubModel("examination_session_eligibility");
+const mockEligibilityModel = defineStubModel("examination_session_student");
 const mockAnswerSheetQrModel = defineStubModel("answer_sheet_qr", {
   rawAttributes: {
     id: {},
@@ -66,7 +66,7 @@ jest.unstable_mockModule("../models/index.js", () => ({
   examInvigilatorAssignmentModel: mockExamInvigilatorAssignmentModel,
   examScheduleRoomCapacityModel: mockExamScheduleRoomCapacityModel,
   studentExamSeatModel: mockStudentExamSeatModel,
-  examinationSessionEligibilityModel: mockEligibilityModel,
+  examinationSessionStudentModel: mockEligibilityModel,
   answerSheetQrModel: mockAnswerSheetQrModel,
   examinationSessionSlotModel: defineStubModel("examination_session_slot"),
   examinationSessionModel: defineStubModel("examination_session"),

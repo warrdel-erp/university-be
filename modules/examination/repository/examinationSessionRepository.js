@@ -5,7 +5,12 @@ import { getAllocatedCapacityByExamScheduleIds } from "../../../utility/roomCapa
 import { lookupStudentCount, buildTermCohortGroupKey } from "../../../utility/studentCount.js";
 import * as studentCountRepository from "../../../modules/student/repository/studentCountRepository.js";
 import { curriculumBatchTermScheduleInclude } from "../../../modules/academics/repository/curriculumBatchTermRepository.js";
-import { QUESTION_STATUS } from "../../../constant.js";
+import {
+  QUESTION_STATUS,
+  EXAM_SCHEDULE_STATUS,
+  EXAM_SCHEDULE_ACTIVE_STATUSES,
+  EXAM_SCHEDULE_INACTIVE_STATUSES,
+} from "../../../constant.js";
 import { decimalAdd, toIntegerNumber } from "../../../utility/decimalMoney.js";
 import { resolveActiveAcademicYearContext } from "../../../utility/curriculumSubjectsByActiveYear.js";
 
@@ -60,7 +65,10 @@ async function findExaminationSessionIdsByLifecycleStatus(
 ) {
   if (lifecycleStatus === "running") {
     const rows = await scoped(model.examScheduleModel).findAll({
-      where: { examDate: { [Op.ne]: null } },
+      where: {
+        examDate: { [Op.ne]: null },
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+      },
       attributes: ["examinationSessionId"],
       group: ["examinationSessionId"],
       raw: true,
@@ -180,7 +188,16 @@ const DIRECT_DELETION_BLOCKER_CHECKS = [
   { modelKey: "subjectZScoreCalculationModel", label: "z-score calculations" },
   { modelKey: "examSessionAnswerSheetModel", label: "uploaded answer sheets" },
   { modelKey: "studentHallTicketModel", label: "hall tickets" },
-  { modelKey: "examScheduleModel", label: "exam schedules" },
+  {
+    modelKey: "examScheduleModel",
+    label: "exam schedules",
+    where: {
+      [Op.or]: [
+        { scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.UNSCHEDULED } },
+        { examDate: { [Op.ne]: null } },
+      ],
+    },
+  },
 ];
 
 /**
@@ -205,9 +222,9 @@ export async function findDeletionBlockersBySessionIds(
   const sessionWhere = { examinationSessionId: { [Op.in]: uniqueIds } };
 
   const directResults = await Promise.all(
-    DIRECT_DELETION_BLOCKER_CHECKS.map(({ modelKey }) =>
+    DIRECT_DELETION_BLOCKER_CHECKS.map(({ modelKey, where: extraWhere }) =>
       scoped(model[modelKey]).findAll({
-        where: sessionWhere,
+        where: extraWhere ? { ...sessionWhere, ...extraWhere } : sessionWhere,
         attributes: ["examinationSessionId"],
         group: ["examinationSessionId"],
         raw: true,
@@ -231,7 +248,7 @@ export async function findDeletionBlockersBySessionIds(
 
   const remainingWhere = { examinationSessionId: { [Op.in]: remainingIds } };
   const [eligibilityActionRows, slotRows] = await Promise.all([
-    scoped(model.examinationSessionEligibilityModel).findAll({
+    scoped(model.examinationSessionStudentModel).findAll({
       where: {
         ...remainingWhere,
         [Op.or]: [
@@ -261,6 +278,61 @@ export async function findDeletionBlockersBySessionIds(
     const sid = Number(row.examinationSessionId);
     if (sid && !blockers.has(sid)) {
       blockers.set(sid, "eligibility approvals or temporary roll numbers");
+    }
+  }
+
+  const stillRemainingIds = remainingIds.filter((sid) => !blockers.has(sid));
+  if (stillRemainingIds.length && model.examScheduleModel?.findAll) {
+    const unscheduledRows = await scoped(model.examScheduleModel).findAll({
+      where: { examinationSessionId: { [Op.in]: stillRemainingIds } },
+      attributes: ["examScheduleId", "examinationSessionId"],
+      raw: true,
+      transaction: tx,
+    });
+    const scheduleIds = [];
+    const sessionByScheduleId = new Map();
+    for (const r of unscheduledRows || []) {
+      const schId = Number(r.examScheduleId);
+      const sid = Number(r.examinationSessionId);
+      if (schId && sid) {
+        scheduleIds.push(schId);
+        sessionByScheduleId.set(schId, sid);
+      }
+    }
+    if (scheduleIds.length) {
+      const schedWhere = { examScheduleId: { [Op.in]: scheduleIds } };
+      const [taRows, qpRows] = await Promise.all([
+        model.teacherExamAssignmentModel?.findAll
+          ? scoped(model.teacherExamAssignmentModel).findAll({
+              where: schedWhere,
+              attributes: ["examScheduleId"],
+              group: ["examScheduleId"],
+              raw: true,
+              transaction: tx,
+            })
+          : [],
+        model.questionPaperModel?.findAll
+          ? scoped(model.questionPaperModel).findAll({
+              where: schedWhere,
+              attributes: ["examScheduleId"],
+              group: ["examScheduleId"],
+              raw: true,
+              transaction: tx,
+            })
+          : [],
+      ]);
+      for (const row of taRows || []) {
+        const sid = sessionByScheduleId.get(Number(row.examScheduleId));
+        if (sid && !blockers.has(sid)) {
+          blockers.set(sid, "teacher exam assignments");
+        }
+      }
+      for (const row of qpRows || []) {
+        const sid = sessionByScheduleId.get(Number(row.examScheduleId));
+        if (sid && !blockers.has(sid)) {
+          blockers.set(sid, "question papers");
+        }
+      }
     }
   }
 
@@ -334,7 +406,39 @@ export async function deleteDraftSessionSetupRecords(
   const sid = Number(examinationSessionId);
   const tx = options.transaction;
 
-  await scoped(model.examinationSessionEligibilityModel).destroy({
+  if (model.examinationSessionStudentSubjectModel?.destroy) {
+    const essRows = model.examinationSessionStudentModel?.findAll
+      ? await scoped(model.examinationSessionStudentModel).findAll({
+          where: { examinationSessionId: sid },
+          attributes: ["examinationSessionStudentId"],
+          raw: true,
+          transaction: tx,
+        })
+      : [];
+    const essIds = (essRows || [])
+      .map((r) => Number(r.examinationSessionStudentId))
+      .filter(Boolean);
+    if (essIds.length > 0) {
+      await scoped(model.examinationSessionStudentSubjectModel).destroy({
+        where: { examinationSessionStudentId: { [Op.in]: essIds } },
+        transaction: tx,
+        individualHooks: true,
+      });
+    }
+  }
+
+  if (model.examScheduleModel?.destroy) {
+    await scoped(model.examScheduleModel).destroy({
+      where: {
+        examinationSessionId: sid,
+        scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+      },
+      transaction: tx,
+      individualHooks: true,
+    });
+  }
+
+  await scoped(model.examinationSessionStudentModel).destroy({
     where: { examinationSessionId: sid },
     transaction: tx,
     individualHooks: true,
@@ -440,20 +544,107 @@ export async function findExaminationSessionTermById(examinationSessionTermId, o
   });
 }
 
-/** True when any exam schedule exists for this session + term number. */
+/** True when any scheduled/cancelled exam or teacher/QP-linked schedule exists for this session + term. */
 export async function hasExamSchedulesForTerm(
   examinationSessionId,
   term,
   options = {},
 ) {
-  const count = await scoped(model.examScheduleModel).count({
+  const baseWhere = {
+    examinationSessionId: Number(examinationSessionId),
+    term: Number(term),
+  };
+  if (options.batchId != null) {
+    baseWhere.batchId = Number(options.batchId);
+  }
+
+  const activeCount = await scoped(model.examScheduleModel).count({
     where: {
-      examinationSessionId: Number(examinationSessionId),
-      term: Number(term),
+      ...baseWhere,
+      [Op.or]: [
+        { scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.UNSCHEDULED } },
+        { examDate: { [Op.ne]: null } },
+      ],
     },
     transaction: options.transaction,
   });
-  return count > 0;
+  if (activeCount > 0) return true;
+
+  if (
+    model.examScheduleModel?.findAll &&
+    (model.teacherExamAssignmentModel?.count || model.questionPaperModel?.count)
+  ) {
+    const unscheduledRows = await scoped(model.examScheduleModel).findAll({
+      where: baseWhere,
+      attributes: ["examScheduleId"],
+      raw: true,
+      transaction: options.transaction,
+    });
+    const scheduleIds = unscheduledRows.map((r) => Number(r.examScheduleId)).filter(Boolean);
+    if (scheduleIds.length) {
+      const linkWhere = { examScheduleId: { [Op.in]: scheduleIds } };
+      const [taCount, qpCount] = await Promise.all([
+        model.teacherExamAssignmentModel?.count
+          ? scoped(model.teacherExamAssignmentModel).count({
+              where: linkWhere,
+              transaction: options.transaction,
+            })
+          : 0,
+        model.questionPaperModel?.count
+          ? scoped(model.questionPaperModel).count({
+              where: linkWhere,
+              transaction: options.transaction,
+            })
+          : 0,
+      ]);
+      if (taCount > 0 || qpCount > 0) return true;
+    }
+  }
+
+  return false;
+}
+
+export async function deleteUnscheduledExamSchedulesForTerm(
+  examinationSessionId,
+  term,
+  options = {},
+) {
+  if (!model.examScheduleModel?.destroy) return 0;
+  const whereClause = {
+    examinationSessionId: Number(examinationSessionId),
+    term: Number(term),
+    scheduledStatus: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+    examDate: null,
+  };
+  if (options.batchId != null) {
+    whereClause.batchId = Number(options.batchId);
+  }
+  if (
+    model.examinationSessionStudentSubjectModel?.destroy &&
+    model.examScheduleModel?.findAll
+  ) {
+    const targetRows = await scoped(model.examScheduleModel).findAll({
+      where: whereClause,
+      attributes: ["examScheduleId"],
+      raw: true,
+      transaction: options.transaction,
+    });
+    const schedIds = (targetRows || [])
+      .map((r) => Number(r.examScheduleId))
+      .filter(Boolean);
+    if (schedIds.length > 0) {
+      await scoped(model.examinationSessionStudentSubjectModel).destroy({
+        where: { examScheduleId: { [Op.in]: schedIds } },
+        transaction: options.transaction,
+        individualHooks: true,
+      });
+    }
+  }
+  return scoped(model.examScheduleModel).destroy({
+    where: whereClause,
+    transaction: options.transaction,
+    individualHooks: true,
+  });
 }
 
 /** Distinct courseIds that have class sections for the given term numbers in an academic year. */
@@ -501,6 +692,25 @@ export async function findAssessmentPlanComponentsBySetupTypeId(examSetupTypeId,
   });
 }
 
+export async function findAssessmentPlanComponentsByPlanIdsAndSetupType(
+  planIds,
+  examSetupTypeId,
+  options = {},
+) {
+  if (!planIds?.length || !examSetupTypeId || !model.assessmentPlanComponentModel?.findAll) {
+    return [];
+  }
+  return scoped(model.assessmentPlanComponentModel).findAll({
+    where: {
+      assessmentPlanId: { [Op.in]: planIds },
+      examSetupTypeId: Number(examSetupTypeId),
+    },
+    attributes: ["assessmentPlanComponentId", "assessmentPlanId", "duration", "weightagePercentage"],
+    raw: true,
+    transaction: options.transaction,
+  });
+}
+
 export async function findAssessmentPlanComponentDurationBySetupTypeId(examSetupTypeId, options = {}) {
   return scoped(model.assessmentPlanComponentModel).findOne({
     where: { examSetupTypeId: Number(examSetupTypeId) },
@@ -542,6 +752,7 @@ export async function findAssessmentPlanSubjectMappings(where = {}, options = {}
       "batchId",
       "curriculumSubjectTermMappingId",
       "subjectId",
+      "subjectComponentMappingId",
     ],
     include: [
       {
@@ -747,6 +958,46 @@ export async function findSubjects(where, options = {}) {
   });
 }
 
+export async function findExamSchedulesForSessionSync(examinationSessionId, options = {}) {
+  if (!model.examScheduleModel?.findAll) return [];
+  return scoped(model.examScheduleModel).findAll({
+    where: { examinationSessionId: Number(examinationSessionId) },
+    attributes: [
+      "examScheduleId",
+      "examinationSessionId",
+      "assessmentPlanSubjectMappingId",
+      "subjectId",
+      "batchId",
+      "curriculumSubjectTermMappingId",
+      "term",
+      "scheduledStatus",
+      "examDate",
+      "duration",
+      "maximumMarks",
+      "type",
+    ],
+    raw: true,
+    transaction: options.transaction,
+  });
+}
+
+export async function bulkCreateExamSchedules(rows, options = {}) {
+  if (!rows?.length || !model.examScheduleModel?.bulkCreate) return [];
+  return scoped(model.examScheduleModel).bulkCreate(rows, {
+    transaction: options.transaction,
+    individualHooks: true,
+  });
+}
+
+export async function updateExamScheduleFieldsById(examScheduleId, patch, options = {}) {
+  if (!model.examScheduleModel?.update) return [0];
+  return scoped(model.examScheduleModel).update(patch, {
+    where: { examScheduleId: Number(examScheduleId) },
+    transaction: options.transaction,
+    individualHooks: true,
+  });
+}
+
 export async function findExamSchedulesBySubjects(examinationSessionId, subjectIds, options = {}) {
   if (!subjectIds || subjectIds.length === 0) return [];
   const whereClause = {
@@ -770,7 +1021,9 @@ export async function findExamSchedulesBySubjects(examinationSessionId, subjectI
       "examinationSessionSlotId",
       "term",
       "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
       "published",
+      "scheduledStatus",
     ],
     include: [
       {
@@ -1057,7 +1310,12 @@ export async function findSchedulesForSkuStats(examinationSessionId, options = {
   return scoped(model.examScheduleModel).findAll({
     where: {
       examinationSessionId: Number(examinationSessionId),
-      ...(options.includeUnscheduled ? {} : { examDate: { [Op.ne]: null } }),
+      ...(options.includeUnscheduled
+        ? {}
+        : {
+            examDate: { [Op.ne]: null },
+            scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+          }),
     },
     attributes: [
       "examScheduleId",
@@ -1066,7 +1324,9 @@ export async function findSchedulesForSkuStats(examinationSessionId, options = {
       "term",
       "batchId",
       "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
       "published",
+      "scheduledStatus",
       "subjectId",
     ],
     include: [
@@ -1096,6 +1356,7 @@ export async function findExamSchedulesForTimeline(
     where: {
       examinationSessionId: Number(examinationSessionId),
       examDate: { [Op.ne]: null },
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     },
     attributes: [
       "examScheduleId",
@@ -1106,8 +1367,10 @@ export async function findExamSchedulesForTimeline(
       "batchId",
       "subjectId",
       "curriculumSubjectTermMappingId",
+      "assessmentPlanSubjectMappingId",
       "examinationSessionSlotId",
       "published",
+      "scheduledStatus",
       "type",
       "maximumMarks",
     ],
@@ -1740,8 +2003,8 @@ export async function countStudentsAndHallTicketsForScheduleSessionIds(
     hallTicketsPublished,
     hallTicketsIssued,
   ] = await Promise.all([
-    scoped(model.examinationSessionEligibilityModel).count({
-      where: { examinationSessionId: Number(examinationSessionId) },
+    scoped(model.examinationSessionStudentModel).count({
+      where: { examinationSessionId: Number(examinationSessionId), isActive: true },
       distinct: true,
       col: "student_id",
       transaction: options.transaction,
@@ -1992,6 +2255,7 @@ export async function countTodayPublishedSchedules(
     where: {
       examinationSessionId: Number(examinationSessionId),
       published: true,
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       examDate,
     },
     transaction: options.transaction,
@@ -2006,6 +2270,7 @@ export async function countPublishedSchedulesBySession(
     where: {
       examinationSessionId: Number(examinationSessionId),
       published: true,
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
     },
     transaction: options.transaction,
   });
@@ -2089,6 +2354,7 @@ export async function getDashboardOverviewStats({
     where: {
       examinationSessionId: { [Op.in]: sessionIds },
       examDate: { [Op.ne]: null },
+      scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
       [Op.or]: buildExamScheduleTermScopeOr(terms, {
         includeExaminationSessionId: true,
       }),

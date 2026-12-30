@@ -6,6 +6,7 @@ import instituteModel from "./instituteModel.js";
 import users from "./userModel.js";
 import subjectModel from "./subjectModel.js";
 import examinationSessionModel from "./examinationSessionModel.js";
+import { EXAM_SCHEDULE_STATUS, EXAM_SCHEDULE_STATUSES } from "../constant.js";
 
 const examScheduleModel = sequelize.define(
     'exam_schedule',
@@ -70,6 +71,15 @@ const examScheduleModel = sequelize.define(
                 key: 'curriculum_subject_term_mapping_id'
             }
         },
+        assessmentPlanSubjectMappingId: {
+            type: DataTypes.INTEGER,
+            allowNull: true,
+            field: 'assessment_plan_subject_mapping_id',
+            references: {
+                model: 'assessment_plan_subject_mapping',
+                key: 'assessment_plan_subject_mapping_id'
+            }
+        },
         term: {
             type: DataTypes.INTEGER,
             allowNull: true,
@@ -87,7 +97,8 @@ const examScheduleModel = sequelize.define(
         },
         type: {
             type: DataTypes.STRING,
-            allowNull: false
+            allowNull: true,
+            defaultValue: 'Theory'
         },
         duration: {
             type: DataTypes.STRING,
@@ -152,6 +163,12 @@ const examScheduleModel = sequelize.define(
             defaultValue: false,
             field: 'published'
         },
+        scheduledStatus: {
+            type: DataTypes.ENUM(...EXAM_SCHEDULE_STATUSES),
+            allowNull: false,
+            defaultValue: EXAM_SCHEDULE_STATUS.UNSCHEDULED,
+            field: 'scheduled_status'
+        },
         deletedAt: {
             type: DataTypes.DATE,
             allowNull: true,
@@ -162,6 +179,16 @@ const examScheduleModel = sequelize.define(
         tableName: 'exam_schedule',
         timestamps: true,
         paranoid: true,
+        indexes: [
+            {
+                fields: ['assessment_plan_subject_mapping_id'],
+                name: 'idx_exam_schedule_apsm_id'
+            },
+            {
+                fields: ['examination_session_id', 'scheduled_status'],
+                name: 'idx_exam_schedule_session_status'
+            }
+        ]
     }
 );
 

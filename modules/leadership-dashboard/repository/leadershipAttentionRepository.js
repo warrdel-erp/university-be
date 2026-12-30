@@ -4,6 +4,7 @@ import { buildScope, scoped } from "../../../utility/scoped.js";
 import { formatQueryDate, parseLocalDateOnly } from "../../../utility/helper.js";
 import { toMoneyNumber } from "../../../utility/decimalMoney.js";
 import { ayScopeOptions, roundPercent } from "../utils/leadershipHelpers.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 
 const UNRESOLVED_TICKET_STATUSES = ["OPEN", "ASSIGNED", "IN_PROGRESS", "ESCALATED"];
 const PENDING_BILLING_STATUSES = ["pending", "scheduled", "published"];
@@ -216,7 +217,10 @@ async function getExaminationAttention({ todayStr }) {
 
   const [scheduleCounts, hallTicketCounts, resultCounts] = await Promise.all([
     scoped(model.examScheduleModel).findAll({
-      where: { examinationSessionId: { [Op.in]: sessionIds } },
+      where: {
+        examinationSessionId: { [Op.in]: sessionIds },
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+      },
       attributes: [
         "examinationSessionId",
         [fn("COUNT", col("exam_schedule_id")), "scheduleCount"],

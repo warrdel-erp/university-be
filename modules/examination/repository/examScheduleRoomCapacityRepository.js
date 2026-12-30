@@ -2,6 +2,7 @@ import * as model from "../../../models/index.js";
 import { Op, fn, col } from "sequelize";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { doTimeSlotsOverlap, getTimeSlotRange } from "../../../utility/timeSlot.js";
+import { EXAM_SCHEDULE_INACTIVE_STATUSES } from "../../../constant.js";
 
 export async function assertScopedExamSchedule(examScheduleId, options = {}) {
   const { transaction, attributes = ['examScheduleId'] } = options;
@@ -221,7 +222,9 @@ export async function getExamScheduleSlot(examScheduleId) {
       "subjectId",
       "term",
       "examinationSessionId",
+      "assessmentPlanSubjectMappingId",
       "published",
+      "scheduledStatus",
     ],
     include: [
       {
@@ -434,7 +437,11 @@ export async function getAlreadyAssignedCapacity(examScheduleId, transaction = n
 
 export async function getOccupiedCapacityForRoomSlot(classRoomSectionId, examDate, examinationSessionSlotId, transaction = null) {
   const schedules = await model.examScheduleModel.findAll({
-    where: { examDate, examinationSessionSlotId },
+    where: {
+      examDate,
+      examinationSessionSlotId,
+      scheduledStatus: { [Op.notIn]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+    },
     attributes: ['examScheduleId'],
     raw: true,
     transaction
@@ -458,7 +465,10 @@ export async function getOccupiedCapacitiesForDateSlot(
   transaction = null,
   excludeExamScheduleId = null,
 ) {
-  const scheduleWhere = { examDate };
+  const scheduleWhere = {
+    examDate,
+    scheduledStatus: { [Op.notIn]: EXAM_SCHEDULE_INACTIVE_STATUSES },
+  };
   if (examinationSessionSlotId != null) {
     scheduleWhere.examinationSessionSlotId = examinationSessionSlotId;
   }

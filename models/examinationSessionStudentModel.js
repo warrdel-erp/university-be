@@ -5,17 +5,18 @@ import instituteModel from "./instituteModel.js";
 import acedmicYearModel from "./acedmicYearModel.js";
 import studentModel from "./studentModel.js";
 import examinationSessionModel from "./examinationSessionModel.js";
+import classSectionTermModel from "./classSectionTermModel.js";
 import examinationSessionTermModel from "./examinationSessionTermModel.js";
 import userModel from "./userModel.js";
 
-const examinationSessionEligibilityModel = sequelize.define(
-  "examination_session_eligibility",
+const examinationSessionStudentModel = sequelize.define(
+  "examination_session_student",
   {
-    examinationSessionEligibilityId: {
+    examinationSessionStudentId: {
       type: DataTypes.BIGINT,
       primaryKey: true,
       autoIncrement: true,
-      field: "examination_session_eligibility_id",
+      field: "examination_session_student_id",
     },
     universityId: {
       type: DataTypes.INTEGER,
@@ -62,6 +63,15 @@ const examinationSessionEligibilityModel = sequelize.define(
         key: "examination_session_id",
       },
     },
+    classSectionTermId: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      field: "class_section_term_id",
+      references: {
+        model: classSectionTermModel,
+        key: "class_section_term_id",
+      },
+    },
     examinationSessionTermId: {
       type: DataTypes.BIGINT,
       allowNull: true,
@@ -87,6 +97,12 @@ const examinationSessionEligibilityModel = sequelize.define(
       type: DataTypes.STRING(100),
       allowNull: true,
       field: "temporary_roll_number",
+    },
+    isAddedAdditionally: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      field: "is_added_additionally",
     },
     reviewReason: {
       type: DataTypes.TEXT,
@@ -158,9 +174,9 @@ const examinationSessionEligibilityModel = sequelize.define(
     },
   },
   {
-    tableName: "examination_session_eligibility",
+    tableName: "examination_session_student",
     timestamps: true,
-    paranoid: false, // assuming not paranoid as requested fields only list created/updated
+    paranoid: false,
     indexes: [
       {
         unique: true,
@@ -173,17 +189,33 @@ const examinationSessionEligibilityModel = sequelize.define(
         name: "uq_elig_session_temp_roll",
       },
       {
-        fields: ["examination_session_id", "examination_session_term_id", "is_active"],
+        fields: ["class_section_term_id"],
+        name: "idx_exam_session_student_cst_id",
+      },
+      {
+        fields: ["examination_session_term_id"],
+        name: "idx_exam_session_student_est_id",
+      },
+      {
+        fields: [
+          "examination_session_id",
+          "examination_session_term_id",
+          "is_active",
+        ],
         name: "idx_exam_eligibility_session_term_active",
+      },
+      {
+        fields: ["examination_session_id", "is_added_additionally"],
+        name: "idx_exam_session_student_added_additionally",
       },
     ],
   },
 );
 
-examinationSessionEligibilityModel.scopeConfig = {
+examinationSessionStudentModel.scopeConfig = {
   university: true,
   institute: true,
   academicYear: false,
 };
 
-export default examinationSessionEligibilityModel;
+export default examinationSessionStudentModel;

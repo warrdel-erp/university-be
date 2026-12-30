@@ -423,3 +423,117 @@ export const updateExaminationSessionStudentsStatus = async (req, res) => {
   }
 };
 
+export const getExaminationSessionStudentSubjects = async (req, res) => {
+  try {
+    const result =
+      await examinationSessionServices.getExaminationSessionStudentSubjects(
+        req.query,
+        { user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Examination session student subjects fetched successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error fetching examination session student subjects:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to fetch examination session student subjects",
+    );
+  }
+};
+
+export const assignExaminationSessionStudentSubjects = async (req, res) => {
+  try {
+    const result =
+      await examinationSessionServices.assignExaminationSessionStudentSubjects(
+        req.body,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Examination session student subjects mapped successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error mapping examination session student subjects:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to map examination session student subjects",
+    );
+  }
+};
+
+export const updateExaminationSessionStudentSubjectsStatus = async (
+  req,
+  res,
+) => {
+  try {
+    const result =
+      await examinationSessionServices.updateExaminationSessionStudentSubjectsStatus(
+        req.body,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Examination session student subjects status updated successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error updating examination session student subjects status:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message ||
+        "Failed to update examination session student subjects status",
+    );
+  }
+};
+
+export const removeExaminationSessionStudentSubjects = async (req, res) => {
+  try {
+    const payload =
+      req.body && Object.keys(req.body).length > 0 ? req.body : req.query;
+    const result =
+      await examinationSessionServices.removeExaminationSessionStudentSubjects(
+        payload,
+        { userId: req.user?.userId || req.user?.id || null, user: req.user },
+      );
+    return SuccessResponse(
+      res,
+      200,
+      "Examination session student subjects removed successfully",
+      result,
+    );
+  } catch (error) {
+    console.error(
+      "Error removing examination session student subjects:",
+      error,
+    );
+    const statusCode = error.statusCode || 400;
+    return ErrorResponse(
+      res,
+      statusCode,
+      error.message || "Failed to remove examination session student subjects",
+    );
+  }
+};
+

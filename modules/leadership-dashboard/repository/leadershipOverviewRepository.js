@@ -3,6 +3,7 @@ import * as model from "../../../models/index.js";
 import { ROLES } from "../../../const/roles.js";
 import { buildScope, scoped } from "../../../utility/scoped.js";
 import { formatQueryDate, parseLocalDateOnly } from "../../../utility/helper.js";
+import { EXAM_SCHEDULE_ACTIVE_STATUSES } from "../../../constant.js";
 import {
   ayScopeOptions,
   buildActiveStudentWhere,
@@ -366,7 +367,11 @@ async function getTodayScheduleItems({ academicYearId, date }) {
       raw: true,
     }),
     scoped(model.examScheduleModel).findAll({
-      where: { examDate: date, published: true },
+      where: {
+        examDate: date,
+        published: true,
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
+      },
       attributes: ["examScheduleId", "examDate", "examTime", "type"],
       include: [
         {
@@ -474,6 +479,7 @@ export async function getUpcomingMilestonesData({
     scoped(model.examScheduleModel).findAll({
       where: {
         published: true,
+        scheduledStatus: { [Op.in]: EXAM_SCHEDULE_ACTIVE_STATUSES },
         examDate: { [Op.between]: [baseDate, endDate] },
       },
       attributes: ["examScheduleId", "examDate", "type"],
