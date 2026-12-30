@@ -67,8 +67,11 @@ async function getRoomAndInvigilatorCoverage(scheduleIds, dates, slotIds, includ
 }
 
 function fetchScopedQuestionPapers({ where, attributes, group, nest = false }) {
+  const scopedWhere = where?.status
+    ? where
+    : { ...where, status: { [Op.ne]: QUESTION_STATUS.DRAFT } };
   return model.questionPaperModel.findAll({
-    where,
+    where: scopedWhere,
     attributes,
     include: [
       {
@@ -191,13 +194,15 @@ export async function getOverviewMetrics({ examinationSessionId, today } = {}) {
     raw: true,
   });
 
-  const { scheduleIds, dates, slotIds } = extractScheduleLookups(scheduleRows);
+  const allScheduleIds = scheduleRows.map((sch) => Number(sch.examScheduleId));
+  const scheduledRows = scheduleRows.filter((sch) => sch.examDate != null);
+  const { scheduleIds, dates, slotIds } = extractScheduleLookups(scheduledRows);
   let upcoming = 0;
   let completed = 0;
   let todayCount = 0;
   let publishedExams = 0;
 
-  for (const sch of scheduleRows) {
+  for (const sch of scheduledRows) {
     if (sch.published) publishedExams += 1;
     if (sch.examDate === today) todayCount += 1;
     else if (sch.examDate > today) upcoming += 1;
@@ -229,16 +234,16 @@ export async function getOverviewMetrics({ examinationSessionId, today } = {}) {
     scoped(model.studentHallTicketModel).count({
       where: { examinationSessionId: { [Op.in]: sessionIds }, isBlocked: true },
     }),
-    scheduleIds.length
+    allScheduleIds.length
       ? fetchScopedQuestionPapers({
-          where: { examScheduleId: { [Op.in]: scheduleIds } },
+          where: { examScheduleId: { [Op.in]: allScheduleIds } },
           attributes: ["status", [fn("COUNT", col("question_paper.id")), "cnt"]],
           group: ["question_paper.status"],
         })
       : [],
-    scheduleIds.length
+    allScheduleIds.length
       ? model.questionPaperModel.count({
-          where: { examScheduleId: { [Op.in]: scheduleIds }, finalApproval: QUESTION_STATUS.APPROVED },
+          where: { examScheduleId: { [Op.in]: allScheduleIds }, finalApproval: QUESTION_STATUS.APPROVED },
           include: [
             {
               model: model.examScheduleModel,
@@ -302,7 +307,7 @@ export async function getOverviewMetrics({ examinationSessionId, today } = {}) {
   return {
     baseStats,
     sessions: { total: sessions.length, published: publishedSessions, draft: draftSessions, ongoing: ongoingSessions },
-    exams: { total: scheduleRows.length, today: todayCount, upcoming, completed, published: publishedExams },
+    exams: { total: scheduledRows.length, today: todayCount, upcoming, completed, published: publishedExams },
     eligibility: summarizeEligibilityRows(eligibilityCounts),
     hallTickets: { generated: htGen, published: htPub, blocked: htBlk, pendingPublish: Math.max(0, htGen - htPub - htBlk) },
     questionPapers,
@@ -325,7 +330,10 @@ export async function getSessionBatchMetrics(sessionIds = []) {
 
   const [scheduleRows, htRows, sheetRows, resultRows, eligRows] = await Promise.all([
     scoped(model.examScheduleModel).findAll({
-      where: { examinationSessionId: { [Op.in]: sessionIds } },
+      where: {
+        examinationSessionId: { [Op.in]: sessionIds },
+        examDate: { [Op.ne]: null },
+      },
       attributes: ["examinationSessionId", "published", [fn("COUNT", col("exam_schedule_id")), "cnt"]],
       group: ["examinationSessionId", "published"],
       raw: true,
@@ -441,7 +449,7 @@ export async function getCriticalActionInputs({ examinationSessionId, today } = 
     };
   }
 
-  const schedules = await scoped(model.examScheduleModel).findAll({
+  const allSchedules = await scoped(model.examScheduleModel).findAll({
     where: { examinationSessionId: { [Op.in]: sessionIds } },
     attributes: ["examScheduleId", "examinationSessionId", "examDate", "examTime", "examinationSessionSlotId", "published", "subjectId"],
     include: [{ model: model.subjectModel, as: "subjectSchedule", attributes: ["subjectId", "subjectName", "subjectCode"], required: false }],
@@ -449,6 +457,8 @@ export async function getCriticalActionInputs({ examinationSessionId, today } = 
     nest: true,
   });
 
+  const allScheduleIds = allSchedules.map((s) => Number(s.examScheduleId));
+  const schedules = allSchedules.filter((s) => s.examDate != null);
   const { scheduleIds, dates, slotIds } = extractScheduleLookups(schedules);
 
   const [
@@ -461,10 +471,10 @@ export async function getCriticalActionInputs({ examinationSessionId, today } = 
     unpublishedResults,
   ] = await Promise.all([
     getRoomAndInvigilatorCoverage(scheduleIds, dates, slotIds, false),
-    scheduleIds.length
+    allScheduleIds.length
       ? fetchScopedQuestionPapers({
           where: {
-            examScheduleId: { [Op.in]: scheduleIds },
+            examScheduleId: { [Op.in]: allScheduleIds },
             [Op.or]: [
               { status: QUESTION_STATUS.PENDING },
               { status: QUESTION_STATUS.APPROVED, finalApproval: QUESTION_STATUS.PENDING },
@@ -539,6 +549,7 @@ export async function getTimelineRecords({ examinationSessionId, startDate, endD
   if (startDate && endDate) scheduleWhere.examDate = { [Op.between]: [startDate, endDate] };
   else if (startDate) scheduleWhere.examDate = { [Op.gte]: startDate };
   else if (endDate) scheduleWhere.examDate = { [Op.lte]: endDate };
+  else scheduleWhere.examDate = { [Op.ne]: null };
 
   const schedules = await scoped(model.examScheduleModel).findAll({
     where: scheduleWhere,
@@ -602,7 +613,12 @@ export async function getPublishHistoryRecords({ examinationSessionId, publishTy
   const [publishedSchedules, publishedHallTickets, publishedResults] = await Promise.all([
     want("SCHEDULE")
       ? scoped(model.examScheduleModel).findAll({
-          where: { examinationSessionId: { [Op.in]: sessionIds }, published: true, ...dateFilter("updatedAt") },
+          where: {
+            examinationSessionId: { [Op.in]: sessionIds },
+            published: true,
+            examDate: { [Op.ne]: null },
+            ...dateFilter("updatedAt"),
+          },
           attributes: ["examScheduleId", "examinationSessionId", "examDate", "examTime", "term", "updatedBy", "updatedAt"],
           include: [{ model: model.subjectModel, as: "subjectSchedule", attributes: ["subjectId", "subjectName", "subjectCode"], required: false }],
           order: [["updatedAt", "DESC"]],
@@ -667,12 +683,14 @@ export async function getOperationalHealthMetrics({ examinationSessionId, examDa
   const scheduleWhere = { examinationSessionId: { [Op.in]: sessionIds } };
   if (examDate) scheduleWhere.examDate = examDate;
 
-  const schedules = await scoped(model.examScheduleModel).findAll({
+  const allSchedules = await scoped(model.examScheduleModel).findAll({
     where: scheduleWhere,
     attributes: ["examScheduleId", "examinationSessionId", "examDate", "examinationSessionSlotId", "published"],
     raw: true,
   });
 
+  const allScheduleIds = allSchedules.map((s) => Number(s.examScheduleId));
+  const schedules = examDate ? allSchedules : allSchedules.filter((s) => s.examDate != null);
   const { scheduleIds, dates, slotIds } = extractScheduleLookups(schedules);
 
   const [coverage, bundles, questionPapers, attendanceRows, hallTickets, eligibilityRows, answerSheetRows, resultRows] =
@@ -685,9 +703,9 @@ export async function getOperationalHealthMetrics({ examinationSessionId, examDa
             raw: true,
           })
         : [],
-      scheduleIds.length
+      allScheduleIds.length
         ? fetchScopedQuestionPapers({
-            where: { examScheduleId: { [Op.in]: scheduleIds } },
+            where: { examScheduleId: { [Op.in]: allScheduleIds } },
             attributes: ["id", "status", "finalApproval"],
           })
         : [],

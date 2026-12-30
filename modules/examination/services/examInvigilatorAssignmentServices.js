@@ -328,6 +328,8 @@ export async function getMyAssignmentStudents(
     const subject = rc.examSchedule?.subjectSchedule;
     if (subject && subject.subjectId != null && !subjectsById.has(Number(subject.subjectId))) {
       subjectsById.set(Number(subject.subjectId), {
+        examScheduleId:
+          Number.isInteger(scheduleId) && scheduleId > 0 ? scheduleId : null,
         subjectId: subject.subjectId,
         subjectName: subject.subjectName,
         subjectCode: subject.subjectCode,
@@ -462,6 +464,8 @@ export async function getMyAssignmentStudents(
 
   return {
     examInvigilatorAssignmentId: assignment.examInvigilatorAssignmentId,
+    examScheduleId: examScheduleIds[0] ?? null,
+    examScheduleIds,
     examDate: assignment.examDate,
     examinationSession: session
       ? {
