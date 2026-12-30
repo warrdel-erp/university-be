@@ -79,6 +79,7 @@ const listIssueBookTransactionQuerySchema = z.object({
   page: z.coerce.number().int().positive().optional().default(1),
   limit: z.coerce.number().int().positive().optional().default(20),
   search: z.string().trim().optional(),
+  status: z.enum(["all", "issued", "pending"]).optional(),
 });
 
 const inventoryIssueHistoryQuerySchema = z.object({
