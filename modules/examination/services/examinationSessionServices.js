@@ -371,11 +371,11 @@ async function assertNoTermOverlap(
 
 /**
  * Before creating examination_session_term for (courseId + sessionId + term):
- * every current-batch curriculum subject for that course+term (batch-term year)
- * must have assessment_plan_subject_mapping for the same courseId + sessionId.
+ * at least one curriculum subject for that course+term (batch-term) must have
+ * assessment_plan_subject_mapping matching the session's assessmentTypeId (when provided).
  */
 async function assertCurriculumSubjectsHaveAssessmentPlanMapping(
-  { courseId, sessionId, term, batchId, academicYearId },
+  { courseId, sessionId, term, batchId, academicYearId, assessmentTypeId },
   options = {},
 ) {
   if ((!courseId && !batchId) || !term) {
@@ -495,25 +495,46 @@ async function assertCurriculumSubjectsHaveAssessmentPlanMapping(
     );
   }
 
+  const noMappedSubjectsMessage = `No subjects are mapped to an assessment plan for term ${term}${batchId != null ? ` (batchId: ${batchId})` : ""}${assessmentTypeId != null ? ` and assessment type ${assessmentTypeId}` : ""}.`;
+
+  let assessmentPlanIds;
+  if (
+    assessmentTypeId != null &&
+    typeof examinationSessionRepository.findAssessmentPlanComponentsBySetupTypeId ===
+      "function"
+  ) {
+    assessmentPlanIds = await getAssessmentPlanIds(
+      Number(assessmentTypeId),
+      options,
+    );
+    if (assessmentPlanIds.length === 0) {
+      throw createBadRequestError(noMappedSubjectsMessage);
+    }
+  }
+
   const subjectIds = [...subjectById.keys()];
   const mappedIds =
     await examinationSessionRepository.findMappedSubjectIdsForCourseSessionTerm(
-      { courseId, sessionId, batchId, subjectIds },
+      {
+        courseId,
+        sessionId,
+        batchId,
+        subjectIds,
+        ...(assessmentPlanIds !== undefined ? { assessmentPlanIds } : {}),
+      },
       options,
     );
-  const mappedSet = new Set(mappedIds);
+  const mappedSet = new Set((mappedIds || []).map(Number));
 
-  const unmappedSubjects = [];
-  for (const subjectId of subjectIds) {
-    if (mappedSet.has(subjectId)) continue;
-    unmappedSubjects.push(subjectById.get(subjectId));
-  }
+  const hasAtLeastOneMappedSubject = subjectIds.some((subjectId) =>
+    mappedSet.has(Number(subjectId)),
+  );
 
-  if (unmappedSubjects.length === 0) {
+  if (hasAtLeastOneMappedSubject) {
     return;
   }
 
-  throw createBadRequestError('All subjects are not mapped');
+  throw createBadRequestError(noMappedSubjectsMessage);
 }
 
 async function assertTermRowsHaveAssessmentPlanMappings(termRows, options = {}) {
@@ -524,6 +545,10 @@ async function assertTermRowsHaveAssessmentPlanMappings(termRows, options = {}) 
         sessionId: row.sessionId,
         batchId: row.batchId,
         term: row.term,
+        assessmentTypeId:
+          row.assessmentTypeId != null
+            ? row.assessmentTypeId
+            : options.assessmentTypeId,
         academicYearId:
           row.academicYearId != null
             ? row.academicYearId
@@ -1738,7 +1763,10 @@ export async function createExaminationSession(sessionData, options = {}) {
     const termsToCreate = buildMissingTermRows(resolvedTerms, 0);
 
     if (termsToCreate.length) {
-      await assertTermRowsHaveAssessmentPlanMappings(termsToCreate, tx);
+      await assertTermRowsHaveAssessmentPlanMappings(termsToCreate, {
+        ...tx,
+        assessmentTypeId: mainData.assessmentTypeId,
+      });
     }
 
     if (mainData.assessmentTypeId) {
@@ -2008,6 +2036,7 @@ export async function updateExaminationSession(
         );
         await assertTermRowsHaveAssessmentPlanMappings(termsToCreate, {
           ...tx,
+          assessmentTypeId,
           academicYearId:
             mainUpdateData.academicYearId != null
               ? mainUpdateData.academicYearId
@@ -2254,6 +2283,7 @@ export async function createExaminationSessionTerm(termData, options = {}) {
         sessionId,
         batchId,
         term: termNumber,
+        assessmentTypeId: session.assessmentTypeId,
         academicYearId: session.academicYearId,
       },
       tx,
