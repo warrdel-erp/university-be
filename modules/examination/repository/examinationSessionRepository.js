@@ -712,9 +712,22 @@ export async function findAssessmentPlanComponentsByPlanIdsAndSetupType(
 }
 
 export async function findAssessmentPlanComponentDurationBySetupTypeId(examSetupTypeId, options = {}) {
+  const withDuration = await scoped(model.assessmentPlanComponentModel).findOne({
+    where: {
+      examSetupTypeId: Number(examSetupTypeId),
+      duration: { [Op.ne]: null },
+    },
+    attributes: ["assessmentPlanComponentId", "duration", "weightagePercentage"],
+    order: [["assessmentPlanComponentId", "DESC"]],
+    raw: true,
+    transaction: options.transaction,
+  });
+  if (withDuration) return withDuration;
+
   return scoped(model.assessmentPlanComponentModel).findOne({
     where: { examSetupTypeId: Number(examSetupTypeId) },
-    attributes: ["duration", "weightagePercentage"],
+    attributes: ["assessmentPlanComponentId", "duration", "weightagePercentage"],
+    order: [["assessmentPlanComponentId", "DESC"]],
     raw: true,
     transaction: options.transaction,
   });
