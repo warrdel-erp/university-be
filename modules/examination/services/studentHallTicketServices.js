@@ -133,7 +133,11 @@ function mapStudentRow(raw, dbStatus) {
 export async function getStudentsForExaminationSession(examinationSessionId, filters = {}) {
   const repoResult = await studentHallTicketRepository.getStudentsByExaminationSessionId(
     Number(examinationSessionId),
-    { ...filters, purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST },
+    {
+      ...filters,
+      purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
+      onlyActiveEnrolled: true,
+    },
   );
 
   const isPaginated = filters.page != null || filters.limit != null;
@@ -172,6 +176,7 @@ export async function getHallTicketEligibilityOverview(examinationSessionId, fil
       term: filters.term,
       selections: filters.selections,
       purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
+      onlyActiveEnrolled: true,
     },
   );
 
@@ -244,7 +249,11 @@ export async function getHallTicketSummary(examinationSessionId, filters = {}) {
   const { page, limit, ...queryFilters } = filters;
   const rawList = await studentHallTicketRepository.getStudentsByExaminationSessionId(
     examinationSessionId,
-    { ...queryFilters, purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.SUMMARY },
+    {
+      ...queryFilters,
+      purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.SUMMARY,
+      onlyActiveEnrolled: true,
+    },
   );
 
   let feeClearance = 0;
@@ -388,6 +397,7 @@ export async function getStudentsByReviewReasons(examinationSessionId, filters =
       purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER,
       reviewReasonFilters: filters.filters,
       status: [ELIGIBILITY_STATUS.REVIEW],
+      onlyActiveEnrolled: true,
     },
   );
 
@@ -421,6 +431,7 @@ export async function getReviewDetails({ studentId, examinationSessionId }) {
     {
       studentId: Number(studentId),
       purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_DETAIL,
+      onlyActiveEnrolled: true,
     },
   );
   const rawRecord = list[0];
@@ -498,6 +509,7 @@ export async function getStudentEligibilityDetails(examinationSessionId, student
     {
       studentId: Number(studentId),
       purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_DETAIL,
+      onlyActiveEnrolled: true,
     },
   );
   const rawRecord = list[0];
@@ -1057,6 +1069,7 @@ export async function updateTemporaryRollNumbers({
           {
             studentId: [numericStudentId],
             purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_DETAIL,
+            onlyActiveEnrolled: true,
           },
           transaction,
         );
@@ -1948,6 +1961,7 @@ export async function previewStudentHallTicket(
         {
           studentId: numericStudentId,
           purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
+          onlyActiveEnrolled: true,
         },
         transaction,
       );
@@ -2175,6 +2189,7 @@ export async function bulkPrintHallTickets(examinationSessionId, filters = {}) {
           : {}),
         purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST,
         requireHallTicket: true,
+        onlyActiveEnrolled: true,
         ...(hallTicketIsPublished !== undefined ? { hallTicketIsPublished } : {}),
       },
     );

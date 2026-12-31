@@ -8,6 +8,7 @@ import {
   positiveIntegerQueryId,
   selectionsSchema,
 } from "../../../utility/examZodSchemas.js";
+import { EXAMINATION_SESSION_STATUS } from "../../../constant.js";
 
 const router = Router();
 
@@ -88,42 +89,50 @@ const sessionBodyObject = z.object({
 });
 
 const createSessionSchema = {
-  body: sessionBodyObject.refine(
-    (data) => {
-      const dates = {
-        evalDeadline: data.evaluationDeadline
-          ? new Date(data.evaluationDeadline).getTime()
-          : null,
-        modDeadline: data.moderationDeadline
-          ? new Date(data.moderationDeadline).getTime()
-          : null,
-        resultPub: data.resultPublicationDate
-          ? new Date(data.resultPublicationDate).getTime()
-          : null,
-      };
+  body: sessionBodyObject
+    .extend({
+      // Always force initial examination session status to Draft regardless of input
+      status: z
+        .any()
+        .optional()
+        .transform(() => EXAMINATION_SESSION_STATUS.DRAFT),
+    })
+    .refine(
+      (data) => {
+        const dates = {
+          evalDeadline: data.evaluationDeadline
+            ? new Date(data.evaluationDeadline).getTime()
+            : null,
+          modDeadline: data.moderationDeadline
+            ? new Date(data.moderationDeadline).getTime()
+            : null,
+          resultPub: data.resultPublicationDate
+            ? new Date(data.resultPublicationDate).getTime()
+            : null,
+        };
 
-      if (
-        dates.evalDeadline &&
-        dates.modDeadline &&
-        dates.evalDeadline > dates.modDeadline
-      ) {
-        return false;
-      }
-      if (
-        dates.modDeadline &&
-        dates.resultPub &&
-        dates.modDeadline > dates.resultPub
-      ) {
-        return false;
-      }
+        if (
+          dates.evalDeadline &&
+          dates.modDeadline &&
+          dates.evalDeadline > dates.modDeadline
+        ) {
+          return false;
+        }
+        if (
+          dates.modDeadline &&
+          dates.resultPub &&
+          dates.modDeadline > dates.resultPub
+        ) {
+          return false;
+        }
 
-      return true;
-    },
-    {
-      message:
-        "Evaluation deadline must be before or equal to Moderation deadline, and Moderation deadline must be before or equal to Result publication date.",
-    },
-  ),
+        return true;
+      },
+      {
+        message:
+          "Evaluation deadline must be before or equal to Moderation deadline, and Moderation deadline must be before or equal to Result publication date.",
+      },
+    ),
 };
 
 const updateSessionSchema = {

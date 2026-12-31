@@ -182,6 +182,65 @@ export async function deleteExaminationSession(id, options = {}) {
   });
 }
 
+/**
+ * Returns Map<examinationSessionId, { totalRows, activeTotal, activeByTermId }>
+ * from `examination_session_student` so session student counts reflect
+ * enrolled active students rather than the entire batch cohort.
+ */
+export async function findStudentCountsBySessionIds(
+  examinationSessionIds = [],
+  options = {},
+) {
+  const uniqueIds = [
+    ...new Set(
+      (examinationSessionIds || [])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+  const result = new Map();
+  if (!uniqueIds.length || !model.examinationSessionStudentModel?.findAll) {
+    return result;
+  }
+
+  const rows = await scoped(model.examinationSessionStudentModel).findAll({
+    where: { examinationSessionId: { [Op.in]: uniqueIds } },
+    attributes: [
+      "examinationSessionId",
+      "examinationSessionTermId",
+      "isActive",
+      [fn("COUNT", fn("DISTINCT", col("student_id"))), "cnt"],
+    ],
+    group: ["examinationSessionId", "examinationSessionTermId", "isActive"],
+    raw: true,
+    transaction: options.transaction,
+  });
+
+  for (const row of rows || []) {
+    const sid = Number(row.examinationSessionId);
+    if (!sid) continue;
+    let entry = result.get(sid);
+    if (!entry) {
+      entry = { totalRows: 0, activeTotal: 0, activeByTermId: new Map() };
+      result.set(sid, entry);
+    }
+    const cnt = Number(row.cnt) || 0;
+    entry.totalRows += cnt;
+    if (row.isActive === true || row.isActive === 1) {
+      entry.activeTotal += cnt;
+      if (row.examinationSessionTermId != null) {
+        const estId = Number(row.examinationSessionTermId);
+        entry.activeByTermId.set(
+          estId,
+          (entry.activeByTermId.get(estId) || 0) + cnt,
+        );
+      }
+    }
+  }
+
+  return result;
+}
+
 const DIRECT_DELETION_BLOCKER_CHECKS = [
   { modelKey: "studentResultModel", label: "student results" },
   { modelKey: "studentResultItemModel", label: "student marks or result items" },
@@ -2423,10 +2482,16 @@ export async function getDashboardOverviewStats({
     }
   }
 
+  const studentCountsBySession = await findStudentCountsBySessionIds(sessionIds);
+  const fallbackSessionIds = new Set(
+    sessionIds.filter((sid) => !(studentCountsBySession.get(sid)?.totalRows > 0)),
+  );
+
   const resultOr = [];
-  const studentGroups = [];
+  const fallbackStudentGroups = [];
   const groupSeen = new Set();
   for (const termRow of terms) {
+    const termSessId = Number(termRow.examinationSessionId);
     const courseId = termRow.courseId != null ? Number(termRow.courseId) : null;
     const sessionId = termRow.sessionId != null ? Number(termRow.sessionId) : null;
     const term = Number(termRow.term);
@@ -2437,11 +2502,14 @@ export async function getDashboardOverviewStats({
     if (sessionId != null) resultClause.sessionId = sessionId;
     resultOr.push(resultClause);
 
-    if (batchId != null || (courseId != null && sessionId != null)) {
+    if (
+      fallbackSessionIds.has(termSessId) &&
+      (batchId != null || (courseId != null && sessionId != null))
+    ) {
       const key = `${sessionId || 0}_${courseId || 0}_${term}_${batchId || 0}`;
       if (!groupSeen.has(key)) {
         groupSeen.add(key);
-        studentGroups.push({
+        fallbackStudentGroups.push({
           sessionId,
           courseId,
           term,
@@ -2459,12 +2527,12 @@ export async function getDashboardOverviewStats({
     totalBundles,
     returnedBundles,
   ] = await Promise.all([
-    studentGroups.length
+    fallbackStudentGroups.length
       ? (async () => {
         const countMap = new Map();
         const unique = [];
         const seen = new Set();
-        for (const group of studentGroups) {
+        for (const group of fallbackStudentGroups) {
           const key = buildTermCohortGroupKey(group);
           if (seen.has(key)) continue;
           seen.add(key);
@@ -2527,7 +2595,13 @@ export async function getDashboardOverviewStats({
   ]);
 
   let totalStudents = 0;
-  for (const group of studentGroups) {
+  for (const sid of sessionIds) {
+    const entry = studentCountsBySession.get(sid);
+    if (entry && entry.totalRows > 0) {
+      totalStudents = toIntegerNumber(decimalAdd(totalStudents, entry.activeTotal));
+    }
+  }
+  for (const group of fallbackStudentGroups) {
     totalStudents = toIntegerNumber(
       decimalAdd(totalStudents, lookupStudentCount(studentCountMap, group)),
     );

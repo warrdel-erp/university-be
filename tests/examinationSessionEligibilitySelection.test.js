@@ -321,6 +321,31 @@ const mockExamSessionRepo = {
   ),
   findExamSchedulesBySessionId: jest.fn(async () => []),
   findStudentHallTicketsBySessionId: jest.fn(async () => []),
+  findStudentCountsBySessionIds: jest.fn(async (sessionIds = []) => {
+    const map = new Map();
+    for (const sid of sessionIds) {
+      const rows = sessionState.eligibilityRows.filter(
+        (r) => Number(r.examinationSessionId) === Number(sid),
+      );
+      if (!rows.length) continue;
+      const entry = { totalRows: 0, activeTotal: 0, activeByTermId: new Map() };
+      for (const r of rows) {
+        entry.totalRows += 1;
+        if (r.isActive !== false) {
+          entry.activeTotal += 1;
+          if (r.examinationSessionTermId != null) {
+            const estId = Number(r.examinationSessionTermId);
+            entry.activeByTermId.set(
+              estId,
+              (entry.activeByTermId.get(estId) || 0) + 1,
+            );
+          }
+        }
+      }
+      map.set(Number(sid), entry);
+    }
+    return map;
+  }),
 };
 
 jest.unstable_mockModule(
@@ -545,7 +570,7 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(row201.isActive).toBe(true);
   });
 
-  test("POST /examinationSession supports per-term studentIds inclusion and stores unselected students as isActive=false", async () => {
+  test("POST /examinationSession supports per-term studentIds inclusion and inserts only selected students into DB", async () => {
     const res = await request(app)
       .post("/examinationSession")
       .send({
@@ -561,16 +586,43 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
       });
 
     expect(res.status).toBe(201);
-    expect(sessionState.eligibilityRows).toHaveLength(3);
+    expect(sessionState.eligibilityRows).toHaveLength(2);
+    expect(res.body.data.totalStudents).toBe(2);
+    expect(res.body.data.studentCount).toBe(2);
+    expect(res.body.data.examinationSessionTerms[0].studentCount).toBe(2);
     const byId = new Map(
       sessionState.eligibilityRows.map((r) => [r.studentId, r]),
     );
     expect(byId.get(101).isActive).toBe(true);
     expect(byId.get(103).isActive).toBe(true);
-    expect(byId.get(102).isActive).toBe(false);
+    expect(byId.has(102)).toBe(false);
   });
 
-  test("POST /examinationSession supports per-term excludeStudentIds", async () => {
+  test("POST /examinationSession adds all cohort students when studentIds is an empty array", async () => {
+    const res = await request(app)
+      .post("/examinationSession")
+      .send({
+        assessmentTypeId: 1,
+        sessionName: "Empty studentIds Adds All 2026",
+        terms: [
+          {
+            term: 1,
+            batchId: 10,
+            studentIds: [],
+            excludeStudentIds: [],
+          },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(sessionState.eligibilityRows).toHaveLength(3);
+    expect(res.body.data.totalStudents).toBe(3);
+    expect(
+      sessionState.eligibilityRows.every((r) => r.isActive === true),
+    ).toBe(true);
+  });
+
+  test("POST /examinationSession supports per-term excludeStudentIds without inserting excluded students", async () => {
     const res = await request(app)
       .post("/examinationSession")
       .send({
@@ -586,11 +638,13 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
       });
 
     expect(res.status).toBe(201);
+    expect(sessionState.eligibilityRows).toHaveLength(2);
+    expect(res.body.data.totalStudents).toBe(2);
     const byId = new Map(
       sessionState.eligibilityRows.map((r) => [r.studentId, r]),
     );
     expect(byId.get(101).isActive).toBe(true);
-    expect(byId.get(102).isActive).toBe(false);
+    expect(byId.has(102)).toBe(false);
     expect(byId.get(103).isActive).toBe(true);
   });
 
@@ -610,12 +664,13 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
         ],
       });
     expect(bothValidRes.status).toBe(201);
+    expect(sessionState.eligibilityRows).toHaveLength(2);
     const validById = new Map(
       sessionState.eligibilityRows.map((r) => [r.studentId, r]),
     );
     expect(validById.get(101).isActive).toBe(true);
     expect(validById.get(102).isActive).toBe(true);
-    expect(validById.get(103).isActive).toBe(false);
+    expect(validById.has(103)).toBe(false);
 
     const overlapRes = await request(app)
       .post("/examinationSession")
@@ -784,7 +839,7 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
       });
     const examSessionId = createRes.body.data.examinationSessionId;
 
-    // Add term 2 without touching term 1 selections -> student 102 stays isActive=false
+    // Add term 2 without touching term 1 selections -> student 102 stays unselected (not auto-added)
     const addTerm2Res = await request(app)
       .patch(`/examinationSession?examinationSessionId=${examSessionId}`)
       .send({
@@ -795,15 +850,15 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
         ],
       });
     expect(addTerm2Res.status).toBe(200);
-    expect(sessionState.eligibilityRows).toHaveLength(4);
+    expect(sessionState.eligibilityRows).toHaveLength(3);
     expect(
-      sessionState.eligibilityRows.find((r) => r.studentId === 102).isActive,
+      sessionState.eligibilityRows.some((r) => r.studentId === 102),
     ).toBe(false);
     expect(
       sessionState.eligibilityRows.find((r) => r.studentId === 301).isActive,
     ).toBe(true);
 
-    // Explicitly re-include [101, 102] (excludes 103) via PATCH without duplicates
+    // Explicitly re-include [101, 102] (excludes 103) via PATCH: inserts 102 as active, marks existing 103 as isActive=false
     const updateSelRes = await request(app)
       .patch(`/examinationSession?examinationSessionId=${examSessionId}`)
       .send({
@@ -839,7 +894,7 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(createRes.status).toBe(201);
     const examSessionId = createRes.body.data.examinationSessionId;
 
-    // Create term 1 excluding student 103
+    // Create term 1 excluding student 103 -> only [101, 102] inserted
     const termRes = await request(app)
       .post("/examinationSession/term")
       .send({
@@ -849,12 +904,12 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
         excludeStudentIds: [103],
       });
     expect(termRes.status).toBe(201);
-    expect(sessionState.eligibilityRows).toHaveLength(3);
+    expect(sessionState.eligibilityRows).toHaveLength(2);
     expect(
-      sessionState.eligibilityRows.find((r) => r.studentId === 103).isActive,
+      sessionState.eligibilityRows.some((r) => r.studentId === 103),
     ).toBe(false);
 
-    // Re-post existing term 1 with explicit studentIds=[101, 102, 103] -> reactivates 103 without duplicates
+    // Re-post existing term 1 with explicit studentIds=[101, 102, 103] -> adds 103 without duplicating 101/102
     const resyncRes = await request(app)
       .post("/examinationSession/term")
       .send({
@@ -908,7 +963,7 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(createRes.status).toBe(201);
     const examSessionId = createRes.body.data.examinationSessionId;
 
-    // Partial PATCH via /examinationSession: activate 102, deactivate 101, leave 103 untouched (stays false)
+    // Partial PATCH via /examinationSession: activate 102, deactivate existing 101 (isActive=false), leave 103 unselected
     const patchSessionRes = await request(app)
       .patch(`/examinationSession?examinationSessionId=${examSessionId}`)
       .send({
@@ -925,10 +980,10 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     let byId = new Map(sessionState.eligibilityRows.map((r) => [r.studentId, r]));
     expect(byId.get(101).isActive).toBe(false);
     expect(byId.get(102).isActive).toBe(true);
-    expect(byId.get(103).isActive).toBe(false);
-    expect(sessionState.eligibilityRows).toHaveLength(3);
+    expect(byId.has(103)).toBe(false);
+    expect(sessionState.eligibilityRows).toHaveLength(2);
 
-    // Split mode on PATCH /examinationSession/students/status: activate 103, deactivate 102, leave 101 untouched (stays false)
+    // Split mode on PATCH /examinationSession/students/status: activate 103 (inserted), deactivate 102 (isActive=false), leave 101 untouched (stays false)
     const splitToggleRes = await request(app)
       .patch("/examinationSession/students/status")
       .send({
@@ -939,7 +994,8 @@ describe("Examination Session Eligibility Snapshot & Selective Student Inclusion
     expect(splitToggleRes.status).toBe(200);
     expect(splitToggleRes.body.data.activeStudentIds).toEqual([103]);
     expect(splitToggleRes.body.data.inactiveStudentIds).toEqual([102]);
-    expect(splitToggleRes.body.data.updatedCount).toBe(2);
+    expect(splitToggleRes.body.data.updatedCount).toBe(1);
+    expect(splitToggleRes.body.data.createdCount).toBe(1);
     byId = new Map(sessionState.eligibilityRows.map((r) => [r.studentId, r]));
     expect(byId.get(101).isActive).toBe(false);
     expect(byId.get(102).isActive).toBe(false);

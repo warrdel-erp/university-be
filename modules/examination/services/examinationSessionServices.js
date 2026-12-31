@@ -809,7 +809,34 @@ async function buildSessionSummary(sessionRecord, options = {}) {
     }
   }
 
-  if (termsList.length) {
+  let studentCountSummary = options.studentCountSummary ?? null;
+  if (
+    !options.hasStudentCountsLookup &&
+    studentCountSummary == null &&
+    examinationSessionId &&
+    typeof examinationSessionRepository.findStudentCountsBySessionIds ===
+      "function"
+  ) {
+    const countsMap =
+      await examinationSessionRepository.findStudentCountsBySessionIds(
+        [examinationSessionId],
+        options,
+      );
+    studentCountSummary = countsMap.get(examinationSessionId) || null;
+  }
+
+  if (studentCountSummary && studentCountSummary.totalRows > 0) {
+    totalStudents = studentCountSummary.activeTotal;
+    for (const row of termsList) {
+      const estId =
+        row.examinationSessionTermId != null
+          ? Number(row.examinationSessionTermId)
+          : null;
+      row.studentCount = estId
+        ? studentCountSummary.activeByTermId.get(estId) || 0
+        : 0;
+    }
+  } else if (termsList.length) {
     const studentGroups = [];
     const groupByTermIndex = new Map();
 
@@ -1218,15 +1245,37 @@ async function initializeEligibilityRecords(
   const { cohortByStudentId, cohortStudentIdsByEstId } =
     buildCohortStudentLookup(rawStudentsList, sessionTerms);
 
+  const enrolledEstIds = new Set();
+  for (const existingRow of existingMap.values()) {
+    if (existingRow?.isAddedAdditionally === true) continue;
+    if (existingRow?.examinationSessionTermId != null) {
+      enrolledEstIds.add(Number(existingRow.examinationSessionTermId));
+    }
+  }
+
   const explicitSelectionByEstId = new Map();
   for (const est of sessionTerms || []) {
     const matchedSelection = matchTermSelectionForEst(est, termSelections);
     if (!matchedSelection) continue;
 
-    const hasStudentIds = matchedSelection.studentIds !== undefined;
-    const hasExcludeStudentIds =
-      matchedSelection.excludeStudentIds !== undefined;
-    if (!hasStudentIds && !hasExcludeStudentIds) continue;
+    const hasStudentIdsArray = Array.isArray(matchedSelection.studentIds);
+    const hasNonEmptyStudentIds =
+      hasStudentIdsArray && matchedSelection.studentIds.length > 0;
+    const hasNonEmptyExcludeIds =
+      Array.isArray(matchedSelection.excludeStudentIds) &&
+      matchedSelection.excludeStudentIds.length > 0;
+
+    if (!hasNonEmptyStudentIds && !hasNonEmptyExcludeIds) {
+      // Empty studentIds: [] (with no exclusions) means select all cohort students
+      if (hasStudentIdsArray) {
+        explicitSelectionByEstId.set(Number(est.examinationSessionTermId), {
+          mode: "all",
+          includeSet: new Set(),
+          excludeSet: new Set(),
+        });
+      }
+      continue;
+    }
 
     const estId = Number(est.examinationSessionTermId);
     const cohortSet = cohortStudentIdsByEstId.get(estId) || new Set();
@@ -1253,13 +1302,13 @@ async function initializeEligibilityRecords(
     const excludeSet = new Set();
     const invalidIds = [];
 
-    if (hasStudentIds) {
+    if (hasNonEmptyStudentIds) {
       const res = validateCohortList(matchedSelection.studentIds);
       for (const id of res.cleanedSet) includeSet.add(id);
       for (const id of res.badIds) invalidIds.push(id);
     }
 
-    if (hasExcludeStudentIds) {
+    if (hasNonEmptyExcludeIds) {
       const res = validateCohortList(matchedSelection.excludeStudentIds);
       for (const id of res.cleanedSet) excludeSet.add(id);
       for (const id of res.badIds) invalidIds.push(id);
@@ -1271,7 +1320,7 @@ async function initializeEligibilityRecords(
       );
     }
 
-    if (hasStudentIds && hasExcludeStudentIds) {
+    if (hasNonEmptyStudentIds && hasNonEmptyExcludeIds) {
       const overlapIds = [];
       for (const id of includeSet) {
         if (excludeSet.has(id)) overlapIds.push(id);
@@ -1284,9 +1333,9 @@ async function initializeEligibilityRecords(
     }
 
     let mode = "include";
-    if (hasStudentIds && hasExcludeStudentIds) {
+    if (hasNonEmptyStudentIds && hasNonEmptyExcludeIds) {
       mode = "both";
-    } else if (hasExcludeStudentIds) {
+    } else if (hasNonEmptyExcludeIds) {
       mode = "exclude";
     }
 
@@ -1354,24 +1403,36 @@ async function initializeEligibilityRecords(
     const existing = existingMap.get(studentId);
 
     let desiredIsActive = true;
+    let shouldEnrollIfMissing = true;
     if (selection) {
-      if (selection.mode === "both") {
+      if (selection.mode === "all") {
+        desiredIsActive = true;
+        shouldEnrollIfMissing = true;
+      } else if (selection.mode === "both") {
         if (selection.includeSet.has(studentId)) {
           desiredIsActive = true;
+          shouldEnrollIfMissing = true;
         } else if (selection.excludeSet.has(studentId)) {
           desiredIsActive = false;
+          shouldEnrollIfMissing = false;
         } else if (existing) {
           desiredIsActive = Boolean(existing.isActive);
         } else {
           desiredIsActive = false;
+          shouldEnrollIfMissing = false;
         }
       } else if (selection.mode === "include") {
         desiredIsActive = selection.includeSet.has(studentId);
+        shouldEnrollIfMissing = desiredIsActive;
       } else {
         desiredIsActive = !selection.excludeSet.has(studentId);
+        shouldEnrollIfMissing = desiredIsActive;
       }
     } else if (existing) {
       desiredIsActive = Boolean(existing.isActive);
+    } else if (matchedEstId != null && enrolledEstIds.has(matchedEstId)) {
+      // Term already has enrolled students and selection was omitted on PATCH -> do not auto-add unselected students
+      shouldEnrollIfMissing = false;
     }
 
     if (existing) {
@@ -1396,6 +1457,10 @@ async function initializeEligibilityRecords(
           patch,
         });
       }
+      continue;
+    }
+
+    if (!shouldEnrollIfMissing) {
       continue;
     }
 
@@ -1757,7 +1822,12 @@ export async function syncStudentSubjectsForSession(
 
 export async function createExaminationSession(sessionData, options = {}) {
   return withAuditEvent(AUDIT_EVENTS.EXAMINATION_SESSION_CREATE, async ({ transaction }) => {
-    const { terms, academicYearId, ...mainData } = sessionData;
+    const { terms, academicYearId, ...restData } = sessionData;
+    const mainData = {
+      ...restData,
+      status: EXAMINATION_SESSION_STATUS.DRAFT,
+      publishedAt: null,
+    };
     const tx = { ...options, transaction };
     const resolvedTerms = await resolveTermItemsWithBatch(terms, transaction);
     const termsToCreate = buildMissingTermRows(resolvedTerms, 0);
@@ -1866,6 +1936,9 @@ export async function getExaminationSessions(filters = {}, options = {}) {
       options,
     );
 
+  const sessionIds = rows
+    .map((row) => Number(row.examinationSessionId))
+    .filter((sid) => Number.isInteger(sid) && sid > 0);
   const draftSessionIds = rows
     .filter((row) => row.status === EXAMINATION_SESSION_STATUS.DRAFT)
     .map((row) => Number(row.examinationSessionId))
@@ -1874,13 +1947,24 @@ export async function getExaminationSessions(filters = {}, options = {}) {
   const hasDeletionBlockerLookup =
     typeof examinationSessionRepository.findDeletionBlockersBySessionIds ===
     "function";
-  const deletionBlockersBySessionId =
-    hasDeletionBlockerLookup && draftSessionIds.length
-      ? await examinationSessionRepository.findDeletionBlockersBySessionIds(
-          draftSessionIds,
-          options,
-        )
-      : new Map();
+  const hasStudentCountsLookup =
+    typeof examinationSessionRepository.findStudentCountsBySessionIds ===
+    "function";
+  const [deletionBlockersBySessionId, studentCountsBySessionId] =
+    await Promise.all([
+      hasDeletionBlockerLookup && draftSessionIds.length
+        ? examinationSessionRepository.findDeletionBlockersBySessionIds(
+            draftSessionIds,
+            options,
+          )
+        : new Map(),
+      hasStudentCountsLookup && sessionIds.length
+        ? examinationSessionRepository.findStudentCountsBySessionIds(
+            sessionIds,
+            options,
+          )
+        : new Map(),
+    ]);
 
   return {
     totalRecords: count,
@@ -1894,6 +1978,10 @@ export async function getExaminationSessions(filters = {}, options = {}) {
           hasDeletionBlockerLookup,
           deletionBlocker:
             deletionBlockersBySessionId.get(Number(row.examinationSessionId)) ||
+            null,
+          hasStudentCountsLookup,
+          studentCountSummary:
+            studentCountsBySessionId.get(Number(row.examinationSessionId)) ||
             null,
         }),
       ),

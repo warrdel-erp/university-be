@@ -1,10 +1,12 @@
 import * as examinationSessionServices from "../services/examinationSessionServices.js";
 import { SuccessResponse, ErrorResponse } from "../../../utility/response.js";
+import { EXAMINATION_SESSION_STATUS } from "../../../constant.js";
 
 export const createExaminationSession = async (req, res) => {
   try {
     const payload = {
       ...req.body,
+      status: EXAMINATION_SESSION_STATUS.DRAFT,
       createdBy: req.user?.userId || req.user?.id || req.body.createdBy,
       updatedBy: req.user?.userId || req.user?.id || req.body.updatedBy,
     };
