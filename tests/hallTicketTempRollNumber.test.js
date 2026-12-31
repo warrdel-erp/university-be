@@ -717,4 +717,77 @@ describe("Temporary Roll Number Generation, Hall Ticket Lifecycle & Audit Sync",
       }),
     );
   });
+
+  test("previewTemporaryRollNumbers and assignTemporaryRollNumbers scope query to onlyActiveEnrolled examination students", async () => {
+    const excludedStudent = {
+      student: {
+        studentId: 2295,
+        universityId: 4,
+        instituteId: 12,
+        scholarNumber: "SCH-999",
+        rollNumber: null,
+        firstName: "Excluded",
+        lastName: "Student",
+        courseId: 40,
+        sessionId: 31,
+        examinationSessionStudents: [
+          {
+            examinationSessionStudentId: 99,
+            studentId: 2295,
+            examinationSessionId: 2,
+            status: ELIGIBILITY_STATUS.REVIEW,
+            isActive: false,
+            temporaryRollNumber: null,
+          },
+        ],
+        hallTickets: [],
+      },
+      classSectionTerm: { classSectionTermId: 5, term: 1 },
+      examinationSessionTerm: { examinationSessionTermId: 1, term: 1 },
+      mapperSessionId: 31,
+    };
+
+    mockStudentHallTicketRepo.getStudentsByExaminationSessionId.mockImplementation(
+      async (_sid, filters) => {
+        const base = [...COHORT_ROWS, excludedStudent];
+        const filtered = filters?.onlyActiveEnrolled
+          ? base.filter((row) =>
+              row.student.examinationSessionStudents?.some((e) => e.isActive !== false),
+            )
+          : base;
+        if (filters?.studentId) {
+          const ids = new Set(filters.studentId.map(Number));
+          return filtered.filter((r) => ids.has(r.student.studentId));
+        }
+        return filtered;
+      },
+    );
+
+    const preview = await studentHallTicketServices.previewTemporaryRollNumbers({
+      examinationSessionId: 2,
+      prefix: "TMP-",
+      startCounter: 1,
+    });
+
+    expect(mockStudentHallTicketRepo.getStudentsByExaminationSessionId).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ onlyActiveEnrolled: true }),
+    );
+    expect(preview.assignments.map((a) => a.studentId)).not.toContain(2295);
+    expect(preview.assignments.map((a) => a.studentId)).toEqual([2289]);
+
+    const assigned = await studentHallTicketServices.assignTemporaryRollNumbers({
+      examinationSessionId: 2,
+      prefix: "TMP-",
+      startCounter: 1,
+      user: { userId: 46, academicYearId: 60 },
+    });
+
+    expect(mockStudentHallTicketRepo.getStudentsByExaminationSessionId).toHaveBeenCalledWith(
+      2,
+      expect.objectContaining({ onlyActiveEnrolled: true }),
+      expect.any(Object),
+    );
+    expect(assigned.assignments.map((a) => a.studentId)).toEqual([2289]);
+  });
 });

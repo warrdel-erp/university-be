@@ -306,6 +306,7 @@ function buildSessionTermFilter(termIds, historyStudentIds, additionalStudentIds
 function buildStudentListIncludes(examinationSessionId, termIds, eligibilityWhere, filters) {
   const purpose = filters.purpose || HALL_TICKET_STUDENT_QUERY_PURPOSE.LIST;
   const requireEligibility =
+    Boolean(filters.onlyActiveEnrolled) ||
     filters.reviewReasonFilters !== undefined ||
     purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER;
 
@@ -961,7 +962,10 @@ export async function getStudentsByExaminationSessionId(examinationSessionId, fi
   }
 
   // Build eligibility filter.
-  const eligibilityWhere = { examinationSessionId: Number(examinationSessionId) };
+  const eligibilityWhere = {
+    examinationSessionId: Number(examinationSessionId),
+    ...(filters.onlyActiveEnrolled ? { isActive: true } : {}),
+  };
   const normalizedStatuses = normalizeEligibilityStatuses(filters.status);
   if (purpose === HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_FILTER) {
     eligibilityWhere.status = normalizedStatuses

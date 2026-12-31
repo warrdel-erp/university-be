@@ -321,6 +321,103 @@ describe("examination_session_student migration & business guards", () => {
     expect(util.inspect(studentWhereArg, { depth: null })).toContain("888");
   });
 
+  test("getStudentsByExaminationSessionId enforces INNER JOIN + isActive: true only when onlyActiveEnrolled is true", async () => {
+    jest.resetModules();
+
+    const mockModels = {
+      examinationSessionModel: {
+        findByPk: jest.fn(async () => ({
+          examinationSessionId: 12,
+          sessionName: "Dec 2026",
+          assessmentTypeId: 1,
+          academicYearId: 60,
+        })),
+      },
+      examinationSessionTermModel: {
+        findAll: jest.fn(async () => [
+          {
+            examinationSessionTermId: 77,
+            term: 1,
+            courseId: 40,
+            sessionId: 34,
+            batchId: 26,
+          },
+        ]),
+      },
+      examinationSessionStudentModel: {
+        findAll: jest.fn(async () => []),
+      },
+      classSectionTermModel: {
+        findAll: jest.fn(async () => [
+          {
+            classSectionTermId: 135,
+            term: 1,
+            classSection: {
+              courseId: 40,
+              sessionId: 34,
+              batchId: 26,
+              academicYearId: 60,
+            },
+          },
+        ]),
+      },
+      studentClassSectionsHistoryModel: {
+        findAll: jest.fn(async () => []),
+      },
+      studentModel: {
+        findAll: jest.fn(async () => []),
+      },
+      courseModel: {},
+      batchModel: {},
+      sessionModel: {},
+      studentHallTicketModel: {},
+      acedmicYearModel: {
+        findOne: jest.fn(async () => ({ academicYearId: 60 })),
+      },
+    };
+
+    await jest.unstable_mockModule("../utility/scoped.js", () => ({
+      scoped: (m) => m,
+      buildScope: () => ({}),
+    }));
+
+    await jest.unstable_mockModule("../models/index.js", () => mockModels);
+
+    const htRepo = await import(
+      "../modules/examination/repository/studentHallTicketRepository.js"
+    );
+
+    await htRepo.getStudentsByExaminationSessionId(12, {
+      purpose: "eligibilitySync",
+      onlyActiveEnrolled: true,
+    });
+
+    const activeCall = mockModels.studentModel.findAll.mock.calls[0][0];
+    const activeEssInclude = activeCall.include.find(
+      (inc) => inc.as === "examinationSessionStudents",
+    );
+    expect(activeEssInclude.required).toBe(true);
+    expect(activeEssInclude.where).toEqual({
+      examinationSessionId: 12,
+      isActive: true,
+    });
+
+    mockModels.studentModel.findAll.mockClear();
+
+    await htRepo.getStudentsByExaminationSessionId(12, {
+      purpose: "eligibilitySync",
+    });
+
+    const syncCall = mockModels.studentModel.findAll.mock.calls[0][0];
+    const syncEssInclude = syncCall.include.find(
+      (inc) => inc.as === "examinationSessionStudents",
+    );
+    expect(syncEssInclude.required).toBe(false);
+    expect(syncEssInclude.where).toEqual({
+      examinationSessionId: 12,
+    });
+  });
+
   test("resolveScheduleStudentsList appends additional students without duplicating cohort students", async () => {
     jest.resetModules();
 

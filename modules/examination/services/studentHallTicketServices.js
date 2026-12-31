@@ -761,6 +761,7 @@ export async function previewTemporaryRollNumbers({
       {
         selections,
         purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.ELIGIBILITY_SYNC,
+        onlyActiveEnrolled: true,
       },
     );
 
@@ -833,6 +834,7 @@ export async function assignTemporaryRollNumbers({
           {
             selections,
             purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.ELIGIBILITY_SYNC,
+            onlyActiveEnrolled: true,
           },
           transaction,
         );
@@ -898,6 +900,7 @@ export async function assignTemporaryRollNumbers({
           {
             studentId: targetIds,
             purpose: HALL_TICKET_STUDENT_QUERY_PURPOSE.REVIEW_DETAIL,
+            onlyActiveEnrolled: true,
           },
           transaction,
         ),
