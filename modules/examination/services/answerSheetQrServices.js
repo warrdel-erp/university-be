@@ -10,6 +10,7 @@ import sequelize from "../../../database/sequelizeConfig.js";
 import { buildTermName } from "../../../utility/courseTerms.js";
 import * as s3Helper from "../../../utility/s3Helper.js";
 import { resolveSelectionCombinations } from "../../../utility/examScheduleSelection.js";
+import { formatDateKey } from "../../../utility/dateFormat.js";
 import { withAuditEvent } from "../../../utility/audit/withAuditEvent.js";
 import { AUDIT_EVENTS } from "../../../const/auditEvents.js";
 
@@ -222,6 +223,7 @@ function buildMappedListFilters({
   subjectId,
   search,
   status,
+  groupBy,
 }) {
   return {
     examinationSessionId,
@@ -233,10 +235,35 @@ function buildMappedListFilters({
     subjectId: subjectId || [],
     search: search || null,
     status: status || null,
+    ...(groupBy ? { groupBy } : {}),
   };
 }
 
-function emptyMappedListResponse(filters, page, limit) {
+function emptyMappedListResponse(filters, page, limit, groupBy) {
+  if (groupBy) {
+    return {
+      data: {
+        filters,
+        groupBy,
+        summary: {
+          totalAnswerSheets: 0,
+          totalStudents: 0,
+          evaluatedCount: 0,
+          pendingCount: 0,
+          totalGroups: 0,
+        },
+        groups: [],
+        items: [],
+      },
+      pagination: {
+        page,
+        limit,
+        total: 0,
+        totalPages: 0,
+      },
+    };
+  }
+
   return {
     data: {
       filters,
@@ -263,6 +290,7 @@ async function resolveMappedListQueryContext({
   examinationSessionSlotId,
   selections,
   status,
+  groupBy,
 }) {
   const filters = buildMappedListFilters({
     examinationSessionId,
@@ -274,6 +302,7 @@ async function resolveMappedListQueryContext({
     subjectId,
     search,
     status,
+    groupBy,
   });
 
   const resolvedExamScheduleIds = await resolveMappedListExamScheduleIds(
@@ -284,7 +313,7 @@ async function resolveMappedListQueryContext({
   if (resolvedExamScheduleIds === null) {
     return {
       empty: true,
-      response: emptyMappedListResponse(filters, page, limit),
+      response: emptyMappedListResponse(filters, page, limit, groupBy),
     };
   }
 
@@ -1321,6 +1350,406 @@ async function syncStudentResultItems(uniqueIds, transaction) {
   }
 }
 
+function buildRoomDescriptor(classRoom, seatRow = null) {
+  if (!classRoom) return null;
+  const floor = classRoom.roomFloor || null;
+  const building = floor?.floorBuilding || null;
+  return {
+    classRoomSectionId: Number(classRoom.classRoomSectionId),
+    roomNumber: classRoom.roomNumber || null,
+    roomCapacity: classRoom.capacity ?? null,
+    examCapacity: classRoom.examCapacity ?? classRoom.capacity ?? null,
+    floorName: floor?.name || "",
+    buildingName: building?.name || "",
+    ...(seatRow
+      ? {
+          row: seatRow.row ?? null,
+          column: seatRow.column ?? null,
+        }
+      : {}),
+  };
+}
+
+function buildBundleDescriptor(bundleRow) {
+  if (!bundleRow) return null;
+  const plain = bundleRow.get ? bundleRow.get({ plain: true }) : bundleRow;
+  const room = buildRoomDescriptor(plain.classRoom);
+  const slot = plain.examinationSessionSlot || null;
+  return {
+    examRoomMaterialBundleId: Number(plain.examRoomMaterialBundleId),
+    bundleCode: plain.bundleCode || null,
+    qrUuid: plain.qrUuid || null,
+    status: plain.status || null,
+    examDate: formatDateKey(plain.examDate) || null,
+    examinationSessionSlotId: plain.examinationSessionSlotId
+      ? Number(plain.examinationSessionSlotId)
+      : null,
+    slot: slot
+      ? {
+          examinationSessionSlotId: Number(slot.examinationSessionSlotId),
+          slotNumber: slot.slotNumber ?? null,
+          startTime: slot.startTime ?? null,
+          endTime: slot.endTime ?? null,
+        }
+      : null,
+    classRoomSectionId: plain.classRoomSectionId
+      ? Number(plain.classRoomSectionId)
+      : null,
+    roomNumber: room?.roomNumber || null,
+    floorName: room?.floorName || "",
+    buildingName: room?.buildingName || "",
+  };
+}
+
+function isSheetEvaluated(sheet) {
+  return Boolean(sheet?.evaluatedAt || sheet?.obtainedMarks != null);
+}
+
+function matchesMappedSheetSearch(sheet, rawSearch) {
+  const q = String(rawSearch || "").trim().toLowerCase();
+  if (!q) return true;
+
+  const studentName = getStudentDisplayName(sheet.student) || "";
+  const subject = sheet.examSchedule?.subjectSchedule;
+  const fields = [
+    sheet.qr,
+    studentName,
+    sheet.student?.enrollNumber,
+    sheet.student?.scholarNumber,
+    subject?.subjectName,
+    subject?.subjectCode,
+    sheet.assignedTeacher?.userName,
+    sheet.assignedTeacher?.email,
+    sheet.room?.roomNumber,
+    sheet.room?.buildingName,
+    sheet.room?.floorName,
+    sheet.bundle?.bundleCode,
+    sheet.bundle?.status,
+  ];
+
+  return fields.some((val) => val && String(val).toLowerCase().includes(q));
+}
+
+function buildGroupSubjectMeta(sheets) {
+  const subjectMap = new Map();
+  for (const s of sheets) {
+    const sub = s.examSchedule?.subjectSchedule;
+    if (!sub) continue;
+    const key = Number(sub.subjectId || s.examSchedule?.subjectId);
+    if (!subjectMap.has(key)) {
+      subjectMap.set(key, {
+        subjectId: key,
+        subjectName: sub.subjectName || null,
+        subjectCode: sub.subjectCode || null,
+      });
+    }
+  }
+  return Array.from(subjectMap.values());
+}
+
+function buildRoomGroupsFromSheets(sheets) {
+  const groupMap = new Map();
+
+  for (const sheet of sheets) {
+    const roomId = sheet.room?.classRoomSectionId ?? null;
+    const key = roomId != null ? `room-${roomId}` : "unassigned-room";
+
+    if (!groupMap.has(key)) {
+      groupMap.set(key, {
+        id: key,
+        groupType: "room",
+        classRoomSectionId: roomId,
+        roomNumber: sheet.room?.roomNumber ?? "No Room Assigned",
+        buildingName: sheet.room?.buildingName ?? "",
+        floorName: sheet.room?.floorName ?? "",
+        roomCapacity: sheet.room?.roomCapacity ?? null,
+        examCapacity: sheet.room?.examCapacity ?? null,
+        isUnassigned: roomId == null,
+        bundlesMap: new Map(),
+        sheets: [],
+      });
+    }
+
+    const group = groupMap.get(key);
+    group.sheets.push(sheet);
+
+    if (sheet.bundle?.examRoomMaterialBundleId) {
+      group.bundlesMap.set(sheet.bundle.examRoomMaterialBundleId, {
+        examRoomMaterialBundleId: sheet.bundle.examRoomMaterialBundleId,
+        bundleCode: sheet.bundle.bundleCode,
+        status: sheet.bundle.status,
+      });
+    }
+  }
+
+  const groups = Array.from(groupMap.values()).map((g) => {
+    const evaluatedCount = g.sheets.filter(isSheetEvaluated).length;
+    const uniqueStudents = new Set(
+      g.sheets.map((s) => s.studentId || s.student?.studentId).filter(Boolean),
+    );
+    return {
+      id: g.id,
+      groupType: g.groupType,
+      classRoomSectionId: g.classRoomSectionId,
+      roomNumber: g.roomNumber,
+      buildingName: g.buildingName,
+      floorName: g.floorName,
+      roomCapacity: g.roomCapacity,
+      examCapacity: g.examCapacity,
+      isUnassigned: g.isUnassigned,
+      bundles: Array.from(g.bundlesMap.values()),
+      subjects: buildGroupSubjectMeta(g.sheets),
+      totalSheets: g.sheets.length,
+      evaluatedCount,
+      pendingCount: g.sheets.length - evaluatedCount,
+      uniqueStudentsCount: uniqueStudents.size,
+      sheets: g.sheets,
+    };
+  });
+
+  groups.sort((a, b) => {
+    if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+    return String(a.roomNumber || "").localeCompare(String(b.roomNumber || ""), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+
+  return groups;
+}
+
+function buildBundleGroupsFromSheets(sheets) {
+  const groupMap = new Map();
+
+  for (const sheet of sheets) {
+    const bundleId = sheet.bundle?.examRoomMaterialBundleId ?? null;
+    const key = bundleId != null ? `bundle-${bundleId}` : "unbundled";
+
+    if (!groupMap.has(key)) {
+      groupMap.set(key, {
+        id: key,
+        groupType: "bundle",
+        examRoomMaterialBundleId: bundleId,
+        bundleCode: sheet.bundle?.bundleCode ?? "Unbundled Sheets",
+        bundleStatus: sheet.bundle?.status ?? null,
+        qrUuid: sheet.bundle?.qrUuid ?? null,
+        examDate: sheet.bundle?.examDate ?? null,
+        slot: sheet.bundle?.slot ?? null,
+        classRoomSectionId:
+          sheet.bundle?.classRoomSectionId ?? sheet.room?.classRoomSectionId ?? null,
+        roomNumber: sheet.bundle?.roomNumber ?? sheet.room?.roomNumber ?? null,
+        buildingName: sheet.bundle?.buildingName ?? sheet.room?.buildingName ?? "",
+        floorName: sheet.bundle?.floorName ?? sheet.room?.floorName ?? "",
+        isUnassigned: bundleId == null,
+        sheets: [],
+      });
+    }
+
+    groupMap.get(key).sheets.push(sheet);
+  }
+
+  const groups = Array.from(groupMap.values()).map((g) => {
+    const evaluatedCount = g.sheets.filter(isSheetEvaluated).length;
+    const uniqueStudents = new Set(
+      g.sheets.map((s) => s.studentId || s.student?.studentId).filter(Boolean),
+    );
+    return {
+      id: g.id,
+      groupType: g.groupType,
+      examRoomMaterialBundleId: g.examRoomMaterialBundleId,
+      bundleCode: g.bundleCode,
+      bundleStatus: g.bundleStatus,
+      qrUuid: g.qrUuid,
+      examDate: g.examDate,
+      slot: g.slot,
+      classRoomSectionId: g.classRoomSectionId,
+      roomNumber: g.roomNumber,
+      buildingName: g.buildingName,
+      floorName: g.floorName,
+      isUnassigned: g.isUnassigned,
+      subjects: buildGroupSubjectMeta(g.sheets),
+      totalSheets: g.sheets.length,
+      evaluatedCount,
+      pendingCount: g.sheets.length - evaluatedCount,
+      uniqueStudentsCount: uniqueStudents.size,
+      sheets: g.sheets,
+    };
+  });
+
+  groups.sort((a, b) => {
+    if (a.isUnassigned !== b.isUnassigned) return a.isUnassigned ? 1 : -1;
+    const dateCmp = String(a.examDate || "").localeCompare(String(b.examDate || ""));
+    if (dateCmp !== 0) return dateCmp;
+    const slotCmp = Number(a.slot?.slotNumber || 0) - Number(b.slot?.slotNumber || 0);
+    if (slotCmp !== 0) return slotCmp;
+    return String(a.bundleCode || "").localeCompare(String(b.bundleCode || ""), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  });
+
+  return groups;
+}
+
+async function getGroupedMappedAnswerSheets({
+  page,
+  limit,
+  filters,
+  examScheduleWhere,
+  qrWhere,
+  search,
+  groupBy,
+}) {
+  const rows = await answerSheetQrRepository.findAllMappedAnswerSheetsForGrouping(
+    qrWhere,
+    examScheduleWhere,
+  );
+
+  if (!rows.length) {
+    return emptyMappedListResponse(filters, page, limit, groupBy);
+  }
+
+  const studentIdSet = new Set();
+  const examScheduleIdSet = new Set();
+  for (const row of rows) {
+    if (row.studentId != null) studentIdSet.add(Number(row.studentId));
+    if (row.examScheduleId != null) examScheduleIdSet.add(Number(row.examScheduleId));
+  }
+
+  const seatRows = await answerSheetQrRepository.findStudentSeatRoomsForSchedules(
+    Array.from(studentIdSet),
+    Array.from(examScheduleIdSet),
+  );
+
+  const roomByStudentSchedule = new Map();
+  const classRoomSectionIdSet = new Set();
+  for (const seatRow of seatRows) {
+    const plain = seatRow.get ? seatRow.get({ plain: true }) : seatRow;
+    const rc = plain.roomCapacity;
+    if (!rc?.examScheduleId || !rc?.classRoom) continue;
+    const key = `${Number(plain.studentId)}_${Number(rc.examScheduleId)}`;
+    const roomDesc = buildRoomDescriptor(rc.classRoom, plain);
+    roomByStudentSchedule.set(key, roomDesc);
+    classRoomSectionIdSet.add(roomDesc.classRoomSectionId);
+  }
+
+  const examDateSet = new Set();
+  const slotIdSet = new Set();
+  for (const row of rows) {
+    const sch = row.examSchedule;
+    const dateKey = formatDateKey(sch?.examDate);
+    if (dateKey) examDateSet.add(dateKey);
+    if (sch?.examinationSessionSlotId != null) {
+      slotIdSet.add(Number(sch.examinationSessionSlotId));
+    }
+  }
+
+  const bundleRows =
+    await answerSheetQrRepository.findMaterialBundlesForRoomSlots(
+      Array.from(classRoomSectionIdSet),
+      Array.from(examDateSet),
+      Array.from(slotIdSet),
+    );
+
+  const bundleByRoomDateSlot = new Map();
+  for (const bundleRow of bundleRows) {
+    const bundleDesc = buildBundleDescriptor(bundleRow);
+    if (
+      !bundleDesc?.classRoomSectionId ||
+      !bundleDesc?.examDate ||
+      !bundleDesc?.examinationSessionSlotId
+    ) {
+      continue;
+    }
+    const key = `${bundleDesc.classRoomSectionId}_${bundleDesc.examDate}_${bundleDesc.examinationSessionSlotId}`;
+    bundleByRoomDateSlot.set(key, bundleDesc);
+  }
+
+  const enrichedItems = [];
+  for (const row of rows) {
+    const plain = row.get ? row.get({ plain: true }) : row;
+    plain.markingStatus = plain.markingStatus ?? "pending";
+
+    const seatKey = `${Number(plain.studentId)}_${Number(plain.examScheduleId)}`;
+    const room = roomByStudentSchedule.get(seatKey) || null;
+
+    const sch = plain.examSchedule;
+    const dateKey = formatDateKey(sch?.examDate);
+    const slotId = sch?.examinationSessionSlotId
+      ? Number(sch.examinationSessionSlotId)
+      : null;
+    const bundle =
+      room?.classRoomSectionId && dateKey && slotId
+        ? bundleByRoomDateSlot.get(
+            `${room.classRoomSectionId}_${dateKey}_${slotId}`,
+          ) || null
+        : null;
+
+    plain.room = room;
+    plain.bundle = bundle;
+
+    if (matchesMappedSheetSearch(plain, search)) {
+      enrichedItems.push(plain);
+    }
+  }
+
+  if (!enrichedItems.length) {
+    return emptyMappedListResponse(filters, page, limit, groupBy);
+  }
+
+  const allGroups =
+    groupBy === "bundle"
+      ? buildBundleGroupsFromSheets(enrichedItems)
+      : buildRoomGroupsFromSheets(enrichedItems);
+
+  const total = allGroups.length;
+  const offset = (page - 1) * limit;
+  const pagedGroups = allGroups.slice(offset, offset + limit);
+
+  const urlJobs = [];
+  for (const group of pagedGroups) {
+    for (const sheet of group.sheets) {
+      if (sheet.s3File && sheet.s3File.s3Key) {
+        urlJobs.push(
+          s3Helper.getDownloadSignedUrl(sheet.s3File.s3Key).then((url) => {
+            sheet.s3File.url = url;
+          }),
+        );
+      }
+    }
+  }
+  await Promise.all(urlJobs);
+
+  const evaluatedCount = enrichedItems.filter(isSheetEvaluated).length;
+  const uniqueStudents = new Set(
+    enrichedItems
+      .map((s) => s.studentId || s.student?.studentId)
+      .filter(Boolean),
+  );
+
+  return {
+    data: {
+      filters,
+      groupBy,
+      summary: {
+        totalAnswerSheets: enrichedItems.length,
+        totalStudents: uniqueStudents.size,
+        evaluatedCount,
+        pendingCount: enrichedItems.length - evaluatedCount,
+        totalGroups: total,
+      },
+      groups: pagedGroups,
+      items: pagedGroups,
+    },
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages: Math.ceil(total / limit) || 0,
+    },
+  };
+}
+
 export async function getMappedAnswerSheetsByExamSession(params) {
   const context = await resolveMappedListQueryContext(params);
   if (context.empty) {
@@ -1328,6 +1757,19 @@ export async function getMappedAnswerSheetsByExamSession(params) {
   }
 
   const { page, limit, filters, examScheduleWhere, qrWhere, search } = context;
+
+  if (params.groupBy === "room" || params.groupBy === "bundle") {
+    return getGroupedMappedAnswerSheets({
+      page,
+      limit,
+      filters,
+      examScheduleWhere,
+      qrWhere,
+      search,
+      groupBy: params.groupBy,
+    });
+  }
+
   const offset = (page - 1) * limit;
 
   const { count, rows } = await answerSheetQrRepository.findAndCountMappedAnswerSheets(

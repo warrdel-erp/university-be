@@ -548,6 +548,64 @@ export async function findExamScheduleIdsByWhere(where, options = {}) {
   });
 }
 
+const MAPPED_ANSWER_SHEET_ATTRIBUTES = [
+  "id",
+  "qr",
+  "studentId",
+  "examScheduleId",
+  "assignedToUser",
+  "assignmentId",
+  "deadlineDate",
+  "evaluatedAt",
+  "obtainedMarks",
+  "markingStatus",
+  "fileUploadId",
+  "createdAt",
+  "updatedAt",
+];
+
+function buildMappedAnswerSheetDetailIncludes() {
+  return [
+    {
+      model: model.studentModel,
+      as: "student",
+      required: false,
+      attributes: [
+        "studentId",
+        "firstName",
+        "middleName",
+        "lastName",
+        "enrollNumber",
+        "scholarNumber",
+      ],
+    },
+    {
+      model: model.s3FileModel,
+      as: "s3File",
+      required: false,
+      attributes: ["id", "status", "s3Key", "originalName", "mime", "size"],
+    },
+    {
+      model: model.userModel,
+      as: "assignedTeacher",
+      attributes: ["userId", "userName", "email"],
+      required: false,
+    },
+    {
+      model: model.answersheetEvalutionUserAssignmentModel,
+      as: "evaluationAssignment",
+      required: false,
+      attributes: [
+        "assignmentId",
+        "assignedToUserId",
+        "notes",
+        "timestamp",
+        "createdAt",
+      ],
+    },
+  ];
+}
+
 export async function findAndCountMappedAnswerSheets(
   qrWhere,
   examScheduleWhere,
@@ -557,66 +615,204 @@ export async function findAndCountMappedAnswerSheets(
 ) {
   return scoped(model.answerSheetQrModel).findAndCountAll({
     where: qrWhere,
-    attributes: [
-      "id",
-      "qr",
-      "studentId",
-      "examScheduleId",
-      "assignedToUser",
-      "assignmentId",
-      "deadlineDate",
-      "evaluatedAt",
-      "obtainedMarks",
-      "markingStatus",
-      "fileUploadId",
-      "createdAt",
-      "updatedAt",
-    ],
+    attributes: MAPPED_ANSWER_SHEET_ATTRIBUTES,
     include: [
       mappedListExamScheduleInclude(examScheduleWhere, options.search),
-      {
-        model: model.studentModel,
-        as: "student",
-        required: false,
-        attributes: [
-          "studentId",
-          "firstName",
-          "middleName",
-          "lastName",
-          "enrollNumber",
-          "scholarNumber",
-        ],
-      },
-      {
-        model: model.s3FileModel,
-        as: "s3File",
-        required: false,
-        attributes: ["id", "status", "s3Key"],
-      },
-      {
-        model: model.userModel,
-        as: "assignedTeacher",
-        attributes: ["userId", "userName", "email"],
-        required: false,
-      },
-      {
-        model: model.answersheetEvalutionUserAssignmentModel,
-        as: "evaluationAssignment",
-        required: false,
-        attributes: [
-          "assignmentId",
-          "assignedToUserId",
-          "notes",
-          "timestamp",
-          "createdAt",
-        ],
-      },
+      ...buildMappedAnswerSheetDetailIncludes(),
     ],
     order: [["id", "DESC"]],
     limit,
     offset,
     distinct: true,
     subQuery: false,
+    transaction: options.transaction,
+  });
+}
+
+export async function findAllMappedAnswerSheetsForGrouping(
+  qrWhere,
+  examScheduleWhere,
+  options = {},
+) {
+  const examScheduleInclude = mappedListExamScheduleInclude(
+    examScheduleWhere,
+    null,
+  );
+  examScheduleInclude.attributes = [
+    ...examScheduleInclude.attributes,
+    "examinationSessionSlotId",
+  ];
+  examScheduleInclude.include = [
+    {
+      model: model.subjectModel,
+      as: "subjectSchedule",
+      attributes: ["subjectId", "subjectName", "subjectCode", "courseId"],
+      required: false,
+      include: [
+        {
+          model: model.courseModel,
+          as: "courseInfo",
+          attributes: ["courseId", "courseName", "courseCode", "termType"],
+          required: false,
+        },
+      ],
+    },
+    {
+      model: model.examinationSessionSlotModel,
+      as: "examinationSessionSlot",
+      attributes: [
+        "examinationSessionSlotId",
+        "slotNumber",
+        "startTime",
+        "endTime",
+      ],
+      required: false,
+    },
+  ];
+
+  return scoped(model.answerSheetQrModel).findAll({
+    where: qrWhere,
+    attributes: MAPPED_ANSWER_SHEET_ATTRIBUTES,
+    include: [examScheduleInclude, ...buildMappedAnswerSheetDetailIncludes()],
+    order: [["id", "DESC"]],
+    transaction: options.transaction,
+  });
+}
+
+export async function findStudentSeatRoomsForSchedules(
+  studentIds,
+  examScheduleIds,
+  options = {},
+) {
+  if (!studentIds?.length || !examScheduleIds?.length) return [];
+
+  return scoped(model.studentExamSeatModel).findAll({
+    where: {
+      studentId: { [Op.in]: studentIds },
+    },
+    attributes: [
+      "studentExamSeatId",
+      "studentId",
+      "examScheduleRoomCapacityId",
+      "row",
+      "column",
+    ],
+    include: [
+      {
+        model: model.examScheduleRoomCapacityModel,
+        as: "roomCapacity",
+        required: true,
+        attributes: [
+          "examScheduleRoomCapacityId",
+          "examScheduleId",
+          "classRoomSectionId",
+          "capacity",
+        ],
+        where: {
+          examScheduleId: { [Op.in]: examScheduleIds },
+          ...buildScope(model.examScheduleRoomCapacityModel),
+        },
+        include: [
+          {
+            model: model.classRoomModel,
+            as: "classRoom",
+            required: true,
+            attributes: [
+              "classRoomSectionId",
+              "roomNumber",
+              "capacity",
+              "examCapacity",
+            ],
+            where: buildScope(model.classRoomModel),
+            include: [
+              {
+                model: model.floorModel,
+                as: "roomFloor",
+                required: false,
+                attributes: ["floorId", "name"],
+                include: [
+                  {
+                    model: model.buildingModel,
+                    as: "floorBuilding",
+                    required: false,
+                    attributes: ["buildingId", "name"],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    transaction: options.transaction,
+  });
+}
+
+export async function findMaterialBundlesForRoomSlots(
+  classRoomSectionIds,
+  examDates,
+  slotIds,
+  options = {},
+) {
+  if (!classRoomSectionIds?.length || !examDates?.length || !slotIds?.length) {
+    return [];
+  }
+
+  return scoped(model.examRoomMaterialBundleModel).findAll({
+    where: {
+      classRoomSectionId: { [Op.in]: classRoomSectionIds },
+      examDate: { [Op.in]: examDates },
+      examinationSessionSlotId: { [Op.in]: slotIds },
+    },
+    attributes: [
+      "examRoomMaterialBundleId",
+      "bundleCode",
+      "qrUuid",
+      "status",
+      "examDate",
+      "examinationSessionSlotId",
+      "classRoomSectionId",
+    ],
+    include: [
+      {
+        model: model.classRoomModel,
+        as: "classRoom",
+        required: false,
+        attributes: [
+          "classRoomSectionId",
+          "roomNumber",
+          "capacity",
+          "examCapacity",
+        ],
+        include: [
+          {
+            model: model.floorModel,
+            as: "roomFloor",
+            required: false,
+            attributes: ["floorId", "name"],
+            include: [
+              {
+                model: model.buildingModel,
+                as: "floorBuilding",
+                required: false,
+                attributes: ["buildingId", "name"],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        model: model.examinationSessionSlotModel,
+        as: "examinationSessionSlot",
+        required: false,
+        attributes: [
+          "examinationSessionSlotId",
+          "slotNumber",
+          "startTime",
+          "endTime",
+        ],
+      },
+    ],
     transaction: options.transaction,
   });
 }

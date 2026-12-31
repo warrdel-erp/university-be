@@ -243,6 +243,7 @@ const listMappedAnswerSheetsSchema = z.object({
     emptyToUndefined,
     z.enum(["unassigned", "graded"]).optional(),
   ),
+  groupBy: z.preprocess(emptyToUndefined, z.enum(["room", "bundle"]).optional()),
   page: z.coerce.number().int().min(1).optional().default(1),
   limit: z.coerce.number().int().min(1).optional().default(20),
 });
@@ -294,7 +295,8 @@ const mappedByExamSessionSchema = z.object({
   examScheduleId: numberList,
   term: numberList,
   selections: mappedSelectionsSchema,
-  search: z.string().optional(),
+  search: z.preprocess(emptyToUndefined, z.string().optional()),
+  groupBy: z.preprocess(emptyToUndefined, z.enum(["room", "bundle"]).optional()),
   page: z.coerce.number().default(1),
   limit: z.coerce.number().default(20),
 });
