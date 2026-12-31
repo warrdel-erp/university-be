@@ -7893,3 +7893,185 @@ export async function removeExaminationSessionStudentSubjects(
   );
 }
 
+/**
+ * List active institute students outside the current examination session whose curriculum
+ * contains at least one subject scheduled in this session.
+ */
+export async function getExaminationSessionAdditionalCandidateStudents(
+  filters = {},
+  options = {},
+) {
+  const examinationSessionId = Number(filters.examinationSessionId);
+  if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+    throw createBadRequestError("Valid examinationSessionId is required.");
+  }
+
+  const result =
+    await examinationSessionStudentSubjectRepository.findAdditionalStudentCandidates(
+      examinationSessionId,
+      {
+        search: filters.search,
+        courseId: filters.courseId,
+        page: filters.page,
+        limit: filters.limit,
+      },
+      options,
+    );
+
+  return {
+    examinationSessionId,
+    students: result.rows || [],
+    totalCount: result.totalCount || 0,
+    page: result.page || 1,
+    limit: result.limit || 15,
+    totalPages: result.totalPages || 0,
+  };
+}
+
+/**
+ * List matching active exam schedules for a student's previous-term curriculum subjects
+ * (`term < currentTerm`) inside the given examination session.
+ */
+export async function getExaminationSessionAdditionalStudentSubjects(
+  filters = {},
+  options = {},
+) {
+  const examinationSessionId = Number(filters.examinationSessionId);
+  const studentId = Number(filters.studentId);
+  if (!examinationSessionId || Number.isNaN(examinationSessionId)) {
+    throw createBadRequestError("Valid examinationSessionId is required.");
+  }
+  if (!studentId || Number.isNaN(studentId)) {
+    throw createBadRequestError("Valid studentId is required.");
+  }
+
+  const ctx =
+    await examinationSessionStudentSubjectRepository.findStudentAdditionalSubjectContext(
+      examinationSessionId,
+      studentId,
+      options,
+    );
+
+  if (!ctx || !ctx.student) {
+    const error = new Error(`Student ID ${studentId} not found.`);
+    error.statusCode = 404;
+    throw error;
+  }
+
+  const cstmBySubjectId = new Map();
+  for (const mapping of ctx.previousTermMappings || []) {
+    const subjId = Number(mapping.subjectId);
+    if (!subjId) continue;
+    const list = cstmBySubjectId.get(subjId) || [];
+    list.push(mapping);
+    cstmBySubjectId.set(subjId, list);
+  }
+
+  const studentBatchId = Number(
+    ctx.student.studyBatchId ?? ctx.student.batchId ?? 0,
+  );
+  const bestByOfferingKey = new Map();
+
+  for (const sched of ctx.sessionSchedules || []) {
+    const subjId = Number(sched.subjectId);
+    const prevList = cstmBySubjectId.get(subjId) || [];
+    if (prevList.length === 0) continue;
+
+    const exactMapping =
+      prevList.find(
+        (m) =>
+          sched.curriculumSubjectTermMappingId != null &&
+          Number(m.curriculumSubjectTermMappingId) ===
+            Number(sched.curriculumSubjectTermMappingId),
+      ) ||
+      prevList.find(
+        (m) => sched.term != null && Number(m.term) === Number(sched.term),
+      ) ||
+      prevList[0];
+
+    const score =
+      (sched.curriculumSubjectTermMappingId != null &&
+      Number(sched.curriculumSubjectTermMappingId) ===
+        Number(exactMapping.curriculumSubjectTermMappingId)
+        ? 4
+        : 0) +
+      (sched.term != null && Number(sched.term) === Number(exactMapping.term)
+        ? 2
+        : 0) +
+      (studentBatchId && Number(sched.batchId) === studentBatchId ? 1 : 0);
+
+    const offeringKey = `${subjId}::${sched.type || "Theory"}::${
+      sched.subjectComponentMappingId || 0
+    }`;
+
+    const existing = bestByOfferingKey.get(offeringKey);
+    if (!existing || score > existing.score) {
+      bestByOfferingKey.set(offeringKey, {
+        score,
+        sched,
+        mapping: exactMapping,
+      });
+    }
+  }
+
+  const subjects = Array.from(bestByOfferingKey.values())
+    .sort((a, b) => {
+      const termDiff =
+        Number(a.mapping.term ?? 0) - Number(b.mapping.term ?? 0);
+      if (termDiff !== 0) return termDiff;
+      return String(a.sched.subjectSchedule?.subjectCode || "").localeCompare(
+        String(b.sched.subjectSchedule?.subjectCode || ""),
+      );
+    })
+    .map(({ sched, mapping }) => ({
+      examScheduleId: Number(sched.examScheduleId),
+      subjectId: Number(sched.subjectId),
+      subjectCode: sched.subjectSchedule?.subjectCode || null,
+      subjectName: sched.subjectSchedule?.subjectName || null,
+      shortName: sched.subjectSchedule?.shortName || null,
+      subjectType: sched.subjectSchedule?.subjectType || null,
+      subjectCategory: sched.subjectSchedule?.subjectCategory || null,
+      type: sched.type || "Theory",
+      maximumMarks: sched.maximumMarks ?? null,
+      duration: sched.duration || null,
+      examDate: sched.examDate || null,
+      examTime: sched.examTime || null,
+      scheduledStatus: sched.scheduledStatus || null,
+      batchId: sched.batchId ?? null,
+      batch: sched.batch || null,
+      term: mapping.term != null ? Number(mapping.term) : sched.term ?? null,
+      scheduleTerm: sched.term != null ? Number(sched.term) : null,
+      credit: mapping.credit ?? null,
+      curriculumSubjectTermMappingId:
+        mapping.curriculumSubjectTermMappingId ??
+        sched.curriculumSubjectTermMappingId ??
+        null,
+      assessmentPlanSubjectMappingId:
+        sched.assessmentPlanSubjectMappingId ?? null,
+      assessmentPlan: sched.assessmentPlanSubjectMapping?.assessmentPlan || null,
+      examinationSessionSlot: sched.examinationSessionSlot || null,
+      isAlreadyAssigned: ctx.alreadyAssignedScheduleIds.has(
+        Number(sched.examScheduleId),
+      ),
+    }));
+
+  return {
+    examinationSessionId,
+    studentId,
+    currentTerm: ctx.currentTerm,
+    student: {
+      studentId: Number(ctx.student.studentId),
+      firstName: ctx.student.firstName || null,
+      middleName: ctx.student.middleName || null,
+      lastName: ctx.student.lastName || null,
+      rollNumber: ctx.student.rollNumber || null,
+      scholarNumber: ctx.student.scholarNumber || null,
+      enrollNumber: ctx.student.enrollNumber || null,
+      courseId: ctx.student.courseId != null ? Number(ctx.student.courseId) : null,
+      course: ctx.student.course || null,
+      batch: ctx.student.studyBatch || ctx.student.batch || null,
+    },
+    subjects,
+  };
+}
+
