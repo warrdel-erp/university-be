@@ -1077,6 +1077,128 @@ export async function updateExamScheduleFieldsById(examScheduleId, patch, option
   });
 }
 
+export async function findActiveScheduleSubjectIdsBySessionIds(
+  examinationSessionIds = [],
+  options = {},
+) {
+  const uniqueIds = [
+    ...new Set(
+      (examinationSessionIds || [])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+  const result = new Map();
+  if (!uniqueIds.length || !model.examScheduleModel?.findAll) {
+    return result;
+  }
+
+  const rows = await scoped(model.examScheduleModel).findAll({
+    where: {
+      examinationSessionId: { [Op.in]: uniqueIds },
+      scheduledStatus: { [Op.ne]: EXAM_SCHEDULE_STATUS.CANCEL },
+    },
+    attributes: ["examinationSessionId", "subjectId", "batchId", "term"],
+    raw: true,
+    transaction: options.transaction,
+  });
+
+  for (const row of rows || []) {
+    const sid = Number(row.examinationSessionId);
+    const subjId = Number(row.subjectId);
+    const term = row.term != null ? Number(row.term) : null;
+    const batchId = row.batchId != null ? Number(row.batchId) : 0;
+    if (!sid || !subjId || term == null) continue;
+
+    if (!result.has(sid)) {
+      result.set(sid, new Map());
+    }
+    const byKey = result.get(sid);
+    for (const key of [`${batchId}_${term}`, `term_${term}`]) {
+      if (!byKey.has(key)) byKey.set(key, new Set());
+      byKey.get(key).add(subjId);
+    }
+  }
+
+  return result;
+}
+
+export async function findProtectedExamScheduleIds(
+  examScheduleIds = [],
+  options = {},
+) {
+  const cleanIds = [
+    ...new Set(
+      (examScheduleIds || [])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+  const protectedSet = new Set();
+  if (!cleanIds.length) return protectedSet;
+
+  const tx = options.transaction;
+  const where = { examScheduleId: { [Op.in]: cleanIds } };
+  const checks = [
+    model.teacherExamAssignmentModel,
+    model.questionPaperModel,
+    model.examScheduleRoomCapacityModel,
+    model.answerSheetQrModel,
+    model.examAttendanceModel,
+  ];
+
+  const rowsList = await Promise.all(
+    checks.map((m) =>
+      m?.findAll
+        ? scoped(m).findAll({
+            where,
+            attributes: ["examScheduleId"],
+            group: ["examScheduleId"],
+            raw: true,
+            transaction: tx,
+          })
+        : [],
+    ),
+  );
+
+  for (const rows of rowsList) {
+    for (const row of rows || []) {
+      const id = Number(row.examScheduleId);
+      if (id) protectedSet.add(id);
+    }
+  }
+
+  return protectedSet;
+}
+
+export async function deleteExamSchedulesAndMappingsByIds(
+  examScheduleIds = [],
+  options = {},
+) {
+  const cleanIds = [
+    ...new Set(
+      (examScheduleIds || [])
+        .map(Number)
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+  if (!cleanIds.length) return 0;
+
+  const tx = options.transaction;
+  if (model.examinationSessionStudentSubjectModel?.destroy) {
+    await scoped(model.examinationSessionStudentSubjectModel).destroy({
+      where: { examScheduleId: { [Op.in]: cleanIds } },
+      transaction: tx,
+    });
+  }
+
+  if (!model.examScheduleModel?.destroy) return 0;
+  return scoped(model.examScheduleModel).destroy({
+    where: { examScheduleId: { [Op.in]: cleanIds } },
+    transaction: tx,
+  });
+}
+
 export async function findExamSchedulesBySubjects(examinationSessionId, subjectIds, options = {}) {
   if (!subjectIds || subjectIds.length === 0) return [];
   const whereClause = {

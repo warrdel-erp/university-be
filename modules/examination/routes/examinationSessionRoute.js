@@ -17,8 +17,20 @@ const positiveIntIdSchema = z.coerce
   .int()
   .positive({ message: "studentId must be a positive integer" });
 
+const positiveSubjectIntIdSchema = z.coerce
+  .number()
+  .int()
+  .positive({ message: "subjectId must be a positive integer" });
+
 const studentIdArraySchema = z
   .array(positiveIntIdSchema)
+  .optional()
+  .transform((arr) =>
+    arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
+  );
+
+const subjectIdArraySchema = z
+  .array(positiveSubjectIntIdSchema)
   .optional()
   .transform((arr) =>
     arr ? Array.from(new Set(arr.map((id) => Number(id)))) : undefined,
@@ -37,6 +49,19 @@ function hasNoStudentListOverlap(data) {
   return true;
 }
 
+function hasNoSubjectListOverlap(data) {
+  if (!data?.subjectIds?.length || !data?.excludeSubjectIds?.length) {
+    return true;
+  }
+  const excludeSet = new Set(data.excludeSubjectIds);
+  for (const id of data.subjectIds) {
+    if (excludeSet.has(id)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 const sessionTermInputSchema = z
   .object({
     term: z.number().int().positive(),
@@ -47,11 +72,23 @@ const sessionTermInputSchema = z
     remarks: z.string().optional(),
     studentIds: studentIdArraySchema,
     excludeStudentIds: studentIdArraySchema,
+    subjectIds: subjectIdArraySchema,
+    excludeSubjectIds: subjectIdArraySchema,
   })
   .refine(hasNoStudentListOverlap, {
     message:
       "A studentId cannot appear in both studentIds and excludeStudentIds per term",
-  });
+  })
+  .refine(hasNoSubjectListOverlap, {
+    message:
+      "A subjectId cannot appear in both subjectIds and excludeSubjectIds per term",
+  })
+  .refine(
+    (data) => !(Array.isArray(data?.subjectIds) && data.subjectIds.length === 0),
+    {
+      message: "At least one mapped subject must be selected per term",
+    },
+  );
 
 const sessionBodyObject = z.object({
   assessmentTypeId: z.number({
